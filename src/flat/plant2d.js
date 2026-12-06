@@ -70,7 +70,7 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts = {}) {
   // `opts.pick` keeps a colour as something other than a print ink (the looks
   // made of a material take the true colour); `opts.stems: false` leaves the
   // stems out for a look that makes its own, and keeps every head and bud.
-  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false, tip = 'bud' } = opts;
+  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false, tip = 'bud', headScale = 1 } = opts;
   const shapes = new Shapes(pick);
   shapes.whole = whole;
   const flowerHue = flowerHueFor(plant);
@@ -180,7 +180,7 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts = {}) {
       const open = growing ? clamp01((kMax - Math.max(0, node.k - OPEN_OVER)) / OPEN_OVER) : 1;
       if (open <= 0) continue;
       const swell = open * open * (3 - 2 * open);
-      const n = swell < 1 ? { ...node, size: node.size * swell } : node;
+      const n = swell < 1 || headScale !== 1 ? { ...node, size: node.size * swell * headScale } : node;
       buildNode(shapes, n, { col, rgb, pat, flowerHue, pig, matId, setPending: (p) => { pendingPart = p; } });
     }
     carry();

@@ -20,6 +20,34 @@
 // Like the collage, the picture is one board: every layer moves together.
 
 import { Renderer2D } from '../flat/renderer2d.js';
+import { css } from '../flat/ink.js';
+
+const toLin = (c) => c.map((q) => Math.pow(q, 2.2));
+const BLUE = toLin([0.55, 0.66, 0.96]);   // a stem, seen through frosted glass
+const TEAL = toLin([0.45, 0.66, 0.74]);   // a leaf
+const PEACH = toLin([1.0, 0.66, 0.44]);   // what a flower warms towards
+
+/**
+ * The aura palette: a plant seen through frosted glass in the soft light of a
+ * window. Stems go periwinkle, leaves a cool teal, flowers keep their hue but
+ * warm towards peach and coral. Colours are linear, in and out.
+ */
+function auraColour(c) {
+  const mx = Math.max(c[0], c[1], c[2]), mn = Math.min(c[0], c[1], c[2]);
+  const sat = mx > 1e-4 ? (mx - mn) / mx : 0;
+  const d = mx - mn || 1;
+  let h = mx === c[0] ? ((c[1] - c[2]) / d + 6) % 6 : mx === c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4;
+  h /= 6;
+  const mix = (a, b, t) => a.map((q, i) => q + (b[i] - q) * t);
+  if (h > 0.17 && h < 0.48) return mix(TEAL, BLUE, 0.15);                       // green: a leaf
+  if ((h < 0.13 || h > 0.97) && (sat < 0.72 || mx < 0.25)) return BLUE;        // brown: a stem
+  if (mx < 0.08) return BLUE;
+  // a petal, or a flower's eye: all of a head is one warm wash, its hue kept
+  // a little, pulled to peach and coral, so a head is a blob of warm light
+  // rather than a drawing of a flower
+  if (h > 0.09 && h <= 0.17) return mix(PEACH, toLin([1.0, 0.5, 0.36]), 0.5);   // yellow eye: coral
+  return mix(c.map((q) => Math.min(1, q * 1.3)), PEACH, 0.55);
+}
 
 const MODES = ['grain', 'aura', 'airbrush', 'glass', 'light'];
 
@@ -90,6 +118,24 @@ vec3 softly(vec3 c, float t, float amt) {
 
 vec3 plantColour(vec4 pc) { return pc.rgb / max(pc.a, 1e-3); }
 
+/**
+ * A round blur of the plant, about as wide as a mip level of that lod: a ring
+ * of taps from a finer level, so a blob comes out round, not boxy.
+ */
+vec4 softPlant(vec2 p, float lod) {
+  float r = exp2(lod) / uPx * 0.85;
+  vec4 acc = plant(p, lod - 1.0) * 1.5;
+  float w = 1.5;
+  for (int i = 0; i < 10; i++) {
+    float a = float(i) * 0.6283 + lod;
+    vec2 o = vec2(cos(a), sin(a));
+    acc += plant(p + o * r, lod - 1.0);
+    acc += plant(p + o * r * 0.5, lod - 1.0) * 0.8;
+    w += 1.8;
+  }
+  return acc / w;
+}
+
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
   vec2 uv = p * uPx / uRes;
@@ -114,23 +160,32 @@ void main() {
     }
     col += grain * 0.075;
   } else if (uMode == 1) {
-    // ---- aura ----
-    float k = speedAt(p);
-    float lod = 4.6 + clamp(1.0 - k, 0.0, 1.0) * 1.4;
-    vec3 w = world(p, lod);
-    w = sat(w, 1.35);
-    col = mix(w, world(p, lod + 1.5), 0.4) * 1.04 + 0.02;
-    // the plant: a glowing stroke, its colour spread round it like a halo
-    vec4 sharp = plant(p, 0.0);
-    vec4 core = plant(p, 1.4);
-    vec4 halo = plant(p, 3.6);
-    vec4 far = plant(p, 5.2);
-    // the stroke itself stays a stroke, softened; the glow spreads from it
-    vec4 stroke = mix(core, sharp, 0.45);
-    col = col * (1.0 - stroke.a * 0.9) + sat(stroke.rgb, 1.35) * 1.1;
-    col += sat(halo.rgb, 1.4) * 0.55 + sat(far.rgb, 1.4) * 0.45;
-    col = 1.0 - exp(-col * 1.15);
-    col += grain * 0.035;
+    // ---- aura: a plant behind frosted glass ----
+    // Cream paper-white light; the plant's colours pressed against the glass
+    // and spread by it, more the further from it; the world only a faint
+    // tint of where things are; and a fine grain over all of it.
+    vec3 cream = vec3(1.0, 0.975, 0.925);
+    vec3 w = world(p, 6.0);
+    col = mix(cream, mix(cream, sat(w, 0.7), 0.5), 0.16 + 0.10 * uv.y);
+    // how far from the glass, which changes slowly across the picture: some
+    // of each shape is pressed close and holds an edge, some is far and gone
+    float far = vnoise(p * 0.0045 + 3.0);
+    float lb = 3.2 + far * 1.8;
+    vec4 a1 = softPlant(p, lb);
+    vec4 a2 = softPlant(p, lb + 1.2);
+    vec4 a3 = softPlant(p, lb + 2.4);
+    // a soft core, a wider halo, and a far wash: frosted glass diffuses each
+    // point into a broad soft cone
+    vec4 diff = a1 * 0.55 + a2 * 0.35 + a3 * 0.25;
+    float cover = clamp(diff.a * 1.45, 0.0, 1.0);
+    vec3 tint = diff.rgb / max(diff.a, 1e-3);
+    tint = sat(tint, 1.15);
+    col = mix(col, tint, cover * 0.92);
+    // the glass itself: brighter at the top, where the window is
+    col = mix(col, cream, 0.10 * (1.0 - uv.y));
+    // fine, even grain, as on a print of a soft photograph
+    float g2 = hash21(floor(p * uPx) + 17.3) - 0.5;
+    col += (grain + g2) * 0.045;
   } else if (uMode == 2) {
     // ---- airbrush ----
     float k = speedAt(p);
@@ -228,6 +283,13 @@ class Sketch extends Renderer2D {
   constructor(canvas) {
     super(canvas);
     this.line = 'rgba(0,0,0,0)';
+    this.mode = 0;
+    this.modeOpts = { 1: { headScale: 1.8 } };
+  }
+
+  plantColour(ink, over) {
+    if (this.mode !== 1) return super.plantColour(ink, over);
+    return css(auraColour(ink.rgb));
   }
 
   /** One board: the eye stays put and the camera's travel is done to the picture (see collage). */
@@ -248,6 +310,8 @@ class Sketch extends Renderer2D {
   render(plant, cam, time, sections, reveal = null) {
     this.resize();
     this.ensureWorld();
+    const want = this.modeOpts[this.mode] || null;
+    if (this.plantOpts !== want) { this.plantOpts = want; this.invalidate(); }
     this.ensurePlant(plant, reveal);
     const v = this.view(cam, time);
     const s0 = v.s(0);
@@ -290,7 +354,20 @@ class Sketch extends Renderer2D {
     const pc = this.sheet('plantSheet').getContext('2d');
     pc.setTransform(1, 0, 0, 1, 0, 0);
     pc.clearRect(0, 0, this.pw, this.ph);
-    this.drawPlant(pc, v);
+    if (this.mode === 1) {
+      // Pressed against frosted glass a thing is broad and soft: a stem is a
+      // column of colour, a head a blob. So the plant is spread before the
+      // glass blurs it: drawn again round a ring, thicker than it is.
+      const r = 9 * this.dpr;
+      const n = 10;
+      for (let k = 0; k <= n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const dx = k === n ? 0 : Math.cos(a) * r, dy = k === n ? 0 : Math.sin(a) * r;
+        this.drawPlant(pc, { ...v, ox: -dx, oy: -dy });
+      }
+    } else {
+      this.drawPlant(pc, v);
+    }
   }
 }
 
@@ -361,6 +438,7 @@ export class RendererGradient {
 
   render(plant, cam, time, sections, reveal = null) {
     this.resize();
+    this.sketch.mode = this.mode;
     this.sketch.render(plant, cam, time, sections, reveal);
     const gl = this.gl;
     gl.viewport(0, 0, this.pw, this.ph);
