@@ -215,8 +215,9 @@ export class Renderer2D {
     const growKey = reveal ? reveal.step + ':' + reveal.progress.toFixed(3) : '';
     const settledKey = plant.sections.length + ':' + (reveal ? reveal.step : '-');
     if (this.settledKey !== settledKey) {
-      this.settledKey = settledKey;
+      // (the key only once it is built: a build that throws must be tried again)
       this.settled = buildFlatPlant(plant, reveal, reveal ? 'settled' : 'all', this.plantOpts);
+      this.settledKey = settledKey;
       this.plantKey = null;
     }
     const key = settledKey + '|' + growKey;

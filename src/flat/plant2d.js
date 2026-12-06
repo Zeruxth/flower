@@ -66,7 +66,8 @@ function carryClear(shapes, p) {
  * `which`, as for buildPlant: 'all', 'settled' (every section but the one
  * growing) or 'growing' (that one alone, as far as it has got).
  */
-export function buildFlatPlant(plant, reveal = null, which = 'all', opts = {}) {
+export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
+  opts = opts || {};
   // `opts.pick` keeps a colour as something other than a print ink (the looks
   // made of a material take the true colour); `opts.stems: false` leaves the
   // stems out for a look that makes its own, and keeps every head and bud.

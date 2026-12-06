@@ -361,7 +361,7 @@ export class Sketch extends Renderer2D {
   render(plant, cam, time, sections, reveal = null) {
     this.resize();
     this.ensureWorld();
-    const want = this.modeOpts[this.mode] || null;
+    const want = this.modeOpts[this.mode];   // (undefined, not null: buildFlatPlant defaults only undefined)
     if (this.plantOpts !== want) { this.plantOpts = want; this.invalidate(); }
     this.ensurePlant(plant, reveal);
     const v = this.view(cam, time);
