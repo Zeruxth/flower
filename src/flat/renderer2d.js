@@ -216,7 +216,7 @@ export class Renderer2D {
     const settledKey = plant.sections.length + ':' + (reveal ? reveal.step : '-');
     if (this.settledKey !== settledKey) {
       this.settledKey = settledKey;
-      this.settled = buildFlatPlant(plant, reveal, reveal ? 'settled' : 'all');
+      this.settled = buildFlatPlant(plant, reveal, reveal ? 'settled' : 'all', this.plantOpts);
       this.plantKey = null;
     }
     const key = settledKey + '|' + growKey;
@@ -225,7 +225,7 @@ export class Renderer2D {
     if (reveal) {
       // made again every frame until it has arrived: drawn straight from the
       // shapes, the growing ones after any settled one at the same depth
-      const growing = buildFlatPlant(plant, reveal, 'growing');
+      const growing = buildFlatPlant(plant, reveal, 'growing', this.plantOpts);
       for (const s of growing) s.i += 1e6;
       this.plantLive = mergeByDepth(this.settled, growing);
       this.plantBounds = boundsOf(this.plantLive);

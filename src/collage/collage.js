@@ -152,6 +152,7 @@ uniform sampler2D uHeadFold;
 uniform vec4 uHead[3];     // each: the crease's point (xy) and direction (zw), CSS px
 uniform vec2 uHeadP[3];    // each: how far turned over (0 flat open, pi folded), and its reach
 uniform int uHeadN;
+uniform float uHeadSpin[3]; // how far each is still turned, radians
 uniform sampler2D uLayer;  // which layer: how fast it moves against the plant (r, g), far range (b)
 uniform vec2 uCentre;      // the one point on screen no layer's motion moves, CSS px
 uniform vec2 uRes;      // device pixels
@@ -511,7 +512,7 @@ void main() {
     float seed = float(i) * 37.0 + H.x * 0.013;
     float scale = mix(1.0, 0.28, c);
     // crumpled, where on the flat head does this pixel come from?
-    vec2 rel = (p - H) / scale;
+    vec2 rel = rot(p - H, -uHeadSpin[i]) / scale;
     vec2 wob = vec2(fbm(rel * 0.035 + seed), fbm(rel * 0.035 + seed + 9.0)) - 0.5;
     vec2 src = H + rel + wob * R * 0.5 * c;
     // and the shadow: a wad sits higher, so its shadow falls further off
@@ -609,6 +610,8 @@ class Sketch extends Renderer2D {
   constructor(canvas) {
     super(canvas);
     this.line = 'rgba(0,0,0,0)';
+    // the growing tip is a sprout, two small leaves, and not a bud
+    this.plantOpts = { tip: 'sprout' };
   }
 
   /**
@@ -646,6 +649,15 @@ class Sketch extends Renderer2D {
     let now = null;
     let prev = null;
     let u = 1;
+    // Shot on twos, as cut-out animation is: the picture holds for a twelfth of
+    // a second and then jumps. Smooth motion is what a computer does; paper
+    // moved by hand between exposures moves like this.
+    this.frameNo = 0;
+    if (reveal && reveal.progress < 1) {
+      const held = Math.round((this.growMs || 3200) / 1000 * 12);
+      this.frameNo = Math.floor(reveal.progress * held);
+      reveal = { ...reveal, progress: this.frameNo / held };
+    }
     if (reveal) {
       const f = reveal.progress * PIECES;
       const k = Math.min(PIECES, Math.floor(f) + 1);
@@ -740,8 +752,8 @@ class Sketch extends Renderer2D {
     // how far the stem has got, so the head now less the head a step ago is a
     // ring, and cutting that ring out of the plant left the head hollow.
     const stems = now ? { ...plant, sections: plant.sections.map((sc) => (sc.step === now.step ? { ...sc, nodes: [] } : sc)) } : null;
-    const grownNow = now ? buildFlatPlant(stems, now, 'growing') : null;
-    const grownBefore = now && prev.progress > 0 ? buildFlatPlant(stems, prev, 'growing') : null;
+    const grownNow = now ? buildFlatPlant(stems, now, 'growing', this.plantOpts) : null;
+    const grownBefore = now && prev.progress > 0 ? buildFlatPlant(stems, prev, 'growing', this.plantOpts) : null;
     if (now) {
       // the piece, where it will lie, cut out of the plant's sheet
       const cc = this.sheet('cutSheet').getContext('2d');
@@ -768,6 +780,11 @@ class Sketch extends Renderer2D {
     nc.clearRect(0, 0, this.pw, this.ph);
     if (now) {
       v.at(nc, 0);
+      // held in the hand before it is pressed down: a little off where it lands
+      if (this.lift > 0) {
+        const j = this.lift * 1.4 / Math.max(1e-3, s0);
+        nc.translate(Math.sin(this.frameNo * 12.9898) * j, Math.sin(this.frameNo * 78.233) * j);
+      }
       drawPlantLive(nc, grownNow, opts);
       if (grownBefore) {
         nc.globalCompositeOperation = 'destination-out';
@@ -793,7 +810,14 @@ class Sketch extends Renderer2D {
         // How crumpled it still is: all of it at first, then easing out
         // slowly, fastest early as the ball springs, slowest at the end as the
         // last creases relax.
-        const crumple = Math.pow(1 - open, 1.7);
+        // Crushed paper does not open smoothly. It springs open in a few
+        // jumps, each quick and then settling as the fibres catch, and the
+        // last creases take longest to let go.
+        const stages = 4;
+        const st = Math.min(stages - 1, Math.floor(open * stages));
+        const fr = open * stages - st;
+        const sprung = (st + (1 - Math.pow(1 - fr, 4))) / stages;
+        const crumple = Math.pow(1 - sprung, 1.5);
         const sd = [Math.sin(node.angle), Math.cos(node.angle)];
         this.heads.push({
           // about its foot, where it is stuck to the stem, so the wad sits on
@@ -801,6 +825,9 @@ class Sketch extends Renderer2D {
           H: [v.X(node.x, s0), v.Y(node.y, s0)],
           A: [sd[0], -sd[1]],
           phi: crumple,
+          // turned as it opens, and nudged by the hand between exposures
+          spin: crumple * 0.9 * ((node.seed & 1) ? 1 : -1),
+          nudge: [(Math.sin(this.frameNo * 12.9898 + node.seed) % 1) * crumple * 1.6, (Math.sin(this.frameNo * 78.233 + node.seed) % 1) * crumple * 1.6],
           R: node.size * 1.7 * s0 + 8,
         });
       }
@@ -814,7 +841,7 @@ class Sketch extends Renderer2D {
     const foldKey = `${plant.sections.length}|${now ? now.step + ':' + now.progress : '-'}|${opening.length}`;
     if (this.foldKey !== foldKey) {
       this.foldKey = foldKey;
-      this.foldShapes = buildFlatPlant(plant, now, 'all');
+      this.foldShapes = buildFlatPlant(plant, now, 'all', this.plantOpts);
     }
     drawFolds(fc, this.foldShapes, s0);
     const hf = this.sheet('headFoldSheet').getContext('2d');
@@ -942,10 +969,13 @@ export class RendererCollage {
     gl.uniform1i(gl.getUniformLocation(this.prog, 'uHeadFold'), 6);
     const hs = this.sketch.heads || [];
     const hv = new Float32Array(12), hp = new Float32Array(6);
-    hs.slice(0, 3).forEach((h, i) => { hv.set([h.H[0], h.H[1], h.A[0], h.A[1]], i * 4); hp.set([h.phi, h.R], i * 2); });
+    hs.slice(0, 3).forEach((h, i) => { hv.set([h.H[0] + (h.nudge?.[0] || 0), h.H[1] + (h.nudge?.[1] || 0), h.A[0], h.A[1]], i * 4); hp.set([h.phi, h.R], i * 2); });
     gl.uniform4fv(gl.getUniformLocation(this.prog, 'uHead'), hv);
     gl.uniform2fv(gl.getUniformLocation(this.prog, 'uHeadP'), hp);
     gl.uniform1i(gl.getUniformLocation(this.prog, 'uHeadN'), Math.min(3, hs.length));
+    const hsp = new Float32Array(3);
+    hs.slice(0, 3).forEach((h, i) => { hsp[i] = h.spin || 0; });
+    gl.uniform1fv(gl.getUniformLocation(this.prog, 'uHeadSpin'), hsp);
     gl.uniform1i(gl.getUniformLocation(this.prog, 'uWorld'), 0);
     gl.uniform1i(gl.getUniformLocation(this.prog, 'uPlant'), 1);
     gl.uniform2f(gl.getUniformLocation(this.prog, 'uRes'), this.pw, this.ph);

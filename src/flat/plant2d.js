@@ -70,7 +70,7 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts = {}) {
   // `opts.pick` keeps a colour as something other than a print ink (the looks
   // made of a material take the true colour); `opts.stems: false` leaves the
   // stems out for a look that makes its own, and keeps every head and bud.
-  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false } = opts;
+  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false, tip = 'bud' } = opts;
   const shapes = new Shapes(pick);
   shapes.whole = whole;
   const flowerHue = flowerHueFor(plant);
@@ -133,6 +133,31 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts = {}) {
         B.l = clamp(B.l, 50, 68);
         const petal = hslToRgb(B.h, B.s, B.l);
         const r0 = Math.max(e.r, 1.2);
+        if (tip === 'sprout') {
+          // A growing tip as it is on a real shoot: two small leaves just
+          // parting, either side of the stem's end, in young green.
+          const young = [0.42, 0.62, 0.26];
+          const L = Math.max(r0 * 5, 10);
+          const W = L * 0.36;
+          for (const side of [1, -1]) {
+            const a = Math.atan2(d[1], d[0]) + side * 0.5;
+            const ux = Math.cos(a), uy = Math.sin(a);
+            const nx = -uy, ny = ux;
+            const leaf = [];
+            for (let i = 0; i <= 12; i++) {
+              const t = i / 12;
+              const w = Math.sin(Math.PI * t) * W * (1 - t * 0.35);
+              leaf.push({ x: e.x + ux * L * t + nx * w, y: e.y + uy * L * t + ny * w });
+            }
+            for (let i = 11; i >= 1; i--) {
+              const t = i / 12;
+              const w = Math.sin(Math.PI * t) * W * 0.25;
+              leaf.push({ x: e.x + ux * L * t - nx * w, y: e.y + uy * L * t - ny * w });
+            }
+            shapes.poly(leaf, side > 0 ? young : young.map((q) => q * 0.86), pat, segZ);
+          }
+          continue;
+        }
         const len = Math.max(r0 * 7, 14);
         const bud = [];
         for (let i = 0; i <= 10; i++) {
