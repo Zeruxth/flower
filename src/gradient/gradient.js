@@ -161,29 +161,60 @@ void main() {
     col += grain * 0.075;
   } else if (uMode == 1) {
     // ---- aura: a plant behind frosted glass ----
-    // Cream paper-white light; the plant's colours pressed against the glass
-    // and spread by it, more the further from it; the world only a faint
-    // tint of where things are; and a fine grain over all of it.
-    vec3 cream = vec3(1.0, 0.975, 0.925);
+    // Cream window light that is never one flat colour; the plant's colours
+    // pressed against frosted glass, each shape a gradient of several colours
+    // rather than one, richer at its heart and paler and shifted at its edge,
+    // and all of it bleeding out past its shape into a soft coloured haze.
+    vec3 cream = vec3(1.0, 0.972, 0.925);
+    float n1 = vnoise(p * 0.0022 + 5.0), n2 = vnoise(p * 0.0017 + 11.0);
+    vec3 bg = cream;
+    bg = mix(bg, vec3(1.0, 0.88, 0.82), 0.55 * smoothstep(0.3, 0.8, n1));   // a peach patch
+    bg = mix(bg, vec3(0.90, 0.89, 1.0), 0.60 * smoothstep(0.35, 0.85, n2));   // a lavender one
     vec3 w = world(p, 6.0);
-    col = mix(cream, mix(cream, sat(w, 0.7), 0.5), 0.16 + 0.10 * uv.y);
-    // how far from the glass, which changes slowly across the picture: some
-    // of each shape is pressed close and holds an edge, some is far and gone
+    col = mix(bg, mix(bg, sat(w, 0.6), 0.45), 0.12 + 0.08 * uv.y);
+
     float far = vnoise(p * 0.0045 + 3.0);
     float lb = 3.2 + far * 1.8;
     vec4 a1 = softPlant(p, lb);
     vec4 a2 = softPlant(p, lb + 1.2);
     vec4 a3 = softPlant(p, lb + 2.4);
-    // a soft core, a wider halo, and a far wash: frosted glass diffuses each
-    // point into a broad soft cone
     vec4 diff = a1 * 0.55 + a2 * 0.35 + a3 * 0.25;
     float cover = clamp(diff.a * 1.45, 0.0, 1.0);
     vec3 tint = diff.rgb / max(diff.a, 1e-3);
-    tint = sat(tint, 1.15);
-    col = mix(col, tint, cover * 0.92);
-    // the glass itself: brighter at the top, where the window is
-    col = mix(col, cream, 0.10 * (1.0 - uv.y));
-    // fine, even grain, as on a print of a soft photograph
+
+    // where in its shape this is, top to bottom, from the coverage above and
+    // below: near a top edge there is more of it below than above
+    float rr = exp2(lb) / uPx * 1.1;
+    float aU = softPlant(p - vec2(0.0, rr), lb + 0.4).a;
+    float aD = softPlant(p + vec2(0.0, rr), lb + 0.4).a;
+    float top = clamp((aD - aU) * 2.2, -1.0, 1.0);
+
+    // warm or cool, and a gradient of each: a head runs from a sunny peach at
+    // its top through coral to a rose that turns to blue where the stem comes
+    // in; a stem from lavender above to a deeper blue below
+    float warm = smoothstep(-0.05, 0.35, tint.r - tint.b);
+    vec3 wTop = vec3(1.0, 0.80, 0.50), wBot = vec3(0.96, 0.50, 0.66);
+    vec3 cTop = vec3(0.76, 0.70, 1.0),  cBot = vec3(0.36, 0.52, 0.97);
+    vec3 warmCol = top > 0.0 ? mix(tint, wTop, top * 0.75) : mix(tint, wBot, -top * 0.7);
+    vec3 coolCol = top > 0.0 ? mix(tint, cTop, top * 0.7) : mix(tint, cBot, -top * 0.6);
+    vec3 body = mix(coolCol, warmCol, warm);
+    // where warm and cool meet they mix as dyes do, through rose and violet,
+    // not through grey
+    float meet = warm * (1.0 - warm) * 4.0;
+    body = mix(body, vec3(0.90, 0.58, 0.86), meet * 0.55);
+    // richer at the heart, paler at the rim: the glass scatters more of the
+    // light the further it has to go
+    body = mix(mix(body, vec3(1.0, 0.96, 0.94), 0.35), sat(body, 1.3), smoothstep(0.25, 0.95, cover));
+
+    // the bleed: a wide haze past each shape, in a colour of its own
+    vec4 halo = softPlant(p, lb + 3.4);
+    vec3 hTint = halo.rgb / max(halo.a, 1e-3);
+    float hw = smoothstep(-0.05, 0.35, hTint.r - hTint.b);
+    vec3 haze = mix(vec3(0.80, 0.74, 1.0), vec3(1.0, 0.76, 0.80), hw);
+    col = mix(col, haze, clamp(halo.a * 1.8, 0.0, 1.0) * 0.55);
+
+    col = mix(col, body, cover * 0.92);
+    col = mix(col, cream, 0.08 * (1.0 - uv.y));
     float g2 = hash21(floor(p * uPx) + 17.3) - 0.5;
     col += (grain + g2) * 0.045;
   } else if (uMode == 2) {
