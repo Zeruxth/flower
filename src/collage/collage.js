@@ -152,6 +152,7 @@ uniform sampler2D uHeadFold;
 uniform vec4 uHead[3];     // each: the crease's point (xy) and direction (zw), CSS px
 uniform vec2 uHeadP[3];    // each: how far turned over (0 flat open, pi folded), and its reach
 uniform int uHeadN;
+uniform float uHeadLift;    // how far the heads being pasted are still off the page
 uniform float uHeadSpin[3]; // how far each is still turned, radians
 uniform sampler2D uLayer;  // which layer: how fast it moves against the plant (r, g), far range (b)
 uniform vec2 uCentre;      // the one point on screen no layer's motion moves, CSS px
@@ -363,6 +364,32 @@ vec3 folded(vec3 c, sampler2D fs, vec2 q) {
   return c * shade * (1.0 - crease * 0.14);
 }
 
+/**
+ * The torn edge of a piece of the plant: near its rim, in stretches, the
+ * white core of the sheet shows where it was torn rather than cut, its width
+ * wandering and its outer edge loose fibre. 1 on that white, 0 elsewhere.
+ */
+float tornRim(sampler2D sh, vec2 q, vec2 a) {
+  float spots = smoothstep(0.5, 0.68, fbm(a * 0.07 + 41.0));
+  float w = (0.5 + 1.1 * fbm(a * 0.16 + 9.0)) * spots;
+  if (w < 0.25) return 0.0;
+  // only on a piece with body to it: a strip thinner than the tear would be
+  // all white, so on a thin stem it stays cut
+  float body = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float b = float(i) * 1.5708 + 0.4;
+    body += texture(sh, uvAt(q + vec2(cos(b), sin(b)) * 3.5)).a;
+  }
+  if (body < 3.5) return 0.0;
+  float fib = (vnoise(a * 2.2) - 0.5) * 0.9;
+  float nearEdge = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float b = float(i) * 0.7854;
+    if (texture(sh, uvAt(q + vec2(cos(b), sin(b)) * max(0.6, w + fib))).a < 0.5) nearEdge = 1.0;
+  }
+  return nearEdge;
+}
+
 const vec3 BOARD = vec3(0.90, 0.865, 0.79);   // what it is all stuck down on
 const vec3 CORE = vec3(0.965, 0.955, 0.925);  // the inside of a sheet, where it tears
 
@@ -428,7 +455,7 @@ void main() {
   // one spreading from it. This, not a line, is what an edge of paper is.
   float contact = 1.0 - smoothstep(0.0, 2.2, down);
   float spread = pow(1.0 - smoothstep(0.0, 8.0, down), 1.6);
-  col *= 1.0 - (contact * 0.20 + spread * 0.20) * downK;
+  col *= 1.0 - (contact * 0.26 + spread * 0.30) * downK;
 
   // The upper sheet's own edge. Cut, it catches the light along its thickness:
   // a hairline brighter, no more. Torn, the white core of the sheet shows, but
@@ -473,7 +500,7 @@ void main() {
   }
   vec4 nw = texture(uNew, uvAt(cp));
   float newHere = step(0.5, nw.a);
-  col *= 1.0 - (ps / 8.0 * 0.26 + pt / 8.0 * 0.22) * (1.0 - held);
+  col *= 1.0 - (ps / 8.0 * 0.38 + pt / 8.0 * 0.26) * (1.0 - held);
   if (pc.a > 0.5) {
     float pk = keyOf(pc.rgb);
     vec3 pcol = printOn(paper(pc.rgb, pk, 1.0), ap, pk, 0.45, 1.0);
@@ -488,6 +515,8 @@ void main() {
     // and the outer edge, facing the light, catches it along the paper's thickness
     float lit = 1.0 - plantAt(cut(p + vec2(-1.1, -1.1))).a;
     col = folded(pcol * (1.0 + lit * 0.10), uFold, cp);
+    // torn, in places: the white of the sheet along the edge
+    col = mix(col, CORE * (0.93 + 0.07 * vnoise(ap * 1.7)), tornRim(uPlant, cp, ap) * 0.92);
   }
   // The piece in hand, opening: over everything, its shadow cast on whatever
   // it is held above, further off and softer the higher it is.
@@ -496,82 +525,25 @@ void main() {
     vec3 nrgb = nw.rgb / max(nw.a, 1e-3);
     float nk = keyOf(nrgb);
     col = folded(printOn(paper(nrgb, nk, 1.0), ap, nk, 0.45, 1.0) * (1.0 + uLift * 0.06), uFold, cp);
+    col = mix(col, CORE * (0.93 + 0.07 * vnoise(ap * 1.7)), tornRim(uNew, cp, ap) * 0.92);
   }
 
-  // ---- heads opening: a ball of crushed paper, slowly uncrumpling ----
-  // The head starts squeezed into a crumpled wad about its own middle and
-  // slowly opens out flat. Crushed, it is a mass of small facets each turned
-  // its own way, the outline ragged and pulled in; as it opens the wad grows,
-  // the facets lie down and the creases fade, but never quite: paper that
-  // has been screwed up and smoothed out keeps its creases.
-  const vec3 LIGHT = vec3(-0.42, -0.52, 0.74);
-  for (int i = 0; i < 3; i++) {
-    if (i >= uHeadN) break;
-    vec2 H = uHead[i].xy;
-    float c = uHeadP[i].x, R = uHeadP[i].y;
-    float seed = float(i) * 37.0 + H.x * 0.013;
-    float scale = mix(1.0, 0.28, c);
-    // crumpled, where on the flat head does this pixel come from?
-    vec2 rel = rot(p - H, -uHeadSpin[i]) / scale;
-    vec2 wob = vec2(fbm(rel * 0.035 + seed), fbm(rel * 0.035 + seed + 9.0)) - 0.5;
-    vec2 src = H + rel + wob * R * 0.5 * c;
-    // and the shadow: a wad sits higher, so its shadow falls further off
-    float sh = 0.0;
-    vec2 off = vec2(-3.0, -4.0) * (1.0 + 2.5 * c);
-    for (int k = 0; k < 6; k++) {
-      float b = float(k) * 1.047;
-      vec2 r2 = (p + off + vec2(cos(b), sin(b)) * (2.0 + 3.0 * c) - H) / scale;
-      vec2 w2 = vec2(fbm(r2 * 0.035 + seed), fbm(r2 * 0.035 + seed + 9.0)) - 0.5;
-      sh += step(0.5, texture(uHeads, uvAt(H + r2 + w2 * R * 0.5 * c)).a);
+  // ---- heads being pasted down: over everything, with their own shadow ----
+  {
+    float hl = uHeadLift;
+    float hsd = 0.0;
+    float lo2 = 1.0 + hl * 3.0;
+    for (int i = 0; i < 8; i++) {
+      float b = float(i) * 0.7854;
+      vec2 o = vec2(cos(b), sin(b));
+      hsd += texture(uHeads, uvAt(p + vec2(-3.4, -4.4) * lo2 + o * 3.0 * lo2)).a;
     }
-    vec4 hc = texture(uHeads, uvAt(src));
-    // A wad is solid: the gaps between petals are folded shut inside it. So
-    // where a crushed pixel falls in a gap, the paper there is what lies
-    // nearer the middle.
-    // (about the petals' middle, a little up the head, so the stalk below is
-    // never what fills a gap)
-    vec2 Hb = H + normalize(uHead[i].zw) * R * 0.45;
-    // its outline is a wad's: lumpy, never a circle; and it gives way to the
-    // head's own outline gradually as it opens, not all at once
-    vec2 rb = H + rel - Hb;
-    float ang = atan(rb.y, rb.x);
-    float lump = 0.78 + 0.22 * vnoise(vec2(ang * 2.2 + seed, seed)) + 0.10 * vnoise(vec2(ang * 7.0, seed + 3.0));
-    float ball = step(length(rb), R * 0.42 * lump * smoothstep(0.0, 0.65, c));
-    for (int t = 1; t <= 3; t++) {
-      if (hc.a > 0.5 || ball < 0.5) break;
-      src = Hb + (src - Hb) * 0.55;
-      hc = texture(uHeads, uvAt(src));
-    }
-    if (hc.a > 0.5) {
+    vec4 hc = texture(uHeads, uvAt(cut(p)));
+    if (hc.a < 0.5) col *= 1.0 - (hsd / 8.0) * (0.28 + 0.14 * hl);
+    else {
       vec3 rgb = hc.rgb / max(hc.a, 1e-3);
       float hk = keyOf(rgb);
-      vec3 face = folded(printOn(paper(rgb, hk, 1.0), src - uAnchor, hk, 0.45, 1.0), uHeadFold, src);
-      // the crumple: facets in the flat sheet's own coordinates, so they stay
-      // on the paper as it opens, smaller and sharper the more crushed it is
-      float cs = R * mix(0.28, 0.5, 1.0 - c);
-      vec2 g = (src - H) / cs;
-      vec2 n0 = floor(g), f0 = fract(g);
-      float md = 8.0, md2 = 8.0;
-      vec2 mid = vec2(0.0);
-      for (int yy = -1; yy <= 1; yy++) for (int xx = -1; xx <= 1; xx++) {
-        vec2 gg = vec2(float(xx), float(yy));
-        vec2 o = vec2(hash21(n0 + gg + seed), hash21(n0 + gg + seed + 19.1));
-        vec2 r = gg + o - f0;
-        float d = dot(r, r);
-        if (d < md) { md2 = md; md = d; mid = n0 + gg; } else if (d < md2) md2 = d;
-      }
-      float edge = sqrt(md2) - sqrt(md);
-      float ta = hash21(mid + seed * 1.7) * 6.2832;
-      float tilt = (0.15 + 1.1 * c) * (0.5 + 0.5 * hash21(mid + 3.3));
-      vec3 nrm = normalize(vec3(cos(ta) * tilt, sin(ta) * tilt, 1.0));
-      float lit = dot(nrm, normalize(LIGHT)) / normalize(LIGHT).z;
-      face *= mix(1.0, lit, 0.85);
-      face *= 1.0 - smoothstep(0.12, 0.0, edge) * (0.06 + 0.30 * c);
-      // the inside of the wad is in its own shade
-      face *= 1.0 - 0.25 * c * smoothstep(R * 0.1, 0.0, length(p - H) - R * 0.25 * scale);
-      col = face;
-    } else {
-      col *= 1.0 - min(1.0, sh / 6.0) * (0.25 + 0.15 * c);
+      col = folded(printOn(paper(rgb, hk, 1.0), ap, hk, 0.45, 1.0), uHeadFold, p) * (1.0 + hl * 0.07);
     }
   }
 
@@ -674,12 +646,18 @@ class Sketch extends Renderer2D {
       const section = plant.sections.find((sc) => sc.step === reveal.step);
       if (section) {
         const k = reveal.progress * section.steps;
-        const OPEN_OVER = 3.2;     // slow: paper unballs gradually
+        // how far the stem has really got: the pieces are laid whole, and a
+        // head is not put down before the piece of stem it sits on
+        const laid = (now ? now.progress : 1) * section.steps;
         const keep = [];
         for (const node of section.nodes) {
-          const open = Math.min(1, Math.max(0, (k - Math.max(0, node.k - OPEN_OVER)) / OPEN_OVER));
+          if (node.k > laid + 1e-6) continue;
+          // pasted over a step and a half of the growth, and done by its end
+          const dur = 1.5;
+          const start = Math.min(node.k, section.steps - dur);
+          const open = Math.min(1, Math.max(0, (k - start) / dur));
           if (open >= 1) keep.push(node);
-          else if (open > 0) opening.push({ section, node, open });
+          else opening.push({ section, node, open });
         }
         plant = { ...plant, sections: plant.sections.map((sc) => (sc === section ? { ...sc, nodes: keep } : sc)) };
       }
@@ -793,44 +771,35 @@ class Sketch extends Renderer2D {
       }
     }
 
-    // The heads that are opening, drawn flat on a sheet of their own: the
-    // shader folds them. Each is a symmetrical cut-out, and a symmetrical
-    // cut-out is made folded, so it arrives folded in half down its own
-    // middle and opens about that crease: one half stays on the page, the
-    // other turns over in three dimensions on top of it.
+    // The heads being put down, on a sheet of their own. Each is a cut-out
+    // brought in by hand: held above the page, a little larger for being
+    // nearer the eye and turned, it comes in from the side it was picked up
+    // from, settles into place and is pressed flat; its shadow, far off and
+    // soft while it is held, closes up under it as it lands.
     const hc = this.sheet('headSheet').getContext('2d');
     hc.setTransform(1, 0, 0, 1, 0, 0);
     hc.clearRect(0, 0, this.pw, this.ph);
     this.heads = [];
-    if (opening.length) {
-      v.at(hc, 0);
-      for (const { section, node, open } of opening.slice(0, 3)) {
-        const shapes = buildFlatPlant({ ...plant, tips: [], sections: [{ ...section, segments: [], nodes: [node] }] }, null, 'all');
-        drawPlantLive(hc, shapes, opts);
-        // How crumpled it still is: all of it at first, then easing out
-        // slowly, fastest early as the ball springs, slowest at the end as the
-        // last creases relax.
-        // Crushed paper does not open smoothly. It springs open in a few
-        // jumps, each quick and then settling as the fibres catch, and the
-        // last creases take longest to let go.
-        const stages = 4;
-        const st = Math.min(stages - 1, Math.floor(open * stages));
-        const fr = open * stages - st;
-        const sprung = (st + (1 - Math.pow(1 - fr, 4))) / stages;
-        const crumple = Math.pow(1 - sprung, 1.5);
-        const sd = [Math.sin(node.angle), Math.cos(node.angle)];
-        this.heads.push({
-          // about its foot, where it is stuck to the stem, so the wad sits on
-          // the stem and opens upward off it
-          H: [v.X(node.x, s0), v.Y(node.y, s0)],
-          A: [sd[0], -sd[1]],
-          phi: crumple,
-          // turned as it opens, and nudged by the hand between exposures
-          spin: crumple * 0.9 * ((node.seed & 1) ? 1 : -1),
-          nudge: [(Math.sin(this.frameNo * 12.9898 + node.seed) % 1) * crumple * 1.6, (Math.sin(this.frameNo * 78.233 + node.seed) % 1) * crumple * 1.6],
-          R: node.size * 1.7 * s0 + 8,
-        });
-      }
+    this.headLift = 0;
+    for (const { section, node, open } of opening.slice(0, 4)) {
+      const shapes = buildFlatPlant({ ...plant, tips: [], sections: [{ ...section, segments: [], nodes: [node] }] }, null, 'all', this.plantOpts);
+      const e = 1 - Math.pow(1 - open, 3);
+      const away = 1 - e;
+      const side = (node.seed & 1) ? 1 : -1;
+      const sd = [Math.sin(node.angle), Math.cos(node.angle)];
+      const cx = node.x + sd[0] * node.size * 0.5, cy = node.y + sd[1] * node.size * 0.5;
+      const sc = 1 + 0.16 * away;
+      const place = (c) => {
+        v.at(c, 0);
+        c.translate(cx - side * away * away * 34 / s0, cy + away * away * 30 / s0);
+        c.rotate(side * away * away * 0.45);
+        c.scale(sc, sc);
+        c.translate(-cx, -cy);
+      };
+      place(hc);
+      drawPlantLive(hc, shapes, opts);
+      this.heads.push({ place, shapes });
+      this.headLift = Math.max(this.headLift, away);
     }
 
     // the folds: how much light each facet of the plant catches
@@ -847,11 +816,9 @@ class Sketch extends Renderer2D {
     const hf = this.sheet('headFoldSheet').getContext('2d');
     hf.setTransform(1, 0, 0, 1, 0, 0);
     hf.clearRect(0, 0, this.pw, this.ph);
-    if (opening.length) {
-      v.at(hf, 0);
-      for (const { section, node } of opening.slice(0, 3)) {
-        drawFolds(hf, buildFlatPlant({ ...plant, tips: [], sections: [{ ...section, segments: [], nodes: [node] }] }, null, 'all'), s0);
-      }
+    for (const h of this.heads) {
+      h.place(hf);
+      drawFolds(hf, h.shapes, s0);
     }
   }
 
@@ -969,12 +936,12 @@ export class RendererCollage {
     gl.uniform1i(gl.getUniformLocation(this.prog, 'uHeadFold'), 6);
     const hs = this.sketch.heads || [];
     const hv = new Float32Array(12), hp = new Float32Array(6);
-    hs.slice(0, 3).forEach((h, i) => { hv.set([h.H[0] + (h.nudge?.[0] || 0), h.H[1] + (h.nudge?.[1] || 0), h.A[0], h.A[1]], i * 4); hp.set([h.phi, h.R], i * 2); });
+
     gl.uniform4fv(gl.getUniformLocation(this.prog, 'uHead'), hv);
     gl.uniform2fv(gl.getUniformLocation(this.prog, 'uHeadP'), hp);
-    gl.uniform1i(gl.getUniformLocation(this.prog, 'uHeadN'), Math.min(3, hs.length));
+    gl.uniform1i(gl.getUniformLocation(this.prog, 'uHeadN'), 0);
+    gl.uniform1f(gl.getUniformLocation(this.prog, 'uHeadLift'), this.sketch.headLift || 0);
     const hsp = new Float32Array(3);
-    hs.slice(0, 3).forEach((h, i) => { hsp[i] = h.spin || 0; });
     gl.uniform1fv(gl.getUniformLocation(this.prog, 'uHeadSpin'), hsp);
     gl.uniform1i(gl.getUniformLocation(this.prog, 'uWorld'), 0);
     gl.uniform1i(gl.getUniformLocation(this.prog, 'uPlant'), 1);

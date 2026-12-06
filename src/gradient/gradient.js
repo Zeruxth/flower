@@ -46,7 +46,8 @@ function auraColour(c) {
   // a little, pulled to peach and coral, so a head is a blob of warm light
   // rather than a drawing of a flower
   if (h > 0.09 && h <= 0.17) return mix(PEACH, toLin([1.0, 0.5, 0.36]), 0.5);   // yellow eye: coral
-  return mix(c.map((q) => Math.min(1, q * 1.3)), PEACH, 0.55);
+  // (its own hue mostly kept, so one plant's flowers are not another's)
+  return mix(c.map((q) => Math.min(1, q * 1.3)), PEACH, 0.3);
 }
 
 const MODES = ['grain', 'aura', 'airbrush', 'glass', 'light'];
@@ -63,6 +64,7 @@ uniform sampler2D uLayer;   // how fast each pixel's layer moves against the pla
 uniform vec2 uRes;
 uniform float uPx;
 uniform int uMode;
+uniform float uDrift;   // how far the plant has come: the light's colours turn with it
 out vec4 outColour;
 
 float hash21(vec2 p) {
@@ -87,6 +89,15 @@ float speedAt(vec2 p) {
   return (floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5)) / 65535.0 * 4.0;
 }
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+/** Turn a colour's hue by a (radians), keeping its lightness. */
+vec3 hueTurn(vec3 c, float a) {
+  const mat3 toY = mat3(0.299, 0.596, 0.211, 0.587, -0.274, -0.523, 0.114, -0.322, 0.312);
+  const mat3 fromY = mat3(1.0, 1.0, 1.0, 0.956, -0.272, -1.106, 0.621, -0.647, 1.703);
+  vec3 y = toY * c;
+  float cs = cos(a), sn = sin(a);
+  y.yz = vec2(cs * y.y - sn * y.z, sn * y.y + cs * y.z);
+  return clamp(fromY * y, 0.0, 1.0);
+}
 vec3 sat(vec3 c, float k) { return mix(vec3(luma(c)), c, k); }
 
 /**
@@ -167,11 +178,20 @@ void main() {
     // and all of it bleeding out past its shape into a soft coloured haze.
     vec3 cream = vec3(1.0, 0.972, 0.925);
     float n1 = vnoise(p * 0.0022 + 5.0), n2 = vnoise(p * 0.0017 + 11.0);
+    // The light's own colours turn as the plant climbs: the patches drift
+    // through peach and lavender into mint and sky, coral and violet, so the
+    // picture is never the same two colours for long.
+    float dr = uDrift;
     vec3 bg = cream;
-    bg = mix(bg, vec3(1.0, 0.88, 0.82), 0.55 * smoothstep(0.3, 0.8, n1));   // a peach patch
-    bg = mix(bg, vec3(0.90, 0.89, 1.0), 0.60 * smoothstep(0.35, 0.85, n2));   // a lavender one
-    vec3 w = world(p, 6.0);
-    col = mix(bg, mix(bg, sat(w, 0.6), 0.45), 0.12 + 0.08 * uv.y);
+    bg = mix(bg, hueTurn(vec3(1.0, 0.86, 0.78), dr * 1.3), 0.60 * smoothstep(0.3, 0.8, n1));
+    bg = mix(bg, hueTurn(vec3(0.86, 0.86, 1.0), dr * 1.3 + 0.6), 0.65 * smoothstep(0.35, 0.85, n2));
+    float n3 = vnoise(p * 0.0013 + 23.0);
+    bg = mix(bg, hueTurn(vec3(0.84, 0.96, 0.90), dr * 1.3 + 2.1), 0.45 * smoothstep(0.45, 0.9, n3));
+    // and the world is there, behind the glass: its own colours as broad
+    // soft fields, lightened, the hills and the ground still where they are
+    vec3 w = world(p, 5.2);
+    vec3 wf = mix(hueTurn(sat(w, 1.3), dr * 0.6), cream, 0.42);
+    col = mix(bg, wf, 0.42 + 0.18 * uv.y);
 
     float far = vnoise(p * 0.0045 + 3.0);
     float lb = 3.2 + far * 1.8;
@@ -193,7 +213,7 @@ void main() {
     // its top through coral to a rose that turns to blue where the stem comes
     // in; a stem from lavender above to a deeper blue below
     float warm = smoothstep(-0.05, 0.35, tint.r - tint.b);
-    vec3 wTop = vec3(1.0, 0.80, 0.50), wBot = vec3(0.96, 0.50, 0.66);
+    vec3 wTop = hueTurn(vec3(1.0, 0.80, 0.50), dr * 0.5), wBot = hueTurn(vec3(0.96, 0.50, 0.66), dr * 0.5);
     vec3 cTop = vec3(0.76, 0.70, 1.0),  cBot = vec3(0.36, 0.52, 0.97);
     vec3 warmCol = top > 0.0 ? mix(tint, wTop, top * 0.75) : mix(tint, wBot, -top * 0.7);
     vec3 coolCol = top > 0.0 ? mix(tint, cTop, top * 0.7) : mix(tint, cBot, -top * 0.6);
@@ -310,7 +330,7 @@ const canvasOf = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new Offscre
   : Object.assign(document.createElement('canvas'), { width: w, height: h }));
 
 /** The flat picture without its lines: the world on one sheet, the plant on another, and the layers. */
-class Sketch extends Renderer2D {
+export class Sketch extends Renderer2D {
   constructor(canvas) {
     super(canvas);
     this.line = 'rgba(0,0,0,0)';
@@ -495,6 +515,10 @@ export class RendererGradient {
     gl.uniform2f(U('uRes'), this.pw, this.ph);
     gl.uniform1f(U('uPx'), this.dpr);
     gl.uniform1i(U('uMode'), this.mode);
+    // how far it has come: by height, and by how many answers
+    const drift = (plant?.bounds ? Math.max(0, plant.bounds.maxY) / 2600 : 0) + (plant?.sections?.length || 0) * 0.05;
+    this.drift = this.drift === undefined ? drift : this.drift + (drift - this.drift) * 0.04;
+    gl.uniform1f(U('uDrift'), this.drift);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     const a = gl.getAttribLocation(this.prog, 'aPos');
     gl.enableVertexAttribArray(a);

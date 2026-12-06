@@ -63,6 +63,7 @@ const load = {
   clay: () => import('./clay/clay.js'),
   collage: () => import('./collage/collage.js'),
   gradient: () => import('./gradient/gradient.js'),
+  pixel: () => import('./pixel/pixel.js'),
 };
 const modules = {};
 const fetchRenderer = (kind) => (modules[kind] ||= load[kind]());
@@ -303,7 +304,7 @@ function snapCameraToNow(instant) {
   const t = nowTarget();
   cam.tx = t.x;
   cam.ty = t.y;
-  if (instant) { cam.x = t.x; cam.y = t.y; }
+  if (instant) { cam.x = t.x; cam.y = t.y; cam.vx = cam.vy = cam.vz = 0; }
 }
 
 function fitWholePlant() {
@@ -324,10 +325,30 @@ function updateCamera(dt) {
     cam.tx = t.x;
     cam.ty = t.y;
   }
-  const k = 1 - Math.pow(0.0025, dt / 1000);
-  cam.x = lerp(cam.x, cam.tx, k);
-  cam.y = lerp(cam.y, cam.ty, k);
-  cam.zoom = lerp(cam.zoom, cam.tz, k);
+  if (cam.free) {
+    // in the player's hand: it goes where it is put, at once
+    const k = 1 - Math.pow(0.0025, dt / 1000);
+    cam.x = lerp(cam.x, cam.tx, k);
+    cam.y = lerp(cam.y, cam.ty, k);
+    cam.zoom = lerp(cam.zoom, cam.tz, k);
+    cam.vx = cam.vy = cam.vz = 0;
+    return;
+  }
+  // Following the growth, it moves as a camera on a crane does: it gathers
+  // speed, carries it, and eases to a stop, with no corner in its path. The
+  // target jumps when an answer is given (the whole of the next section is
+  // known at once); chasing it at a fixed fraction a frame jumped with it.
+  // A critically damped spring does not: its speed is continuous.
+  const w = 2.4;                                   // how stiff: about a second and a half to settle
+  const h = Math.min(0.064, dt / 1000);
+  const spring = (pos, vel, to) => {
+    const a = w * w * (to - pos) - 2 * w * vel;
+    const v = vel + a * h;
+    return [pos + v * h, v];
+  };
+  [cam.x, cam.vx] = spring(cam.x, cam.vx || 0, cam.tx);
+  [cam.y, cam.vy] = spring(cam.y, cam.vy || 0, cam.ty);
+  [cam.zoom, cam.vz] = spring(cam.zoom, cam.vz || 0, cam.tz);
   // (A zoom used to invalidate the renderer every frame it was moving, which
   // rebuilt the whole plant and the whole world — a fifth of a second each —
   // for every frame of every zoom. The world rebuilds itself when the view has
@@ -728,6 +749,7 @@ async function useLook(id, first = false) {
               : kind === 'clay' ? new m.RendererClay(c)
               : kind === 'collage' ? new m.RendererCollage(c)
               : kind === 'gradient' ? new m.RendererGradient(c, { mode: next.id })
+              : kind === 'pixel' ? new m.RendererPixel(c)
             : new m.Renderer3D(c, { real: next.id === '3d' });
     } catch (err) {
       // a canvas that failed to give a context is no use to a second try
