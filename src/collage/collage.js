@@ -204,6 +204,20 @@ vec4 plantAt(vec2 p) {
   if (c.a < 0.5) return vec4(0.0);
   return vec4(c.rgb / max(c.a, 1e-3), 1.0);
 }
+/** How much of this pixel the sheet covers, smoothly: for the plant's edges. */
+float coverOf(sampler2D sh, vec2 q) { return smoothstep(0.2, 0.8, texture(sh, uvAt(q)).a); }
+/** The sheet's colour at q, from wherever it is solid nearby: so an edge pixel has the piece's own colour. */
+vec3 solidColour(sampler2D sh, vec2 q) {
+  vec4 c = texture(sh, uvAt(q));
+  if (c.a > 0.85) return c.rgb / c.a;
+  vec3 acc = vec3(0.0); float w = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float b = float(i) * 0.7854;
+    vec4 n = texture(sh, uvAt(q + vec2(cos(b), sin(b)) * 1.2));
+    if (n.a > 0.85) { acc += n.rgb / n.a; w += 1.0; }
+  }
+  return w > 0.0 ? acc / w : c.rgb / max(c.a, 1e-3);
+}
 
 /**
  * Which piece a colour is. Coarse on purpose: the sketch shades a field in
@@ -501,9 +515,12 @@ void main() {
   vec4 nw = texture(uNew, uvAt(cp));
   float newHere = step(0.5, nw.a);
   col *= 1.0 - (ps / 8.0 * 0.38 + pt / 8.0 * 0.26) * (1.0 - held);
-  if (pc.a > 0.5) {
-    float pk = keyOf(pc.rgb);
-    vec3 pcol = printOn(paper(pc.rgb, pk, 1.0), ap, pk, 0.45, 1.0);
+  float pcov = coverOf(uPlant, cp);
+  if (pcov > 0.01) {
+    vec3 under = col;
+    vec3 prgb = solidColour(uPlant, cp);
+    float pk = keyOf(prgb);
+    vec3 pcol = printOn(paper(prgb, pk, 1.0), ap, pk, 0.45, 1.0);
     // one cut piece over another: the upper one's edge throws a hairline
     float e = 0.0;
     for (int i = 0; i < 4; i++) {
@@ -517,15 +534,19 @@ void main() {
     col = folded(pcol * (1.0 + lit * 0.10), uFold, cp);
     // torn, in places: the white of the sheet along the edge
     col = mix(col, CORE * (0.93 + 0.07 * vnoise(ap * 1.7)), tornRim(uPlant, cp, ap) * 0.92);
+    col = mix(under, col, pcov);
   }
   // The piece in hand, opening: over everything, its shadow cast on whatever
   // it is held above, further off and softer the higher it is.
   col *= 1.0 - (pn / 8.0) * 0.34 * (0.35 + 0.65 * uLift) * (1.0 - newHere);
-  if (newHere > 0.5) {
-    vec3 nrgb = nw.rgb / max(nw.a, 1e-3);
+  float ncov = coverOf(uNew, cp);
+  if (ncov > 0.01) {
+    vec3 under = col;
+    vec3 nrgb = solidColour(uNew, cp);
     float nk = keyOf(nrgb);
     col = folded(printOn(paper(nrgb, nk, 1.0), ap, nk, 0.45, 1.0) * (1.0 + uLift * 0.06), uFold, cp);
     col = mix(col, CORE * (0.93 + 0.07 * vnoise(ap * 1.7)), tornRim(uNew, cp, ap) * 0.92);
+    col = mix(under, col, ncov);
   }
 
   // ---- heads being pasted down: over everything, with their own shadow ----
@@ -538,12 +559,12 @@ void main() {
       vec2 o = vec2(cos(b), sin(b));
       hsd += texture(uHeads, uvAt(p + vec2(-3.4, -4.4) * lo2 + o * 3.0 * lo2)).a;
     }
-    vec4 hc = texture(uHeads, uvAt(cut(p)));
-    if (hc.a < 0.5) col *= 1.0 - (hsd / 8.0) * (0.28 + 0.14 * hl);
-    else {
-      vec3 rgb = hc.rgb / max(hc.a, 1e-3);
+    float hcov = coverOf(uHeads, cut(p));
+    col *= 1.0 - (hsd / 8.0) * (0.28 + 0.14 * hl) * (1.0 - hcov);
+    if (hcov > 0.01) {
+      vec3 rgb = solidColour(uHeads, cut(p));
       float hk = keyOf(rgb);
-      col = folded(printOn(paper(rgb, hk, 1.0), ap, hk, 0.45, 1.0), uHeadFold, p) * (1.0 + hl * 0.07);
+      col = mix(col, folded(printOn(paper(rgb, hk, 1.0), ap, hk, 0.45, 1.0), uHeadFold, p) * (1.0 + hl * 0.07), hcov);
     }
   }
 
@@ -856,20 +877,21 @@ export class RendererCollage {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     // NEAREST: an ink is an exact colour, and a blend of two is a third piece
-    const tex = () => {
+    const tex = (smooth = false) => {
       const t = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, t);
-      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST],
+      const f = smooth ? gl.LINEAR : gl.NEAREST;
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f],
         [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
       return t;
     };
     this.texWorld = tex();
-    this.texPlant = tex();
+    this.texPlant = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
     this.texLayer = tex();
-    this.texNew = tex();
-    this.texHeads = tex();
-    this.texFold = tex();
-    this.texHeadFold = tex();
+    this.texNew = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
+    this.texHeads = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
+    this.texFold = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
+    this.texHeadFold = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
     this.resize();
   }
 
