@@ -62,6 +62,7 @@ const load = {
   riso: () => import('./riso/press.js'),
   clay: () => import('./clay/clay.js'),
   collage: () => import('./collage/collage.js'),
+  gradient: () => import('./gradient/gradient.js'),
 };
 const modules = {};
 const fetchRenderer = (kind) => (modules[kind] ||= load[kind]());
@@ -726,6 +727,7 @@ async function useLook(id, first = false) {
             : kind === 'riso' ? new m.RendererRiso(c)
               : kind === 'clay' ? new m.RendererClay(c)
               : kind === 'collage' ? new m.RendererCollage(c)
+              : kind === 'gradient' ? new m.RendererGradient(c, { mode: next.id })
             : new m.Renderer3D(c, { real: next.id === '3d' });
     } catch (err) {
       // a canvas that failed to give a context is no use to a second try

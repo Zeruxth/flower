@@ -21,6 +21,11 @@ export const LOOKS = [
   { id: 'riso', name: 'Riso', renderer: 'riso' },
   { id: 'clay', name: 'Clay', renderer: 'clay' },
   { id: 'collage', name: 'Collage', renderer: 'collage' },
+  { id: 'grain', name: 'Grain', renderer: 'gradient' },
+  { id: 'aura', name: 'Aura', renderer: 'gradient' },
+  { id: 'airbrush', name: 'Airbrush', renderer: 'gradient' },
+  { id: 'glass', name: 'Glass', renderer: 'gradient' },
+  { id: 'light', name: 'Light', renderer: 'gradient' },
 ];
 
 export const LOOK_BY_ID = Object.fromEntries(LOOKS.map((l) => [l.id, l]));
