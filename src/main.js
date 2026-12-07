@@ -714,6 +714,33 @@ function words() {
   return wordsNow;
 }
 
+/**
+ * Let go of a look's renderer: every WebGL context it holds is lost on purpose,
+ * its canvases emptied and taken off the page. Browsers keep only so many
+ * contexts alive (Chrome, sixteen) and drop the oldest without asking past
+ * that, and each look holds one or two, with the GPU memory that goes with
+ * them; a tour of the looks used to keep every one. The renderer on the page's
+ * own canvas is not let go: that canvas has a context of its kind for good.
+ */
+function releaseRenderer(kind) {
+  const r = renderers[kind];
+  if (!r || stages[kind] === canvas) return;
+  for (const h of [r, r.scene, r.sketch, r.flat]) {
+    try { h?.gl?.getExtension?.('WEBGL_lose_context')?.loseContext(); } catch { /* already gone */ }
+  }
+  for (const c of [r.hidden, r.sketch?.canvas, stages[kind]]) {
+    if (!c) continue;
+    c.width = 0;
+    c.height = 0;
+    c.remove?.();
+  }
+  delete renderers[kind];
+  delete stages[kind];
+}
+
+/** Which kinds were shown last, newest first: the one before is kept, for going straight back. */
+const recentKinds = [];
+
 /** The canvas a renderer draws on: the page's own for the first, a twin for the other. */
 function stageFor(kind) {
   if (stages[kind]) return stages[kind];
@@ -761,6 +788,11 @@ async function useLook(id, first = false) {
   }
   for (const [k, c] of Object.entries(stages)) c.style.display = k === kind ? '' : 'none';
   renderer = renderers[kind];
+  // keep this one and the one before; let the rest go
+  const at = recentKinds.indexOf(kind);
+  if (at >= 0) recentKinds.splice(at, 1);
+  recentKinds.unshift(kind);
+  while (recentKinds.length > 2) releaseRenderer(recentKinds.pop());
   renderer.resize();
   renderer.setLook?.(next);
   renderer.invalidate();
