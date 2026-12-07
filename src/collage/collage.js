@@ -15,7 +15,7 @@
 // come from different places: newspaper as it came, newspaper painted over,
 // sugar paper, a magazine photograph.
 
-import { unchanged } from '../gl/still.js';
+import { unchanged, adapt } from '../gl/still.js';
 import { Renderer2D } from '../flat/renderer2d.js';
 import { buildFlatPlant } from '../flat/plant2d.js';
 import { drawPlantLive, patternAlpha, outlineOf } from '../flat/paint.js';
@@ -899,7 +899,8 @@ export class RendererCollage {
   resize() {
     const cw = this.canvas.clientWidth || 800;
     const ch = this.canvas.clientHeight || 600;
-    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    // (fewer pixels than the display has, when the machine cannot keep up: see adapt)
+    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1) * (this.renderScale ?? 1);
     this.w = cw; this.h = ch; this.dpr = dpr;
     this.pw = Math.max(1, Math.round(cw * dpr));
     this.ph = Math.max(1, Math.round(ch * dpr));
@@ -922,7 +923,9 @@ export class RendererCollage {
 
   render(plant, cam, time, sections, reveal = null) {
     this.resize();
-    if (unchanged(this, plant, cam, reveal)) return;
+    const still = unchanged(this, plant, cam, reveal);
+    adapt(this, time, !still);
+    if (still) return;
     this.sketch.render(plant, cam, time, sections, reveal);
     const gl = this.gl;
     gl.viewport(0, 0, this.pw, this.ph);
