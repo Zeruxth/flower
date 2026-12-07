@@ -19,6 +19,7 @@
 //
 // Like the collage, the picture is one board: every layer moves together.
 
+import { unchanged } from '../gl/still.js';
 import { Renderer2D } from '../flat/renderer2d.js';
 import { css } from '../flat/ink.js';
 
@@ -480,7 +481,7 @@ export class RendererGradient {
 
   set fixedScale(v) { this.sketch.fixedScale = v; }
   get fixedScale() { return this.sketch.fixedScale; }
-  invalidate() { this.sketch.invalidate(); }
+  invalidate() { this.stillKey = null; this.sketch.invalidate(); }
   camYToPlaceAt(...a) { return this.sketch.camYToPlaceAt(...a); }
   camYToCentre(...a) { return this.sketch.camYToCentre?.(...a); }
   camXToCentre(...a) { return this.sketch.camXToCentre?.(...a); }
@@ -489,6 +490,7 @@ export class RendererGradient {
 
   render(plant, cam, time, sections, reveal = null) {
     this.resize();
+    if (unchanged(this, plant, cam, reveal)) return;
     this.sketch.mode = this.mode;
     this.sketch.render(plant, cam, time, sections, reveal);
     const gl = this.gl;

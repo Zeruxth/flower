@@ -578,6 +578,7 @@ window.flower = {
     return new Promise((resolve, reject) => {
       requestAnimationFrame((t) => {
         try {
+          renderer.stillKey = null;   // a frame that might be skipped as unchanged is not, here
           draw(t);
           // a 2D canvas keeps what it drew, and can say so itself
           if (renderer.capture) { renderer.capture().then(resolve, reject); return; }

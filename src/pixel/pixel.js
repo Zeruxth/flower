@@ -9,6 +9,7 @@
 // a run of small marks, and a rosette in each corner and halfway down each
 // side, as on a page of an old pattern book.
 
+import { unchanged } from '../gl/still.js';
 import { Sketch } from '../gradient/gradient.js';
 
 const VS = `#version 300 es
@@ -185,7 +186,7 @@ export class RendererPixel {
 
   set fixedScale(v) { this.sketch.fixedScale = v; }
   get fixedScale() { return this.sketch.fixedScale; }
-  invalidate() { this.sketch.invalidate(); }
+  invalidate() { this.stillKey = null; this.sketch.invalidate(); }
   setLook() {}
   camYToPlaceAt(...a) { return this.sketch.camYToPlaceAt(...a); }
   camYToCentre(...a) { return this.sketch.camYToCentre?.(...a); }
@@ -195,6 +196,7 @@ export class RendererPixel {
 
   render(plant, cam, time, sections, reveal = null) {
     this.resize();
+    if (unchanged(this, plant, cam, reveal)) return;
     this.sketch.render(plant, cam, time, sections, reveal);
     const gl = this.gl;
     gl.viewport(0, 0, this.pw, this.ph);
