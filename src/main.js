@@ -64,6 +64,7 @@ const load = {
   collage: () => import('./collage/collage.js'),
   gradient: () => import('./gradient/gradient.js'),
   pixel: () => import('./pixel/pixel.js'),
+  paint: () => import('./paint/paint.js'),
 };
 const modules = {};
 const fetchRenderer = (kind) => (modules[kind] ||= load[kind]());
@@ -750,6 +751,7 @@ async function useLook(id, first = false) {
               : kind === 'collage' ? new m.RendererCollage(c)
               : kind === 'gradient' ? new m.RendererGradient(c, { mode: next.id })
               : kind === 'pixel' ? new m.RendererPixel(c)
+              : kind === 'paint' ? new m.RendererPaint(c, { mode: next.id })
             : new m.Renderer3D(c, { real: next.id === '3d' });
     } catch (err) {
       // a canvas that failed to give a context is no use to a second try
