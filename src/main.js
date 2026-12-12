@@ -788,7 +788,7 @@ async function useLook(id, first = false) {
             : kind === 'riso' ? new m.RendererRiso(c)
               : kind === 'clay' ? new m.RendererClay(c)
               : kind === 'collage' ? new m.RendererCollage(c)
-              : kind === 'gradient' ? new m.RendererGradient(c, { mode: next.id })
+              : kind === 'gradient' ? new m.RendererGradient(c)
               : kind === 'pixel' ? new m.RendererPixel(c)
               : kind === 'iron' ? new m.RendererIron(c)
               : kind === 'pencil' ? new m.RendererPencil(c)

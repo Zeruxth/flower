@@ -1,21 +1,11 @@
-// The soft looks: the whole scene in gradients, five ways.
+// Aura: the whole scene in gradients, a plant seen through frosted glass.
 //
-// Each is drawn from the flat picture (the illustrated look's, out of sight,
-// without its lines), which says which thing is where in one flat colour a
-// thing; the gradients are put back by the shader, from where each pixel sits
-// in its piece and in the picture. The five differ only in what they do with
-// that:
-//
-//   grain     clean silhouettes, each filled with a soft two-colour gradient,
-//             and a fine print grain over everything
-//   aura      no edges at all: the world dissolved into fields of colour, the
-//             plant a glowing stroke through them
-//   airbrush  a seventies airbrush poster: banded sunset sky, every shape
-//             sprayed from light to deep, a chrome glint along its top edge
-//   glass     frosted panes: the further a layer, the more it is blurred, and
-//             each pane catches a thin line of light along its top
-//   light     a long exposure in the dark: the world a dim ghost, the plant a
-//             trail of light that blooms
+// Drawn from the flat picture (the illustrated look's, out of sight, without
+// its lines), which says which thing is where in one flat colour a thing: no
+// edges at all, the world dissolved into fields of colour, the plant a glowing
+// stroke through them. (There were five soft looks; grain, airbrush, glass and
+// light are gone. The flat picture they were drawn from, Sketch, stays: aura,
+// pixel gothic and the looks on SketchPass all draw on it.)
 //
 // Like the collage, the picture is one board: every layer moves together.
 
@@ -86,8 +76,6 @@ function partCode(c) {
   return `rgb(${r},${g},${b})`;
 }
 
-const MODES = ['grain', 'aura', 'airbrush', 'glass', 'light'];
-
 const VS = `#version 300 es
 in vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
@@ -96,10 +84,8 @@ const FS = `#version 300 es
 precision highp float;
 uniform sampler2D uWorld;
 uniform sampler2D uPlant;   // premultiplied
-uniform sampler2D uLayer;   // how fast each pixel's layer moves against the plant (r, g)
 uniform vec2 uRes;
 uniform float uPx;
-uniform int uMode;
 uniform float uDrift;   // how far the plant has come: the light's colours turn with it
 out vec4 outColour;
 
@@ -120,10 +106,6 @@ vec2 uvAt(vec2 p) {
 }
 vec3 world(vec2 p, float lod) { return textureLod(uWorld, uvAt(p), lod).rgb; }
 vec4 plant(vec2 p, float lod) { return textureLod(uPlant, uvAt(p), lod); }
-float speedAt(vec2 p) {
-  vec4 m = texture(uLayer, uvAt(p));
-  return (floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5)) / 65535.0 * 4.0;
-}
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 /** Turn a colour's hue by a (radians), keeping its lightness. */
 vec3 hueTurn(vec3 c, float a) {
@@ -136,32 +118,6 @@ vec3 hueTurn(vec3 c, float a) {
 }
 vec3 sat(vec3 c, float k) { return mix(vec3(luma(c)), c, k); }
 
-/**
- * Where this pixel sits in its piece, top to bottom (0 at its top edge, 1 at
- * its bottom), and how far the nearest edge above and below are, in CSS px.
- */
-/**
- * Where this pixel sits in its piece, from blurred neighbours rather than by
- * searching for edges (a search per column streaks): is the paper above it the
- * same colour, and the paper below? Near a top edge the colour above differs,
- * near a bottom edge the colour below. Returns (t, near the top edge, near the
- * bottom edge): t 0 at a top edge, 1 at a bottom, a half in the middle.
- */
-vec3 inPiece(vec2 p) {
-  vec3 c0 = world(p, 0.0);
-  float su = 1.0 - smoothstep(0.03, 0.22, distance(c0, world(p - vec2(0.0, 16.0), 3.5)));
-  float sd = 1.0 - smoothstep(0.03, 0.22, distance(c0, world(p + vec2(0.0, 16.0), 3.5)));
-  float tu = 1.0 - smoothstep(0.03, 0.15, distance(c0, world(p - vec2(0.0, 2.5), 0.8)));
-  float td = 1.0 - smoothstep(0.03, 0.15, distance(c0, world(p + vec2(0.0, 2.5), 0.8)));
-  return vec3(clamp(0.5 + 0.5 * (su - sd), 0.0, 1.0), 1.0 - tu, 1.0 - td);
-}
-
-/** A soft two-colour gradient for a colour: lighter and warmer above, deeper and cooler below. */
-vec3 softly(vec3 c, float t, float amt) {
-  vec3 top = mix(c, vec3(1.0, 0.97, 0.9), 0.30 * amt) * vec3(1.03, 1.0, 0.96);
-  vec3 bot = sat(c, 1.0 + 0.35 * amt) * (1.0 - 0.30 * amt) * vec3(0.94, 0.97, 1.06);
-  return mix(top, bot, smoothstep(0.0, 1.0, t));
-}
 
 vec3 plantColour(vec4 pc) { return pc.rgb / max(pc.a, 1e-3); }
 
@@ -189,164 +145,76 @@ void main() {
   float grain = hash21(floor(p * uPx) + 0.5) - 0.5;
   vec3 col;
 
-  if (uMode == 0) {
-    // ---- grain ----
-    vec3 pc = inPiece(p);
-    vec3 c0 = world(p, 0.0);
-    col = softly(c0, pc.x, 1.0);
-    col *= 0.97 + 0.06 * (1.0 - uv.y);
-    // the plant: its own soft volume, from its blurred self, and a soft shadow
-    vec4 pp = plant(p, 0.0);
-    float sh = plant(p + vec2(-4.0, -5.0), 3.0).a;
-    col *= 1.0 - sh * 0.22 * (1.0 - pp.a);
-    if (pp.a > 0.02) {
-      float inner = clamp(plant(p, 2.5).a * 1.3 - 0.2, 0.0, 1.0);
-      vec3 c = plantColour(pp);
-      vec3 pcol = mix(sat(c, 1.25) * 0.72, mix(c, vec3(1.0, 0.96, 0.9), 0.28), inner);
-      col = mix(col, pcol, pp.a);
-    }
-    col += grain * 0.075;
-  } else if (uMode == 1) {
-    // ---- aura: a plant behind frosted glass ----
-    // Cream window light that is never one flat colour; the plant's colours
-    // pressed against frosted glass, each shape a gradient of several colours
-    // rather than one, richer at its heart and paler and shifted at its edge,
-    // and all of it bleeding out past its shape into a soft coloured haze.
-    vec3 cream = vec3(1.0, 0.972, 0.925);
-    float n1 = vnoise(p * 0.0022 + 5.0), n2 = vnoise(p * 0.0017 + 11.0);
-    // The light's own colours turn as the plant climbs: the patches drift
-    // through peach and lavender into mint and sky, coral and violet, so the
-    // picture is never the same two colours for long.
-    float dr = uDrift;
-    vec3 bg = cream;
-    bg = mix(bg, hueTurn(vec3(1.0, 0.86, 0.78), dr * 1.3), 0.60 * smoothstep(0.3, 0.8, n1));
-    bg = mix(bg, hueTurn(vec3(0.86, 0.86, 1.0), dr * 1.3 + 0.6), 0.65 * smoothstep(0.35, 0.85, n2));
-    float n3 = vnoise(p * 0.0013 + 23.0);
-    bg = mix(bg, hueTurn(vec3(0.84, 0.96, 0.90), dr * 1.3 + 2.1), 0.45 * smoothstep(0.45, 0.9, n3));
-    // and the world is there, behind the glass: its own colours as broad
-    // soft fields, lightened, the hills and the ground still where they are
-    // (less the colour of the whole place: a forest is green from edge to
-    // edge, and the glass would be green with it, the plant lost in it)
-    vec3 w = world(p, 5.2);
-    vec3 whole = world(p, 12.0);
-    w = clamp(w + (vec3(0.86) - whole) * 0.55, 0.0, 1.0);
-    vec3 wf = mix(hueTurn(sat(w, 1.3), dr * 0.6), cream, 0.42);
-    col = mix(bg, wf, 0.42 + 0.18 * uv.y);
+  // ---- aura: a plant behind frosted glass ----
+  // Cream window light that is never one flat colour; the plant's colours
+  // pressed against frosted glass, each shape a gradient of several colours
+  // rather than one, richer at its heart and paler and shifted at its edge,
+  // and all of it bleeding out past its shape into a soft coloured haze.
+  vec3 cream = vec3(1.0, 0.972, 0.925);
+  float n1 = vnoise(p * 0.0022 + 5.0), n2 = vnoise(p * 0.0017 + 11.0);
+  // The light's own colours turn as the plant climbs: the patches drift
+  // through peach and lavender into mint and sky, coral and violet, so the
+  // picture is never the same two colours for long.
+  float dr = uDrift;
+  vec3 bg = cream;
+  bg = mix(bg, hueTurn(vec3(1.0, 0.86, 0.78), dr * 1.3), 0.60 * smoothstep(0.3, 0.8, n1));
+  bg = mix(bg, hueTurn(vec3(0.86, 0.86, 1.0), dr * 1.3 + 0.6), 0.65 * smoothstep(0.35, 0.85, n2));
+  float n3 = vnoise(p * 0.0013 + 23.0);
+  bg = mix(bg, hueTurn(vec3(0.84, 0.96, 0.90), dr * 1.3 + 2.1), 0.45 * smoothstep(0.45, 0.9, n3));
+  // and the world is there, behind the glass: its own colours as broad
+  // soft fields, lightened, the hills and the ground still where they are
+  // (less the colour of the whole place: a forest is green from edge to
+  // edge, and the glass would be green with it, the plant lost in it)
+  vec3 w = world(p, 5.2);
+  vec3 whole = world(p, 12.0);
+  w = clamp(w + (vec3(0.86) - whole) * 0.55, 0.0, 1.0);
+  vec3 wf = mix(hueTurn(sat(w, 1.3), dr * 0.6), cream, 0.42);
+  col = mix(bg, wf, 0.42 + 0.18 * uv.y);
 
-    float far = vnoise(p * 0.0045 + 3.0);
-    float lb = 3.2 + far * 1.8;
-    vec4 a1 = softPlant(p, lb);
-    vec4 a2 = softPlant(p, lb + 1.2);
-    vec4 a3 = softPlant(p, lb + 2.4);
-    vec4 diff = a1 * 0.55 + a2 * 0.35 + a3 * 0.25;
-    float cover = clamp(diff.a * 1.45, 0.0, 1.0);
-    vec3 tint = diff.rgb / max(diff.a, 1e-3);
+  float far = vnoise(p * 0.0045 + 3.0);
+  float lb = 3.2 + far * 1.8;
+  vec4 a1 = softPlant(p, lb);
+  vec4 a2 = softPlant(p, lb + 1.2);
+  vec4 a3 = softPlant(p, lb + 2.4);
+  vec4 diff = a1 * 0.55 + a2 * 0.35 + a3 * 0.25;
+  float cover = clamp(diff.a * 1.45, 0.0, 1.0);
+  vec3 tint = diff.rgb / max(diff.a, 1e-3);
 
-    // where in its shape this is, top to bottom, from the coverage above and
-    // below: near a top edge there is more of it below than above
-    float rr = exp2(lb) / uPx * 1.1;
-    float aU = softPlant(p - vec2(0.0, rr), lb + 0.4).a;
-    float aD = softPlant(p + vec2(0.0, rr), lb + 0.4).a;
-    float top = clamp((aD - aU) * 2.2, -1.0, 1.0);
+  // where in its shape this is, top to bottom, from the coverage above and
+  // below: near a top edge there is more of it below than above
+  float rr = exp2(lb) / uPx * 1.1;
+  float aU = softPlant(p - vec2(0.0, rr), lb + 0.4).a;
+  float aD = softPlant(p + vec2(0.0, rr), lb + 0.4).a;
+  float top = clamp((aD - aU) * 2.2, -1.0, 1.0);
 
-    // warm or cool, and a gradient of each: a head runs from a sunny peach at
-    // its top through coral to a rose that turns to blue where the stem comes
-    // in; a stem from lavender above to a deeper blue below
-    float warm = smoothstep(-0.05, 0.35, tint.r - tint.b);
-    vec3 wTop = hueTurn(vec3(1.0, 0.80, 0.50), dr * 0.5), wBot = hueTurn(vec3(0.96, 0.50, 0.66), dr * 0.5);
-    vec3 cTop = vec3(0.76, 0.70, 1.0),  cBot = vec3(0.36, 0.52, 0.97);
-    vec3 warmCol = top > 0.0 ? mix(tint, wTop, top * 0.75) : mix(tint, wBot, -top * 0.7);
-    vec3 coolCol = top > 0.0 ? mix(tint, cTop, top * 0.7) : mix(tint, cBot, -top * 0.6);
-    vec3 body = mix(coolCol, warmCol, warm);
-    // where warm and cool meet they mix as dyes do, through rose and violet,
-    // not through grey
-    float meet = warm * (1.0 - warm) * 4.0;
-    body = mix(body, vec3(0.90, 0.58, 0.86), meet * 0.55);
-    // richer at the heart, paler at the rim: the glass scatters more of the
-    // light the further it has to go
-    body = mix(mix(body, vec3(1.0, 0.96, 0.94), 0.35), sat(body, 1.3), smoothstep(0.25, 0.95, cover));
+  // warm or cool, and a gradient of each: a head runs from a sunny peach at
+  // its top through coral to a rose that turns to blue where the stem comes
+  // in; a stem from lavender above to a deeper blue below
+  float warm = smoothstep(-0.05, 0.35, tint.r - tint.b);
+  vec3 wTop = hueTurn(vec3(1.0, 0.80, 0.50), dr * 0.5), wBot = hueTurn(vec3(0.96, 0.50, 0.66), dr * 0.5);
+  vec3 cTop = vec3(0.76, 0.70, 1.0),  cBot = vec3(0.36, 0.52, 0.97);
+  vec3 warmCol = top > 0.0 ? mix(tint, wTop, top * 0.75) : mix(tint, wBot, -top * 0.7);
+  vec3 coolCol = top > 0.0 ? mix(tint, cTop, top * 0.7) : mix(tint, cBot, -top * 0.6);
+  vec3 body = mix(coolCol, warmCol, warm);
+  // where warm and cool meet they mix as dyes do, through rose and violet,
+  // not through grey
+  float meet = warm * (1.0 - warm) * 4.0;
+  body = mix(body, vec3(0.90, 0.58, 0.86), meet * 0.55);
+  // richer at the heart, paler at the rim: the glass scatters more of the
+  // light the further it has to go
+  body = mix(mix(body, vec3(1.0, 0.96, 0.94), 0.35), sat(body, 1.3), smoothstep(0.25, 0.95, cover));
 
-    // the bleed: a wide haze past each shape, in a colour of its own
-    vec4 halo = softPlant(p, lb + 3.4);
-    vec3 hTint = halo.rgb / max(halo.a, 1e-3);
-    float hw = smoothstep(-0.05, 0.35, hTint.r - hTint.b);
-    vec3 haze = mix(vec3(0.80, 0.74, 1.0), vec3(1.0, 0.76, 0.80), hw);
-    col = mix(col, haze, clamp(halo.a * 1.8, 0.0, 1.0) * 0.55);
+  // the bleed: a wide haze past each shape, in a colour of its own
+  vec4 halo = softPlant(p, lb + 3.4);
+  vec3 hTint = halo.rgb / max(halo.a, 1e-3);
+  float hw = smoothstep(-0.05, 0.35, hTint.r - hTint.b);
+  vec3 haze = mix(vec3(0.80, 0.74, 1.0), vec3(1.0, 0.76, 0.80), hw);
+  col = mix(col, haze, clamp(halo.a * 1.8, 0.0, 1.0) * 0.55);
 
-    col = mix(col, body, cover * 0.92);
-    col = mix(col, cream, 0.08 * (1.0 - uv.y));
-    float g2 = hash21(floor(p * uPx) + 17.3) - 0.5;
-    col += (grain + g2) * 0.045;
-  } else if (uMode == 2) {
-    // ---- airbrush ----
-    float k = speedAt(p);
-    vec3 c0 = world(p, 0.0);
-    vec3 pc = inPiece(p);
-    if (k < 0.002) {
-      // the sky in sprayed bands, deep above and burning towards the horizon
-      float y = uv.y;
-      float band = floor(y * 11.0) / 11.0;
-      float t = mix(band, y, 0.35);
-      vec3 hi = sat(c0, 1.25) * 0.72;
-      vec3 lo = vec3(1.0, 0.66, 0.48);
-      col = mix(hi, lo, smoothstep(0.05, 0.7, t));
-    } else {
-      col = softly(c0, pc.x, 1.6);
-      // the chrome glint: a hairline of light along each shape's top
-      col += pc.y * 0.28;
-      // sprayed edges: a little of the next colour misted over
-      col = mix(col, world(p, 2.0), max(pc.y, pc.z) * 0.35);
-    }
-    vec4 pp = plant(p, 0.0);
-    float sh = plant(p + vec2(-3.0, -4.0), 2.5).a;
-    col *= 1.0 - sh * 0.25 * (1.0 - pp.a);
-    if (pp.a > 0.02) {
-      float inner = clamp(plant(p, 2.0).a * 1.4 - 0.3, 0.0, 1.0);
-      vec3 c = plantColour(pp);
-      vec3 pcol = mix(sat(c, 1.4) * 0.6, c * 1.12, inner);
-      float rim = 1.0 - plant(p + vec2(-1.4, -1.4), 0.0).a;
-      pcol += rim * 0.35;
-      col = mix(col, pcol, pp.a);
-    }
-    // the spray's speckle
-    col += (hash21(floor(p * uPx * 0.5) + 7.0) - 0.5) * 0.05;
-  } else if (uMode == 3) {
-    // ---- glass ----
-    float k = speedAt(p);
-    float lod = clamp((1.0 - k) * 4.5, 0.0, 4.5);
-    vec3 pc = inPiece(p);
-    col = world(p, lod);
-    col = softly(col, pc.x, 0.7);
-    // frost, and a thin line of light along each pane's top
-    col += (vnoise(p * 0.9) - 0.5) * 0.04 * smoothstep(0.0, 1.0, lod);
-    col += pc.y * 0.16;
-    col = mix(col, vec3(0.92, 0.95, 1.0), 0.06 * clamp(lod / 4.5, 0.0, 1.0));
-    vec4 pp = plant(p, 0.0);
-    float sh = plant(p + vec2(-5.0, -6.0), 3.5).a;
-    col *= 1.0 - sh * 0.2 * (1.0 - pp.a);
-    if (pp.a > 0.02) {
-      vec3 c = plantColour(pp);
-      float inner = clamp(plant(p, 2.0).a * 1.3 - 0.2, 0.0, 1.0);
-      vec3 pcol = mix(c * 0.8, mix(c, vec3(1.0), 0.18), inner);
-      float spec = 1.0 - plant(p + vec2(-1.2, -1.2), 0.0).a;
-      pcol += spec * 0.4;
-      col = mix(col, pcol, pp.a);
-    }
-  } else {
-    // ---- light ----
-    vec3 bg = mix(vec3(0.10, 0.05, 0.16), vec3(0.015, 0.02, 0.06), uv.y * 0.6 + 0.2);
-    vec3 ghost = world(p, 3.2);
-    col = bg + sat(ghost, 0.6) * 0.10;
-    vec4 core = plant(p, 0.0);
-    vec4 h1 = plant(p, 2.2);
-    vec4 h2 = plant(p, 4.2);
-    vec4 h3 = plant(p, 6.0);
-    vec3 light = sat(core.rgb, 1.5) * 1.7 + vec3(core.a) * 0.55;
-    light += sat(h1.rgb, 1.6) * 1.0 + sat(h2.rgb, 1.6) * 0.8 + sat(h3.rgb, 1.6) * 0.7;
-    col += light;
-    col = 1.0 - exp(-col * 1.25);
-    col += grain * 0.03;
-  }
+  col = mix(col, body, cover * 0.92);
+  col = mix(col, cream, 0.08 * (1.0 - uv.y));
+  float g2 = hash21(floor(p * uPx) + 17.3) - 0.5;
+  col += (grain + g2) * 0.045;
   outColour = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
@@ -496,7 +364,8 @@ export class RendererGradient {
     this.gl = gl;
     this.gpuName = 'WebGL 2 (gradient)';
     this.renderScale = 1;
-    this.mode = Math.max(0, MODES.indexOf(opts.mode));
+    // (the Sketch's mode for aura: 1, a number from when there were five soft looks)
+    this.mode = 1;
     const hidden = document.createElement('canvas');
     hidden.className = 'stage';
     hidden.style.visibility = 'hidden';
@@ -521,14 +390,10 @@ export class RendererGradient {
     };
     this.texWorld = tex(true);
     this.texPlant = tex(true);
-    this.texLayer = tex(false);
     this.resize();
   }
 
-  setLook(look) {
-    const i = MODES.indexOf(look?.id);
-    if (i >= 0) this.mode = i;
-  }
+  setLook() {}
 
   resize() {
     const cw = this.canvas.clientWidth || 800;
@@ -575,16 +440,13 @@ export class RendererGradient {
     };
     up(0, this.texWorld, this.hidden, false, true);
     up(1, this.texPlant, this.sketch.plantSheet, true, true);
-    up(2, this.texLayer, this.sketch.layerSheet, false, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.useProgram(this.prog);
     const U = (n) => gl.getUniformLocation(this.prog, n);
     gl.uniform1i(U('uWorld'), 0);
     gl.uniform1i(U('uPlant'), 1);
-    gl.uniform1i(U('uLayer'), 2);
     gl.uniform2f(U('uRes'), this.pw, this.ph);
     gl.uniform1f(U('uPx'), this.dpr);
-    gl.uniform1i(U('uMode'), this.mode);
     // how far it has come: by height, and by how many answers
     const drift = (plant?.bounds ? Math.max(0, plant.bounds.maxY) / 2600 : 0) + (plant?.sections?.length || 0) * 0.05;
     this.drift = this.drift === undefined ? drift : this.drift + (drift - this.drift) * 0.04;
