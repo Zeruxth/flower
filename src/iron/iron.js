@@ -69,8 +69,7 @@ const float CUT = 0.3;
  * where an area's blurred cover passes through a band round a half.
  */
 float ringOf(float a) { return smoothstep(0.1, 0.4, a) * smoothstep(0.95, 0.58, a); }
-vec3 fieldAndSlope(vec2 p) {
-  const float SIG = 2.2;                 // CSS px
+vec3 fieldAndSlope(vec2 p, float SIG, float L) {
   float line = 0.0, area = 0.0;
   vec2 dLine = vec2(0.0), dArea = vec2(0.0);
   float wsum = 0.0;
@@ -78,7 +77,8 @@ vec3 fieldAndSlope(vec2 p) {
     for (int i = -3; i <= 3; i++) {
       vec2 o = vec2(float(i), float(j)) * SIG * 0.75;
       float w = exp(-dot(o, o) / (2.0 * SIG * SIG));
-      vec4 c = plant(p + o, 0.0);
+      // (from a level down: taps this far apart on the full sheet ripple along every edge)
+      vec4 c = plant(p + o, L);
       line += c.g * w; area += c.r * w;
       // (the slope of a blur is the blur by the slope of the kernel)
       vec2 dw = o / (SIG * SIG) * w;
@@ -106,15 +106,67 @@ float nearness(vec2 p) {
   return max(k, nearness1(p - vec2(0.0, 1.5)));
 }
 
-/** What a black mirror shows, looking along r (y down the page): light above, the ground below. */
-vec3 studio(vec3 r, vec3 ground) {
-  float up = -r.y;
-  vec3 c = mix(ground * 0.5, vec3(0.025, 0.025, 0.03), smoothstep(-0.25, 0.15, up));
-  // the softbox overhead: a hard-edged white streak
-  c += vec3(1.0, 0.98, 0.95) * smoothstep(0.42, 0.5, up) * smoothstep(0.98, 0.86, up) * 1.15;
-  // and a narrower light to the left
-  c += vec3(0.85) * smoothstep(0.7, 0.78, -r.x) * smoothstep(0.2, -0.2, r.y) * 0.6;
-  return c;
+/**
+ * The land under the metal, out of focus: the layer map's nearness averaged
+ * over a disc, wider for what is further off, so the place is soft shapes of
+ * tone behind a sharp object, as in a photograph taken close.
+ */
+float softNear(vec2 p) {
+  float k0 = nearness1(p);
+  float far = 1.0 - smoothstep(0.1, 1.2, k0);
+  float R = mix(5.0, 16.0, far);
+  float acc = k0 * 2.0, w = 2.0;
+  for (int i = 0; i < 12; i++) {
+    float a = float(i) * 0.5236;
+    vec2 o = vec2(cos(a), sin(a));
+    acc += nearness1(p + o * R) + nearness1(p + o * R * 0.5);
+    w += 2.0;
+  }
+  return acc / w;
+}
+
+/** The sheet's tone where the land is this near (0: the bare sheet). */
+vec3 landTone(vec3 ground, float k) {
+  float near = smoothstep(0.08, 1.1, k);
+  vec3 land = mix(mix(ground, uRamp[3], 0.75), uRamp[1], near);
+  return mix(ground, land, 0.8 * smoothstep(0.0, 0.12, k));
+}
+
+/** Where the key light is: a big softbox up and to the left, as the shadows say. */
+const vec2 KEY = vec2(-0.6, -0.8);
+
+/**
+ * What the chrome shows, looking along r (y down the page, z towards the
+ * viewer). Head on it shows the dark room behind the camera, so the metal is
+ * black where it faces you; towards its edges it shows what is round it: the
+ * key softbox up to the left, a strip light on the right, a pale ceiling
+ * above with a dark horizon under it, and below that the coloured sheet it
+ * lies on, its land and all. That last is what ties it to its ground: every
+ * line carries the sheet's colour along its underside.
+ */
+vec3 env(vec3 r, vec2 p, vec3 ground) {
+  float el = length(r.xy);                       // 0 straight back at you, 1 at a graze
+  vec2 d = r.xy / max(el, 1e-4);
+  // (the studio behind the camera: dark, but a room, lighter towards its ceiling)
+  vec3 room = mix(vec3(0.03, 0.03, 0.035), vec3(0.16, 0.16, 0.17), smoothstep(0.3, -0.6, r.y)) + ground * 0.05;
+  // below the horizon: the sheet, seen at a slant, with the land on it
+  vec3 sheet = landTone(ground, nearness1(p + d * 46.0)) * 0.78;
+  // above: a pale ceiling, brightest just over the horizon
+  vec3 ceil = mix(vec3(0.92, 0.91, 0.89), mix(vec3(0.55), uRamp[4], 0.35), smoothstep(0.15, 0.9, -d.y));
+  float up = smoothstep(-0.02, 0.1, -d.y);
+  vec3 world = mix(sheet, ceil, up);
+  // the horizon: a thin dark band where the sheet meets the ceiling
+  world *= 1.0 - 0.85 * exp(-pow((-d.y - 0.04) / 0.06, 2.0));
+  // the lights
+  float key = smoothstep(0.55, 0.85, dot(d, normalize(KEY))) * smoothstep(0.35, 0.6, el);
+  float strip = smoothstep(0.9, 0.97, d.x) * smoothstep(0.55, 0.8, el);
+  world += vec3(1.25, 1.22, 1.16) * key + vec3(0.7) * strip;
+  // the room shows head on, the world towards the edges
+  vec3 c = mix(room, world, smoothstep(0.04, 0.5, el));
+  // and the big softbox beside the camera, up and to the left: the long soft
+  // highlight every bar carries just off its crest
+  float box = 1.0 - smoothstep(0.14, 0.3, length((r.xy - vec2(-0.28, -0.34)) * vec2(1.0, 0.8)));
+  return c + vec3(0.95, 0.94, 0.92) * box;
 }
 
 void main() {
@@ -122,43 +174,64 @@ void main() {
   vec2 view = uRes / uPx;
   vec2 uv = p / view;
 
-  // ---- the ground: a sheet of colour, a little light across it ----
+  // ---- the ground: a sheet of colour, lit by the same key as the metal ----
   vec3 ground = uRamp[2];
-  vec3 col = mix(ground, uRamp[3], smoothstep(0.9, 0.0, length(uv - vec2(0.2, 0.15))) * 0.45);
-  col = mix(col, uRamp[1], smoothstep(0.6, 1.3, length(uv - vec2(0.2, 0.15))) * 0.5);
-  // and the place printed into it, tone on tone, as a second screen of the
-  // same ink: the far land a little lighter than the sheet, the near darker
-  float k = nearness(p);
-  if (k > 0.001) {
-    float near = smoothstep(0.08, 1.1, k);
-    vec3 land = mix(mix(ground, uRamp[3], 0.85), uRamp[1], near);
-    col = mix(col, land, 0.85);
-  }
+  float pool = smoothstep(1.25, 0.05, length((uv - vec2(0.28, 0.18)) * vec2(1.0, 1.15)));
+  vec3 col = mix(mix(uRamp[1], ground, 0.55), mix(ground, uRamp[3], 0.3), pool);
+  // and the place on it, soft, out of focus behind the metal
+  col = mix(col, landTone(col, softNear(p)) * (0.92 + 0.12 * pool), 0.6);
+  // the light falls off toward the far corner: one lit surface, not a backdrop
+  col *= mix(0.62, 1.08, pool) * (1.0 - 0.25 * smoothstep(0.5, 1.2, length(uv - 0.5) * 1.6));
   // a print's grain
   col *= 0.975 + 0.05 * vnoise(p * 0.9) * vnoise(p * 0.23 + 4.0);
-  col += (hash21(floor(p * uPx)) - 0.5) * 0.025;
+  col += (hash21(floor(p * uPx)) - 0.5) * 0.02;
 
   // nothing of the plant near: the ground is all there is
-  if (plant(p, lod(10.0)).a < 0.002) { outColour = vec4(clamp(col, 0.0, 1.0), 1.0); return; }
+  if (plant(p, lod(14.0)).a < 0.002) { outColour = vec4(clamp(col, 0.0, 1.0), 1.0); return; }
 
-  // the metal's shadow on it: down and to the right, soft
-  vec3 fs = fieldAndSlope(p - vec2(4.0, 6.0));
-  float sh = smoothstep(CUT - 0.18, CUT + 0.25, fs.x);
-  col *= 1.0 - sh * 0.36;
+  // ---- what the metal does to the ground: occlusion, a soft shadow, a contact shadow ----
+  vec3 shadeCol = uRamp[0] * 0.9;
+  // (the lines, and the outlines of the areas: not the areas, which are open)
+  vec4 a10 = plant(p, lod(10.0));
+  float ao = a10.g + a10.r * 0.2;
+  col = mix(col, shadeCol, smoothstep(0.0, 0.35, ao) * 0.18);
+  float soft = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float a = float(i) * 0.7854;
+    vec4 c = plant(p - vec2(9.0, 13.0) + vec2(cos(a), sin(a)) * 3.0, lod(4.0));
+    soft += c.g + c.r * 0.2;
+  }
+  soft = smoothstep(0.0, 0.28, soft / 8.0);
+  col = mix(col, shadeCol, soft * 0.6);
+  vec3 fc = fieldAndSlope(p - vec2(1.6, 2.4), 2.2, 1.0);
+  col = mix(col, shadeCol * 0.6, smoothstep(CUT - 0.12, CUT + 0.1, fc.x) * 0.55);
 
   // ---- the metal ----
-  vec3 fd = fieldAndSlope(p);
+  vec3 fd = fieldAndSlope(p, 2.2, 1.0);
   float f = fd.x;
-  // (cut with an edge exactly a pixel wide, whatever the slope)
   float aa = max(length(fd.yz), 1e-4) / uPx;
   float cover = clamp((f - CUT) / aa + 0.5, 0.0, 1.0);
   if (cover > 0.001) {
-    vec2 g = fd.yz;
-    vec3 n = normalize(vec3(-g * 3.2, 1.0));
+    // the field read as a round bar: rising steeply from its edge, flat over
+    // its crest, a quarter circle in section
+    // Its round comes from a wider blur of the same lines, whose slope runs
+    // from nothing on the crest to most at the edge, as a bar's does all the
+    // way across; the sharp field only steepens it right at the edge.
+    vec3 wide = fieldAndSlope(p, 3.6, 2.0);
+    vec2 gh = wide.yz * 15.0;
+    const float W = 0.3;
+    float q = 1.0 - clamp((f - CUT) / W, 0.0, 1.0);
+    gh += fd.yz * q * q * 6.0;
+    float gl = length(gh);
+    if (gl > 8.0) gh *= 8.0 / gl;
+    vec3 n = normalize(vec3(-gh, 1.0));
     vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
-    vec3 metal = studio(r, ground);
-    vec3 L = normalize(vec3(-0.45, -0.65, 0.6));
-    metal += vec3(1.0) * pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 90.0) * 0.9;
+    // black chrome: a dark mirror, a full one at a graze
+    float fres = pow(1.0 - n.z, 4.0);
+    vec3 metal = env(r, p, ground) * mix(0.62, 1.0, fres);
+    // the key's own sparkle where a crest faces it
+    vec3 L = normalize(vec3(KEY * 0.75, 0.66));
+    metal += vec3(1.0, 0.98, 0.95) * pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 140.0) * 1.4;
     col = mix(col, metal, cover);
   }
   outColour = vec4(clamp(col, 0.0, 1.0), 1.0);
