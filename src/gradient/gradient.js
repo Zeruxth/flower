@@ -25,8 +25,28 @@ import { css } from '../flat/ink.js';
 
 const toLin = (c) => c.map((q) => Math.pow(q, 2.2));
 const BLUE = toLin([0.55, 0.66, 0.96]);   // a stem, seen through frosted glass
+// (and the stems of other sections, so one plant is not one blue all the way up)
+const STEMS = [BLUE, toLin([0.70, 0.60, 0.94]), toLin([0.48, 0.72, 0.90]), toLin([0.62, 0.58, 0.86])];
 const TEAL = toLin([0.45, 0.66, 0.74]);   // a leaf
 const PEACH = toLin([1.0, 0.66, 0.44]);   // what a flower warms towards
+
+/**
+ * What part of a plant an ink is, from its colour alone: green is a leaf,
+ * brown (or near black) a stem, yellow a flower's eye, anything else a petal.
+ * Colours are linear.
+ */
+export function partOf(c) {
+  const mx = Math.max(c[0], c[1], c[2]), mn = Math.min(c[0], c[1], c[2]);
+  const sat = mx > 1e-4 ? (mx - mn) / mx : 0;
+  const d = mx - mn || 1;
+  let h = mx === c[0] ? ((c[1] - c[2]) / d + 6) % 6 : mx === c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4;
+  h /= 6;
+  if (h > 0.17 && h < 0.48) return 'leaf';
+  if ((h < 0.13 || h > 0.97) && (sat < 0.72 || mx < 0.25)) return 'stem';
+  if (mx < 0.08) return 'stem';
+  if (h > 0.09 && h <= 0.17) return 'eye';
+  return 'petal';
+}
 
 /**
  * The aura palette: a plant seen through frosted glass in the soft light of a
@@ -34,21 +54,36 @@ const PEACH = toLin([1.0, 0.66, 0.44]);   // what a flower warms towards
  * warm towards peach and coral. Colours are linear, in and out.
  */
 function auraColour(c) {
-  const mx = Math.max(c[0], c[1], c[2]), mn = Math.min(c[0], c[1], c[2]);
-  const sat = mx > 1e-4 ? (mx - mn) / mx : 0;
-  const d = mx - mn || 1;
-  let h = mx === c[0] ? ((c[1] - c[2]) / d + 6) % 6 : mx === c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4;
-  h /= 6;
   const mix = (a, b, t) => a.map((q, i) => q + (b[i] - q) * t);
-  if (h > 0.17 && h < 0.48) return mix(TEAL, BLUE, 0.15);                       // green: a leaf
-  if ((h < 0.13 || h > 0.97) && (sat < 0.72 || mx < 0.25)) return BLUE;        // brown: a stem
-  if (mx < 0.08) return BLUE;
+  const part = partOf(c);
+  if (part === 'leaf') return mix(TEAL, BLUE, 0.15);
+  if (part === 'stem') {
+    // which of the cool blues, from the stem's own colour, so a section keeps its own
+    const k = Math.floor((c[0] * 7.1 + c[1] * 13.3 + c[2] * 5.7) * 97) % STEMS.length;
+    return STEMS[k];
+  }
   // a petal, or a flower's eye: all of a head is one warm wash, its hue kept
   // a little, pulled to peach and coral, so a head is a blob of warm light
   // rather than a drawing of a flower
-  if (h > 0.09 && h <= 0.17) return mix(PEACH, toLin([1.0, 0.5, 0.36]), 0.5);   // yellow eye: coral
+  if (part === 'eye') return mix(PEACH, toLin([1.0, 0.5, 0.36]), 0.5);
   // (its own hue mostly kept, so one plant's flowers are not another's)
   return mix(c.map((q) => Math.min(1, q * 1.3)), PEACH, 0.3);
+}
+
+/** The plant drawn for pixel gothic: stems and leaves green, petals red, eyes both. */
+const PART_KEY = { leaf: 'rgb(0,255,0)', stem: 'rgb(0,255,0)', petal: 'rgb(255,0,0)', eye: 'rgb(255,255,0)' };
+/**
+ * The plant drawn for the looks that colour it from the player's palette
+ * (pencil, oil): which part in red (a quarter for each: stem, leaf, petal,
+ * eye), how light the ink was in green, and a number of its own in blue, so
+ * two sections' petals are not one flat colour.
+ */
+const PART_CODE = { stem: 0.125, leaf: 0.375, petal: 0.625, eye: 0.875 };
+function partCode(c) {
+  const r = Math.round(PART_CODE[partOf(c)] * 255);
+  const g = Math.round(Math.min(1, Math.max(0, Math.pow(0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2], 1 / 2.2))) * 255);
+  const b = Math.round(((c[0] * 3.1 + c[1] * 5.7 + c[2] * 9.3) * 37) % 1 * 255);
+  return `rgb(${r},${g},${b})`;
 }
 
 const MODES = ['grain', 'aura', 'airbrush', 'glass', 'light'];
@@ -190,7 +225,11 @@ void main() {
     bg = mix(bg, hueTurn(vec3(0.84, 0.96, 0.90), dr * 1.3 + 2.1), 0.45 * smoothstep(0.45, 0.9, n3));
     // and the world is there, behind the glass: its own colours as broad
     // soft fields, lightened, the hills and the ground still where they are
+    // (less the colour of the whole place: a forest is green from edge to
+    // edge, and the glass would be green with it, the plant lost in it)
     vec3 w = world(p, 5.2);
+    vec3 whole = world(p, 12.0);
+    w = clamp(w + (vec3(0.86) - whole) * 0.55, 0.0, 1.0);
     vec3 wf = mix(hueTurn(sat(w, 1.3), dr * 0.6), cream, 0.42);
     col = mix(bg, wf, 0.42 + 0.18 * uv.y);
 
@@ -336,10 +375,16 @@ export class Sketch extends Renderer2D {
     super(canvas);
     this.line = 'rgba(0,0,0,0)';
     this.mode = 0;
-    this.modeOpts = { 1: { headScale: 1.8 } };
+    // (behind frosted glass a thin stem blurs away to nothing: in aura it is drawn thick)
+    this.modeOpts = { 1: { headScale: 1.8, stemScale: 3.0 }, iron: { stemScale: 1.0, headScale: 1.1, tip: 'thorn', forge: 'sigil' }, oil: { stemScale: 1.9, headScale: 1.3 } };
   }
 
   plantColour(ink, over) {
+    // pixel gothic and iron read only which part each ink is: one pure channel for each
+    if (this.mode === 'pixel') return PART_KEY[partOf(ink.rgb)];
+    // (iron: the lines green, everything with an area to it red, to be drawn as its outline)
+    if (this.mode === 'iron') return partOf(ink.rgb) === 'stem' ? 'rgb(0,255,0)' : 'rgb(255,0,0)';
+    if (this.mode === 'pencil' || this.mode === 'oil') return partCode(ink.rgb);
     if (this.mode !== 1) return super.plantColour(ink, over);
     return css(auraColour(ink.rgb));
   }
@@ -367,6 +412,8 @@ export class Sketch extends Renderer2D {
     this.ensurePlant(plant, reveal);
     const v = this.view(cam, time);
     const s0 = v.s(0);
+    // where the world's origin is on the screen: the board's texture is pinned there
+    this.anchor = [v.X(0, s0), v.Y(0, s0)];
     const moving = this.moving.at(time * 0.001, plant, v);
     const ctx = this.ctx;
     this.drawSky(ctx, v);
@@ -419,6 +466,24 @@ export class Sketch extends Renderer2D {
       }
     } else {
       this.drawPlant(pc, v);
+      // iron is a sigil: the plant again, mirrored about its root
+      if (this.mode === 'iron' && plant?.sections?.length) {
+        const rootX = plant.sections[0].segments?.[0]?.points?.[0]?.x ?? 0;
+        const s0m = v.s(0);
+        const X0 = v.X(rootX, s0m);
+        const { W, H, dpr, ex, ey, tilt } = v;
+        const vm = {
+          ...v,
+          X: (x, s) => 2 * X0 - v.X(x, s),
+          at(ctx, z) {
+            const s = this.s(z);
+            ctx.setTransform(-s * dpr, 0, 0, -s * dpr,
+              (2 * X0 - (W / 2 - ex * s)) * dpr - this.ox, (H / 2 + ey * s - tilt) * dpr - this.oy);
+            return s;
+          },
+        };
+        this.drawPlant(pc, vm);
+      }
     }
   }
 }

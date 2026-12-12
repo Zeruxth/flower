@@ -9,7 +9,7 @@
 import { makeRng, clamp, clamp01, lerp, noise2 } from '../rng.js';
 import { MATERIAL_BY_ID, MATERIALS, nodeOutlines, stemProfile, roundCorners } from '../materials.js';
 import { ENV_BY_ID, ENVIRONMENTS } from '../environment.js';
-import { MeshBuilder, tube, sphere, shard, blade, sheet, sweep, depthAt, setDetail, setRound, sphereAt } from './meshes.js';
+import { FLOATS_PER_VERTEX, MeshBuilder, tube, sphere, shard, blade, sheet, sweep, depthAt, setDetail, setRound, sphereAt } from './meshes.js';
 
 const cross3 = (a, b) => {
   const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -36,6 +36,7 @@ export const MAT_ID = {
   wing: 29, fish: 30, frond: 31,
   stem: 32,                    // the 3D look's living stem
   petal: 33,                   // and its flowers and leaves
+  iron: 34,                    // the iron look's wrought iron
   // 40 and above are the flat idioms, handled as screen-space treatments. The
   // boundary was at 20 and the substances had run up against it.
   vector: 40, lineart: 41, grain: 42, ascii: 43, pixel: 44, halftone: 45,
@@ -456,12 +457,155 @@ function realStemColour(section, col, R) {
 export function buildPlant(plant, reveal = null, opts = {}) {
   const mb = new MeshBuilder();
   const flowerHue = flowerHueFor(plant);
-  const R = opts.real ? { ...REAL_STEMS, ...(globalThis.__realStems || {}) } : null;
+  // (iron: a bar, not a shoot; twice as stout, and no thinner towards the tip)
+  const forged = opts.iron ? { thin: REAL_STEMS.thin * 1.35, tip: Math.max(REAL_STEMS.tip ?? 1, 0.8) } : {};
+  const R = opts.real ? { ...REAL_STEMS, ...forged, ...(globalThis.__realStems || {}) } : null;
   setDetail(R ? 2.2 : 1);
   try {
-    return buildPlantIn(plant, reveal, R, mb, flowerHue);
+    FORGE = opts.iron ? new Set((plant.tips || []).filter((t) => t.alive !== false).map((t) => t.id)) : null;
+    const built = buildPlantIn(plant, reveal, R, mb, flowerHue);
+    if (opts.iron) forgeIn(built.data);
+    return built;
   } finally {
     setDetail(1);
+    FORGE = null;
+  }
+}
+
+/**
+ * The plant as wrought iron: every surface of it, flowers and all, black
+ * iron. The shapes are the plant's own; only what they are made of changes.
+ * (No gold: this is gothic.)
+ */
+/** While the iron plant is being built: the growing tips' ids, which get a spear point. */
+let FORGE = null;
+const IRON_ALBEDO = [0.075, 0.072, 0.072];
+
+/** A bar's width, one for the whole member: a forged bar does not swell or taper. */
+const ironWidth = (seg) => (seg.depth > 0 ? 8.5 : 12);
+
+/** A small hash of two whole numbers, 0..1, for choosing among a smith's ways. */
+const pick = (a, b) => {
+  const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/**
+ * What a smith adds to a bar, in the round: a collar at every other joint, a
+ * scroll where a branch leaves and along a long straight run (never on a
+ * bend, never two close), and a spear point on a growing tip.
+ *
+ * Where each goes is decided on the whole member as it will be (`full`), and
+ * a piece is made only once the growth has reached it (`grown`, how far along
+ * it has got): decided on the part grown so far, every piece moved each frame
+ * the member grew, and all of them again when it was done.
+ *
+ * No two scrolls need be alike: each is drawn, by its own number, as a C
+ * that curls in one way or the other, an S that turns back on itself, or a
+ * pair of curls back to back, at its own size and with its own number of turns.
+ */
+function forge3d(mb, full, nodes, isBranch, id, grown, tip) {
+  if (full.length < 3) return;
+  const surf = [0.34, 0.55, 0.0, MAT_ID.iron];
+  const iron = () => IRON_ALBEDO;
+  const along = (i) => {
+    const a = full[Math.max(0, i - 1)], b = full[Math.min(full.length - 1, i + 1)];
+    const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+    return [dx / l, dy / l];
+  };
+  const arc = [0];
+  for (let i = 1; i < full.length; i++) arc.push(arc[i - 1] + Math.hypot(full[i].x - full[i - 1].x, full[i].y - full[i - 1].y));
+  const reached = (i, extra = 0) => arc[i] + extra <= grown + 0.5;
+
+  // collars: a short swelling band round the bar
+  nodes.filter((_, k) => k % 2 === 0).forEach((i) => {
+    const p = full[i];
+    if (!p || !reached(i, p.r)) return;
+    const [ux, uy] = along(i);
+    const t = p.r * 0.5;
+    tube(mb, [
+      { x: p.x - ux * t * 1.4, y: p.y - uy * t * 1.4, z: p.z, r: p.r * 1.02 },
+      { x: p.x - ux * t * 0.6, y: p.y - uy * t * 0.6, z: p.z, r: p.r * 1.3 },
+      { x: p.x + ux * t * 0.6, y: p.y + uy * t * 0.6, z: p.z, r: p.r * 1.3 },
+      { x: p.x + ux * t * 1.4, y: p.y + uy * t * 1.4, z: p.z, r: p.r * 1.02 },
+    ], 16, iron, () => surf);
+  });
+
+  // where the scrolls go
+  const at = isBranch && arc[arc.length - 1] > Math.max(full[0].r * 30, 90) ? [1] : [];
+  let last = isBranch ? 0 : -Infinity;
+  nodes.forEach((i, k) => {
+    if (k % 3 !== 1 || i <= 1 || i >= full.length - 2) return;
+    if (arc[i] - last < Math.max(full[i].r * 22, 60)) return;
+    const [ax, ay] = along(Math.max(1, i - 2)), [bx, by] = along(Math.min(full.length - 2, i + 2));
+    if (ax * bx + ay * by < 0.8) return;
+    at.push(i);
+    last = arc[i];
+  });
+
+  /** One curl from p, setting off at angle a0, turning `turns` times one way, closing to a snub end. */
+  const curl = (p, a0, side, R, turns, r0) => {
+    const pts = [];
+    const N = Math.max(24, Math.round(turns * 18));
+    for (let j = 0; j <= N; j++) {
+      const t = j / N;
+      const ang = a0 + side * t * Math.PI * 2 * turns;
+      const rad = R * (1 - t * 0.78);
+      pts.push({ x: Math.cos(ang) * rad, y: Math.sin(ang) * rad, z: p.z, r: r0 * (1 - t * 0.45) });
+    }
+    // (moved so that it begins at p, not round it)
+    const s0 = pts[0];
+    const out = pts.map((q) => ({ ...q, x: q.x - s0.x + p.x, y: q.y - s0.y + p.y }));
+    tube(mb, out, 12, iron, () => surf);
+    const e = out[out.length - 1];
+    // a snub end: the bar thickened a little where the scroll closes, as the smith upset it
+    sphere(mb, e.x, e.y, e.z, e.r * 1.5, 10, 12, IRON_ALBEDO, surf);
+    return out;
+  };
+
+  at.forEach((i, k) => {
+    const p0 = full[i];
+    const [ux, uy] = along(i);
+    const back = i === 1 && isBranch;
+    const h1 = pick(id, k), h2 = pick(id + 7, k * 3 + 1), h3 = pick(id * 3, k + 11);
+    const side = h1 < 0.5 ? 1 : -1;
+    const size = 0.7 + h2 * 0.7;
+    const R = Math.max(p0.r * (back ? 7 : 5.5) * size, 8);
+    const turns = 0.9 + h3 * 0.8;
+    // (a scroll is made whole or not at all: once the growth is past it, and its own size beyond)
+    if (!reached(i, R)) return;
+    const r0 = p0.r * 0.55;
+    const a0 = back ? Math.atan2(-uy, -ux) : Math.atan2(uy * side, -ux * side);
+    const kind = back ? 0 : Math.floor(pick(id * 5 + 3, k) * 3);
+    if (kind === 0) {
+      curl(p0, a0, side, R, turns, r0);                                   // a C
+    } else if (kind === 1) {
+      // an S: out one way, and its end curling back the other
+      const first = curl(p0, a0, side, R, 0.55, r0);
+      const mid = first[Math.floor(first.length * 0.92)];
+      curl({ ...mid, z: p0.z }, a0 + side * Math.PI * 1.1, -side, R * 0.6, turns, r0 * 0.8);
+    } else {
+      // a pair, back to back, either side of the bar
+      curl(p0, Math.atan2(uy, -ux), 1, R * 0.8, turns, r0);
+      curl(p0, Math.atan2(-uy, ux), -1, R * 0.8, turns, r0);
+    }
+  });
+
+  // the spear point, turned on a lathe, on the tip as it is now
+  if (tip) {
+    const { e, ux, uy } = tip;
+    const r0 = e.r, L = Math.max(r0 * 8, 18);
+    const prof = [[0, 1.5], [0.08, 1.5], [0.1, 0.7], [0.22, 0.6], [0.32, 2.1], [0.55, 1.6], [0.8, 0.7], [1.0, 0.05]];
+    tube(mb, prof.map(([t, w]) => ({ x: e.x + ux * L * t, y: e.y + uy * L * t, z: e.z, r: r0 * w })), 16,
+      iron, () => surf);
+  }
+}
+function forgeIn(v) {
+  for (let i = 0; i < v.length; i += FLOATS_PER_VERTEX) {
+    // (a satin black lacquer over the metal, not bare iron)
+    const a = IRON_ALBEDO, p = [0.34, 0.55, 0.0, MAT_ID.iron];
+    v[i + 6] = a[0]; v[i + 7] = a[1]; v[i + 8] = a[2];
+    v[i + 9] = p[0]; v[i + 10] = p[1]; v[i + 11] = p[2]; v[i + 12] = p[3];
   }
 }
 
@@ -506,8 +650,9 @@ function buildPlantIn(plant, reveal, R, mb, flowerHue) {
       const pts = growing ? seg.points.filter((p) => p.k <= kMax) : seg.points;
       if (pts.length < 2) continue;
       // (real: thinner, tapering with age, and bent rather than cornered)
-      const run = R
-        ? pts.map((p) => {
+      // (iron: one width for the whole bar, whatever the plant's own stem would do)
+      const run = FORGE ? pts.map((p) => ({ ...p, w: ironWidth(seg) }))
+        : R ? pts.map((p) => {
           const age = clamp01((section.step + (p.k ?? 0) / Math.max(1, section.steps)) / lastStep);
           return { ...p, w: p.w * R.thin * lerp(1, R.tip, Math.pow(age, 0.85)) };
         })
@@ -552,7 +697,7 @@ function buildPlantIn(plant, reveal, R, mb, flowerHue) {
           x: p.x,
           y: p.y,
           z: segZ,
-          r: p.w * 0.5 * flare * (1 + nodeAt[i] * 0.22),
+          r: FORGE ? p.w * 0.5 : p.w * 0.5 * flare * (1 + nodeAt[i] * 0.22),
         };
       });
       // more sides, because a displaced outline needs somewhere to be displaced
@@ -605,6 +750,18 @@ function buildPlantIn(plant, reveal, R, mb, flowerHue) {
       for (const [e, j] of [[path[0], 0], [path[path.length - 1], path.length - 1]]) {
         sphere(mb, e.x, e.y, e.z, e.r * 1.0, 8, 10,
           R ? alongStem(col, ages[j], R) : rgb, segSurf, relief);
+      }
+      // (the seedling's first joints are left plain: a curl there sits on the ground)
+      if (FORGE && section.step > 0) {
+        const whole = stemProfile(bent(seg.points.map((p) => ({ ...p, w: ironWidth(seg) })), R.round),
+          70 + (section.step % 4) * 9, 0.12);
+        const full = whole.points.map((p) => ({ x: p.x, y: p.y, z: segZ, r: p.w * 0.5 }));
+        let grownArc = 0;
+        for (let i = 1; i < path.length; i++) grownArc += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+        const e = path[path.length - 1], q = path[Math.max(0, path.length - 3)];
+        const dl = Math.hypot(e.x - q.x, e.y - q.y) || 1;
+        const tip = FORGE.has(seg.tipId) ? { e, ux: (e.x - q.x) / dl, uy: (e.y - q.y) / dl } : null;
+        forge3d(mb, full, whole.nodes, isBranch, seg.id, grownArc, tip);
       }
     }
 

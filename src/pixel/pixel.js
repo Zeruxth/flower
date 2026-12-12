@@ -1,20 +1,15 @@
 // Pixel gothic: the scene in big square pixels and three colours, framed.
 //
 // Three inks and the dark between them: a midnight ground, an olive and a
-// pink. Every tone between is made by dithering two neighbouring inks in a
-// fixed ordered pattern, the way a machine with three colours had to, so a
-// sky is a checkerboard grading from pink into olive into the dark. The
-// plant is the brightest thing in the picture: pink, with olive for its
-// shade. Round all of it, an ornamental border, pixel by pixel: ruled lines,
-// a run of small marks, and a rosette in each corner and halfway down each
-// side, as on a page of an old pattern book.
+// pink. A tone between two inks is a checkerboard of them, the way a
+// machine with three colours had to, so a sky grades from pink into olive
+// into the dark in five flat steps. The plant is drawn as a sprite is:
+// flowers pink, stems and leaves olive, and a dark line of one pixel round
+// it, so it reads over any ground. Round all of it, an ornamental border,
+// pixel by pixel: ruled lines, a run of small marks, and a rosette in each
+// corner and halfway down each side, as on a page of an old pattern book.
 
-import { unchanged } from '../gl/still.js';
-import { Sketch } from '../gradient/gradient.js';
-
-const VS = `#version 300 es
-in vec2 aPos;
-void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
+import { SketchPass } from '../gl/sketchpass.js';
 
 const FS = `#version 300 es
 precision highp float;
@@ -35,19 +30,34 @@ vec2 uvAt(vec2 p) {
 }
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
-/** The 4x4 ordered-dither threshold of a cell, 0..1. */
-float bayer(vec2 c) {
-  ivec2 i = ivec2(mod(c, 4.0));
-  int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
-  return (float(m[i.y * 4 + i.x]) + 0.5) / 16.0;
+/**
+ * A tone 0..1 in three inks. Only five steps, as pixel art keeps them: each
+ * ink flat, and a plain checkerboard halfway between two. A finer dither reads
+ * as noise at this size.
+ */
+vec3 inks(float t, vec2 cell) {
+  float k = floor(clamp(t, 0.0, 1.0) * 4.0 + 0.5);      // 0..4
+  float checker = mod(cell.x + cell.y, 2.0);
+  if (k < 0.5) return INK0;
+  if (k < 1.5) return checker < 0.5 ? INK1 : INK0;
+  if (k < 2.5) return INK1;
+  if (k < 3.5) return checker < 0.5 ? INK2 : INK1;
+  return INK2;
 }
 
-/** A tone 0..1 in three inks, dithered between each pair. */
-vec3 inks(float t, vec2 cell) {
-  t = clamp(t, 0.0, 1.0) * 2.0;
-  float th = bayer(cell);
-  if (t < 1.0) return t > th ? INK1 : INK0;
-  return t - 1.0 > th ? INK2 : INK1;
+/**
+ * The plant over one cell: the strongest of four samples across it, so a stem
+ * thinner than a cell is still a whole cell and not a broken line of dots.
+ */
+vec4 plantAt(vec2 cell) {
+  float lod = log2(max(1.0, uCell * uPx)) - 1.0;
+  vec4 best = vec4(0.0);
+  for (int i = 0; i < 4; i++) {
+    vec2 o = vec2(float(i % 2), float(i / 2)) * 0.5 + 0.25;
+    vec4 s = textureLod(uPlant, uvAt((cell + o) * uCell), lod);
+    if (s.a > best.a) best = s;
+  }
+  return best;
 }
 
 /** A rosette: a symmetric little figure in a square of n cells, from a hash. */
@@ -107,124 +117,33 @@ void main() {
   vec2 c = (cell + 0.5) * uCell;
   float lod = log2(max(1.0, uCell * uPx));
   vec3 w = textureLod(uWorld, uvAt(c), lod).rgb;
-  vec4 pl = textureLod(uPlant, uvAt(c), lod - 0.5);
   // the world sits low in the inks, a little pushed apart so it does not go to mud
-  float t = smoothstep(0.08, 0.92, luma(w)) * 0.9;
+  float t = smoothstep(0.1, 0.9, luma(w)) * 0.92;
   vec3 col = inks(t, cell);
-  if (pl.a > 0.35) {
-    // the plant: pink, and olive where it is darker
+  vec4 pl = plantAt(cell);
+  const float ON = 0.3;
+  if (pl.a > ON) {
+    // the plant, drawn by part (see Sketch.plantColour): petals pink, stems and
+    // leaves olive, a flower's eye the checker between
     vec3 pc = pl.rgb / max(pl.a, 1e-3);
-    float pt = 0.62 + 0.38 * smoothstep(0.15, 0.7, luma(pc));
-    col = inks(pt, cell);
+    float petal = step(0.5, pc.r);
+    float green = step(0.5, pc.g);
+    col = petal > 0.5 && green > 0.5 ? inks(0.75, cell) : petal > 0.5 ? INK2 : INK1;
+  } else {
+    // a dark line of one cell round the plant, so it stands off any ground
+    float near = max(max(plantAt(cell + vec2(1.0, 0.0)).a, plantAt(cell - vec2(1.0, 0.0)).a),
+                     max(plantAt(cell + vec2(0.0, 1.0)).a, plantAt(cell - vec2(0.0, 1.0)).a));
+    if (near > ON) col = INK0;
   }
   outColour = vec4(col, 1.0);
 }`;
 
-function program(gl, vs, fs) {
-  const make = (type, src) => {
-    const s = gl.createShader(type);
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s));
-    return s;
-  };
-  const p = gl.createProgram();
-  gl.attachShader(p, make(gl.VERTEX_SHADER, vs));
-  gl.attachShader(p, make(gl.FRAGMENT_SHADER, fs));
-  gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('program: ' + gl.getProgramInfoLog(p));
-  return p;
-}
-
-export class RendererPixel {
+export class RendererPixel extends SketchPass {
   constructor(canvas) {
-    this.canvas = canvas;
-    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
-    if (!gl) throw new Error('This browser could not open WebGL 2.');
-    this.gl = gl;
-    this.gpuName = 'WebGL 2 (pixel)';
-    this.renderScale = 1;
-    const hidden = document.createElement('canvas');
-    hidden.className = 'stage';
-    hidden.style.visibility = 'hidden';
-    hidden.style.pointerEvents = 'none';
-    hidden.setAttribute('aria-hidden', 'true');
-    (canvas.parentNode || document.body).insertBefore(hidden, canvas);
-    this.hidden = hidden;
-    try { this.sketch = new Sketch(hidden); } catch (err) { hidden.remove(); throw err; }
-    this.prog = program(gl, VS, FS);
-    this.quad = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const tex = () => {
-      const t = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      return t;
-    };
-    this.texWorld = tex();
-    this.texPlant = tex();
-    this.resize();
+    super(canvas, FS, 'pixel', 'pixel');
   }
 
-  resize() {
-    const cw = this.canvas.clientWidth || 800;
-    const ch = this.canvas.clientHeight || 600;
-    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-    this.w = cw; this.h = ch; this.dpr = dpr;
-    this.pw = Math.max(1, Math.round(cw * dpr));
-    this.ph = Math.max(1, Math.round(ch * dpr));
-    if (this.canvas.width !== this.pw || this.canvas.height !== this.ph) {
-      this.canvas.width = this.pw;
-      this.canvas.height = this.ph;
-    }
-    this.sketch.resize();
-  }
-
-  set fixedScale(v) { this.sketch.fixedScale = v; }
-  get fixedScale() { return this.sketch.fixedScale; }
-  invalidate() { this.stillKey = null; this.sketch.invalidate(); }
-  setLook() {}
-  camYToPlaceAt(...a) { return this.sketch.camYToPlaceAt(...a); }
-  camYToCentre(...a) { return this.sketch.camYToCentre?.(...a); }
-  camXToCentre(...a) { return this.sketch.camXToCentre?.(...a); }
-  project(...a) { return this.sketch.project(...a); }
-  setWorld(...a) { this.sketch.setWorld(...a); }
-
-  render(plant, cam, time, sections, reveal = null) {
-    this.resize();
-    if (unchanged(this, plant, cam, reveal)) return;
-    this.sketch.render(plant, cam, time, sections, reveal);
-    const gl = this.gl;
-    gl.viewport(0, 0, this.pw, this.ph);
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.BLEND);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    const up = (unit, t, src, premul) => {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premul);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
-      gl.generateMipmap(gl.TEXTURE_2D);
-    };
-    up(0, this.texWorld, this.hidden, false);
-    up(1, this.texPlant, this.sketch.plantSheet, true);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.useProgram(this.prog);
-    const U = (n) => gl.getUniformLocation(this.prog, n);
-    gl.uniform1i(U('uWorld'), 0);
-    gl.uniform1i(U('uPlant'), 1);
-    gl.uniform2f(U('uRes'), this.pw, this.ph);
-    gl.uniform1f(U('uPx'), this.dpr);
+  uniforms(gl, U) {
     gl.uniform1f(U('uCell'), 5);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
-    const a = gl.getAttribLocation(this.prog, 'aPos');
-    gl.enableVertexAttribArray(a);
-    gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disableVertexAttribArray(a);
   }
 }

@@ -64,7 +64,9 @@ const load = {
   collage: () => import('./collage/collage.js'),
   gradient: () => import('./gradient/gradient.js'),
   pixel: () => import('./pixel/pixel.js'),
-  paint: () => import('./paint/paint.js'),
+  iron: () => import('./iron/iron.js'),
+  pencil: () => import('./pencil/pencil.js'),
+  oil: () => import('./oil/oil.js'),
 };
 const modules = {};
 const fetchRenderer = (kind) => (modules[kind] ||= load[kind]());
@@ -135,7 +137,7 @@ const cam = { x: 0, y: 0, zoom: 1, tx: 0, ty: 0, tz: 1, free: false };
 const ui = new UI({
   onAnswer: handleAnswer,
   onFinish: () => { engine.finish('voluntary'); enterEnding(); },
-  onReturnToNow: () => { cam.free = false; ui.setReturnVisible(false); },
+  onReturnToNow: () => { cam.free = false; ui.setReturnVisible(false); aimCamera(1.4); },
   onRestart: () => startFresh(),
   onEndingContinue: () => { mode = 'reflection'; ui.showReflection(); },
   onSeal: handleSeal,
@@ -171,6 +173,9 @@ function handleAnswer(response) {
   mode = 'growing';
   cam.free = false;
   ui.setReturnVisible(false);
+  // one move for the whole answer: to where the plant will be when it has grown,
+  // there before it has (see aimCamera)
+  aimCamera(((renderer?.growMs || GROW_MS) / 1000) * 0.8);
   save();
 }
 
@@ -181,6 +186,9 @@ function finishGrowing() {
   mode = 'asking';
   ui.showPrompt(engine.prompt);
   ui.setFinishVisible(engine.canFinish());
+  // the new prompt may take more of the screen than the last: move only if
+  // the plant would be under it or far from where it should sit
+  if (!cam.free) aimCamera(1.4, true);
 }
 
 function enterEnding() {
@@ -266,38 +274,10 @@ function nowTarget() {
   // if the recent block is short, keep headroom above it; if it is tall, centre it
   const line = clamp(usable * 0.5 - (spanPx / renderer.h) * 0.18, 0.16, GROWTH_LINE);
 
-  let y = renderer.camYToPlaceAt(aim, line, cam.zoom);
-  let x = renderer.camXToCentre(cx);
+  const y = renderer.camYToPlaceAt(aim, line, cam.tz);
+  const x = renderer.camXToCentre(cx);
 
-  // Ride with the section that is arriving.
-  //
-  // Framing the middle of the last three sections is right for looking at a
-  // plant, and wrong for watching one grow: the block's centre barely moves when
-  // a section is added to its end, so answering a question slid the camera a few
-  // pixels and the growth appeared to happen to a stationary picture. An answer
-  // should take you with it — up when the plant climbs, down when it turns and
-  // goes under. So while the new growth is on its way the aim leans towards the
-  // end of it, in proportion to how much of it has arrived, and relaxes back to
-  // the block once it is all there.
-  if (growing) {
-    const tip = newestTip();
-    if (tip) {
-      const lean = Math.sin(clamp(progress, 0, 1) * Math.PI) * 0.55 + progress * 0.30;
-      x = lerp(x, renderer.camXToCentre(tip.x), lean * 0.6);
-      y = lerp(y, renderer.camYToPlaceAt(tip.y, line, cam.zoom), lean);
-    }
-  }
   return { x, y };
-}
-
-/** The far end of the newest section — where the plant is actually reaching. */
-function newestTip() {
-  const secs = engine.plant.sections;
-  const s = secs[secs.length - 1];
-  if (!s || !s.segments || !s.segments.length) return null;
-  const seg = s.segments[s.segments.length - 1];
-  const pt = seg && seg.points && seg.points[seg.points.length - 1];
-  return pt ? { x: pt.x, y: pt.y } : null;
 }
 
 function snapCameraToNow(instant) {
@@ -305,7 +285,52 @@ function snapCameraToNow(instant) {
   const t = nowTarget();
   cam.tx = t.x;
   cam.ty = t.y;
-  if (instant) { cam.x = t.x; cam.y = t.y; cam.vx = cam.vy = cam.vz = 0; }
+  if (instant) { cam.x = t.x; cam.y = t.y; cam.zoom = cam.tz; cam.glide = null; }
+}
+
+/**
+ * Move the camera to frame the plant as it is now, in one glide of `seconds`.
+ *
+ * It used to chase a target recomputed every frame, and the target moved:
+ * it leaned towards the growing tip and relaxed back when the growth was
+ * done, then moved again when the next prompt took a different share of the
+ * screen. An answer meant two or three moves, the last of them back the way
+ * the first had come. Now the target is set once, when the answer is given,
+ * from the whole of the section that will grow (it is all known at once),
+ * and the camera eases to it: gathering speed, carrying it, settling. With
+ * `onlyIfNeeded`, a small difference is let be: no move for a few pixels.
+ */
+function aimCamera(seconds, onlyIfNeeded = false) {
+  if (!renderer) return;
+  const z0 = cam.tz;
+  const t = nowTarget();
+  if (onlyIfNeeded) {
+    const dy = Math.abs(t.y - cam.ty) * cam.tz;
+    const dx = Math.abs(t.x - cam.tx) * cam.tz;
+    if (dy < renderer.h * 0.12 && dx < renderer.w * 0.18 && Math.abs(cam.tz - z0) < 0.04) { cam.tz = z0; return; }
+  }
+  // (a glide begun while another is on its way starts at that one's speed)
+  const v = cam.glide ? glideAt(cam.glide, performance.now()).v : [0, 0, 0];
+  cam.tx = t.x;
+  cam.ty = t.y;
+  cam.glide = {
+    t0: performance.now(), d: seconds * 1000,
+    from: [cam.x, cam.y, cam.zoom], v, to: [cam.tx, cam.ty, cam.tz],
+  };
+}
+
+/** Where a glide is at `now`, and how fast it is going (per millisecond): a cubic with no corner at either end. */
+function glideAt(g, now) {
+  const s = clamp((now - g.t0) / g.d, 0, 1);
+  const s2 = s * s, s3 = s2 * s;
+  const h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2;
+  const d00 = 6 * s2 - 6 * s, d10 = 3 * s2 - 4 * s + 1, d01 = -6 * s2 + 6 * s;
+  const p = [], v = [];
+  for (let i = 0; i < 3; i++) {
+    p.push(h00 * g.from[i] + h10 * g.d * g.v[i] + h01 * g.to[i]);
+    v.push(s >= 1 ? 0 : (d00 * g.from[i] + d10 * g.d * g.v[i] + d01 * g.to[i]) / g.d);
+  }
+  return { p, v, done: s >= 1 };
 }
 
 function fitWholePlant() {
@@ -321,35 +346,21 @@ function fitWholePlant() {
 }
 
 function updateCamera(dt) {
-  if (!cam.free) {
-    const t = nowTarget();
-    cam.tx = t.x;
-    cam.ty = t.y;
-  }
   if (cam.free) {
     // in the player's hand: it goes where it is put, at once
+    cam.glide = null;
     const k = 1 - Math.pow(0.0025, dt / 1000);
     cam.x = lerp(cam.x, cam.tx, k);
     cam.y = lerp(cam.y, cam.ty, k);
     cam.zoom = lerp(cam.zoom, cam.tz, k);
-    cam.vx = cam.vy = cam.vz = 0;
     return;
   }
-  // Following the growth, it moves as a camera on a crane does: it gathers
-  // speed, carries it, and eases to a stop, with no corner in its path. The
-  // target jumps when an answer is given (the whole of the next section is
-  // known at once); chasing it at a fixed fraction a frame jumped with it.
-  // A critically damped spring does not: its speed is continuous.
-  const w = 2.4;                                   // how stiff: about a second and a half to settle
-  const h = Math.min(0.064, dt / 1000);
-  const spring = (pos, vel, to) => {
-    const a = w * w * (to - pos) - 2 * w * vel;
-    const v = vel + a * h;
-    return [pos + v * h, v];
-  };
-  [cam.x, cam.vx] = spring(cam.x, cam.vx || 0, cam.tx);
-  [cam.y, cam.vy] = spring(cam.y, cam.vy || 0, cam.ty);
-  [cam.zoom, cam.vz] = spring(cam.zoom, cam.vz || 0, cam.tz);
+  // following the plant: along the glide set by the last aim, and then still
+  if (cam.glide) {
+    const g = glideAt(cam.glide, performance.now());
+    [cam.x, cam.y, cam.zoom] = g.p;
+    if (g.done) cam.glide = null;
+  }
   // (A zoom used to invalidate the renderer every frame it was moving, which
   // rebuilt the whole plant and the whole world — a fifth of a second each —
   // for every frame of every zoom. The world rebuilds itself when the view has
@@ -779,7 +790,9 @@ async function useLook(id, first = false) {
               : kind === 'collage' ? new m.RendererCollage(c)
               : kind === 'gradient' ? new m.RendererGradient(c, { mode: next.id })
               : kind === 'pixel' ? new m.RendererPixel(c)
-              : kind === 'paint' ? new m.RendererPaint(c, { mode: next.id })
+              : kind === 'iron' ? new m.RendererIron(c)
+              : kind === 'pencil' ? new m.RendererPencil(c)
+              : kind === 'oil' ? new m.RendererOil(c)
             : new m.Renderer3D(c, { real: next.id === '3d' });
     } catch (err) {
       // a canvas that failed to give a context is no use to a second try

@@ -70,8 +70,11 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
   opts = opts || {};
   // `opts.pick` keeps a colour as something other than a print ink (the looks
   // made of a material take the true colour); `opts.stems: false` leaves the
-  // stems out for a look that makes its own, and keeps every head and bud.
-  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false, tip = 'bud', headScale = 1 } = opts;
+  // stems out for a look that makes its own, and keeps every head and bud;
+  // `opts.stemScale` draws every stem that much thicker; `opts.forge` adds what
+  // a smith adds to a bar: a collar at each joint and a scroll where a branch
+  // leaves (with `tip: 'finial'`, a spear point on each growing tip).
+  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false, tip = 'bud', headScale = 1, stemScale = 1, forge = false } = opts;
   const shapes = new Shapes(pick);
   shapes.whole = whole;
   const flowerHue = flowerHueFor(plant);
@@ -87,7 +90,8 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     const pat = patternOf(matId);
     const rng = makeRng(1013 + section.step * 7919);
     const col = stemColour(section, rng);
-    const rgb = hslToRgb(col.h, col.s, col.l);
+    // (a sigil's lines are all one ink, a dark brown a look can tell from any petal or leaf)
+    const rgb = forge === 'sigil' ? [0.34, 0.2, 0.1] : hslToRgb(col.h, col.s, col.l);
     const salt = section.step * 3.7;
     // a drawn idiom is a picture, and a picture has a clean edge
     const relief = matId >= 40 ? null : reliefFor(section.materialId, salt);
@@ -97,7 +101,9 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     for (const seg of section.segments) {
       const pts = growing ? seg.points.filter((p) => p.k <= kMax) : seg.points;
       if (pts.length < 2) continue;
-      const prof = stemProfile(roundCorners(pts, 0.55), 44 + (section.step % 4) * 7, 0.24);
+      // (a sigil's lines bend in long curves, as poured metal runs, not in corners)
+      const shape = (q) => (forge === 'sigil' ? chaikin(q, 4) : roundCorners(q, 0.55));
+      const prof = stemProfile(shape(pts), 44 + (section.step % 4) * 7, 0.24);
       const segZ = (seg.depth || 0) * 4;
       const p0 = prof.points[0];
       const isBranch = seg.depth > 0;
@@ -109,7 +115,9 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
       const path = prof.points.map((p, i) => {
         const d = Math.hypot(p.x - p0.x, p.y - p0.y);
         const flare = isBranch ? 1 + 0.85 * Math.exp(-d / 13) : 1;
-        return { x: p.x, y: p.y, r: p.w * 0.5 * STEM_DRAWN * flare * (1 + nodeAt[i] * 0.22) };
+        // (a sigil's lines are one width: they swell only where they meet)
+        if (forge === 'sigil') return { x: p.x, y: p.y, r: 4.2 * stemScale * (isBranch ? 0.78 : 1) };
+        return { x: p.x, y: p.y, r: p.w * 0.5 * STEM_DRAWN * stemScale * flare * (1 + nodeAt[i] * 0.22) };
       });
       if (stems) shapes.band(path, (i, p) => {
         const nd = nodeAt[i];
@@ -119,6 +127,16 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
       }, pat, segZ, relief);
       if (stems && isBranch) shapes.disc(p0.x, p0.y, path[0].r * 1.06, rgb, pat, segZ, relief);
       if (stems) for (const e of [path[0], path[path.length - 1]]) shapes.disc(e.x, e.y, e.r, rgb, pat, segZ, relief);
+      // (not on the seedling's first few joints, where a curl would sit on the ground)
+      if (stems && forge === 'sigil' && section.step > 0) {
+        // decided on the whole member as it will be, made once the growth has reached it
+        const whole = stemProfile(shape(seg.points), 44 + (section.step % 4) * 7, 0.24);
+        const r = path[0].r;
+        const full = whole.points.map((p) => ({ x: p.x, y: p.y, r }));
+        let grown = 0;
+        for (let i = 1; i < path.length; i++) grown += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+        sigilWork(shapes, full, whole.nodes, isBranch, seg.id, grown, rgb, pat, segZ);
+      } else if (stems && forge && section.step > 0) forgeWork(shapes, path, prof.nodes, isBranch, seg.id, rgb, pat, segZ);
 
       // the bud on the growing tip: stem coloured below, flower coloured above
       const tipNow = live.get(seg.tipId);
@@ -134,6 +152,25 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
         B.l = clamp(B.l, 50, 68);
         const petal = hslToRgb(B.h, B.s, B.l);
         const r0 = Math.max(e.r, 1.2);
+        if (tip === 'thorn') {
+          // the line runs on and sharpens to a point
+          const L = Math.max(r0 * 9, 22);
+          shapes.poly(thornPts(e.x, e.y, d[0], d[1], L, r0 * 1.05), rgb, pat, segZ + 0.01);
+          continue;
+        }
+        if (tip === 'finial') {
+          // a spear point, as on a railing: a collar, a neck, and a leaf-shaped blade
+          const ux = d[0], uy = d[1], nx = -uy, ny = ux;
+          const L = Math.max(r0 * 7, 16), W = Math.max(r0 * 2.2, 5);
+          const at = (t, w) => ({ x: e.x + ux * L * t + nx * w, y: e.y + uy * L * t + ny * w });
+          // (gilt: the colour of a flower's eye, so a look that gilds the eyes gilds these)
+          const gold = [0.86, 0.66, 0.22];
+          shapes.poly([at(-0.04, -r0 * 1.7), at(-0.04, r0 * 1.7), at(0.1, r0 * 1.7), at(0.1, -r0 * 1.7)], gold, pat, segZ + 0.01);
+          const blade = [at(0.1, -r0 * 0.6), at(0.22, -r0 * 0.6), at(0.3, -W), at(0.55, -W * 0.7), at(1, 0),
+            at(0.55, W * 0.7), at(0.3, W), at(0.22, r0 * 0.6), at(0.1, r0 * 0.6)];
+          shapes.poly(blade, gold, pat, segZ + 0.01);
+          continue;
+        }
         if (tip === 'sprout') {
           // A growing tip as it is on a real shoot: two small leaves just
           // parting, either side of the stem's end, in young green.
@@ -187,6 +224,191 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     carry();
   }
   return shapes.sorted();
+}
+
+/**
+ * A line cut corner by corner (Chaikin) until it is a curve: each pass puts
+ * two points a quarter and three quarters along every span. The ends stay
+ * where they are, and every other number a point carries is carried along.
+ */
+function chaikin(pts, passes) {
+  let a = pts;
+  for (let n = 0; n < passes && a.length > 2; n++) {
+    const b = [a[0]];
+    for (let i = 0; i < a.length - 1; i++) {
+      const p = a[i], q = a[i + 1];
+      const at = (t) => {
+        const o = { ...p };
+        for (const k of Object.keys(p)) if (typeof p[k] === 'number' && typeof q[k] === 'number') o[k] = p[k] + (q[k] - p[k]) * t;
+        return o;
+      };
+      if (i > 0) b.push(at(0.25));
+      if (i < a.length - 2) b.push(at(0.75));
+    }
+    b.push(a[a.length - 1]);
+    a = b;
+  }
+  return a;
+}
+
+/** A thorn: a blade from (x, y) along (ux, uy), `len` long and `w` wide at its base, its sides a little hollow. */
+function thornPts(x, y, ux, uy, len, w) {
+  const nx = -uy, ny = ux, pts = [];
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    const half = w * Math.pow(1 - t, 1.6);
+    pts.push({ x: x + ux * len * t + nx * half, y: y + uy * len * t + ny * half });
+  }
+  for (let i = 9; i >= 0; i--) {
+    const t = i / 10;
+    const half = w * Math.pow(1 - t, 1.6);
+    pts.push({ x: x + ux * len * t - nx * half, y: y + uy * len * t - ny * half });
+  }
+  return pts;
+}
+
+/** A small hash of two whole numbers, 0..1, for choosing among a smith's ways. */
+const pickOf = (a, b) => {
+  const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/**
+ * The sigil's work on a line, after the gothic chrome the look is drawn
+ * from: at its joints, pairs of thorns raking forward, mirror images of each
+ * other; here and there a knot, a diamond drawn in the line with a spike from
+ * each corner; now and then a small curl. Where each goes is decided on the
+ * whole member (`full`) and drawn only once the growth (`grown`, how far it
+ * has got) is past it, so nothing moves as the plant grows. Every piece is
+ * its own by its own number: thorn lengths and rakes, knot sizes.
+ */
+function sigilWork(shapes, full, nodes, isBranch, id, grown, rgb, pat, z) {
+  if (full.length < 3) return;
+  const r = full[0].r;
+  const arc = [0];
+  for (let i = 1; i < full.length; i++) arc.push(arc[i - 1] + Math.hypot(full[i].x - full[i - 1].x, full[i].y - full[i - 1].y));
+  const along = (i) => {
+    const a = full[Math.max(0, i - 1)], b = full[Math.min(full.length - 1, i + 1)];
+    const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+    return [dx / l, dy / l];
+  };
+  const band = (pts) => shapes.band(pts, () => rgb, pat, z - 0.002);
+  // poured metal: here and there a bead where it gathered on the line
+  for (let i = 2; i < full.length - 2; i += 3) {
+    if (arc[i] > grown) break;
+    const h = pickOf(id * 3 + 7, i);
+    if (h < 0.78) continue;
+    const p = full[i];
+    shapes.disc(p.x, p.y - r * 0.2, r * (1.1 + pickOf(id, i * 5) * 0.35), rgb, pat, z - 0.001);
+  }
+  let lastArc = -Infinity;
+  nodes.forEach((i, k) => {
+    if (i <= 0 || i >= full.length - 1) return;
+    const p = full[i];
+    const h = pickOf(id, k), h2 = pickOf(id + 13, k * 7 + 3), h3 = pickOf(id * 5 + 1, k + 29);
+    const size = r * (9 + h2 * 9);
+    if (arc[i] - lastArc < size * 1.15) return;
+    if (arc[i] + size * 0.5 > grown) return;
+    const [ux, uy] = along(i);
+    const nx = -uy, ny = ux;
+    lastArc = arc[i];
+    if (h < 0.5) {
+      // a pair of thorns, raked forward, one each side
+      const rake = 0.55 + h3 * 0.5;
+      for (const side of [1, -1]) {
+        const a = Math.atan2(uy, ux) + side * rake;
+        shapes.poly(thornPts(p.x, p.y, Math.cos(a), Math.sin(a), size, r * 0.95), rgb, pat, z - 0.001);
+      }
+    } else if (h < 0.8) {
+      // a knot: a diamond in the line, a spike from each side corner
+      const D = size * 0.45, W = D * (0.55 + h3 * 0.3);
+      const at = (a, b) => ({ x: p.x + ux * a + nx * b, y: p.y + uy * a + ny * b, r: r * 0.8 });
+      band([at(-D, 0), at(0, W), at(D, 0), at(0, -W), at(-D, 0)]);
+      for (const side of [1, -1]) {
+        const c = at(0, side * W);
+        shapes.poly(thornPts(c.x, c.y, nx * side, ny * side, size * 0.55, r * 0.8), rgb, pat, z - 0.001);
+      }
+    } else {
+      // a small curl to one side
+      const side = h3 < 0.5 ? 1 : -1;
+      const R = size * 0.42;
+      const a0 = Math.atan2(uy * side, -ux * side);
+      const pts = [];
+      for (let j = 0; j <= 30; j++) {
+        const t = j / 30;
+        const ang = a0 + side * t * Math.PI * 2.0;
+        const rad = R * (1 - t * 0.75);
+        pts.push({ x: Math.cos(ang) * rad, y: Math.sin(ang) * rad, r: r * (0.85 - t * 0.35) });
+      }
+      const s0 = pts[0];
+      band(pts.map((q) => ({ ...q, x: q.x - s0.x + p.x, y: q.y - s0.y + p.y })));
+    }
+  });
+}
+
+/**
+ * What a smith adds to a stem: a collar round it at each joint, and where a
+ * branch leaves its stem a C scroll curling back from the joint, in the
+ * stem's own bar.
+ */
+function forgeWork(shapes, path, nodes, isBranch, id, rgb, pat, z) {
+  if (path.length < 3) return;
+  const along = (i) => {
+    const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)];
+    const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+    return [dx / l, dy / l];
+  };
+  // (every other joint: a collar at each made the bar read as barbed wire)
+  for (const i of nodes.filter((_, k) => k % 2 === 0)) {
+    const p = path[i];
+    if (!p) continue;
+    const [ux, uy] = along(i);
+    const nx = -uy, ny = ux, w = p.r * 1.35, t = p.r * 0.42;
+    shapes.poly([
+      { x: p.x - ux * t - nx * w, y: p.y - uy * t - ny * w }, { x: p.x + ux * t - nx * w, y: p.y + uy * t - ny * w },
+      { x: p.x + ux * t + nx * w, y: p.y + uy * t + ny * w }, { x: p.x - ux * t + nx * w, y: p.y - uy * t + ny * w },
+    ], rgb, pat, z + 0.005);
+  }
+  // a scroll where a branch leaves, and one at every third joint along the
+  // way, to alternate sides, as on a gate
+  // (never two close together: a run of short joints would tangle them)
+  const arc = [0];
+  for (let i = 1; i < path.length; i++) arc.push(arc[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
+  // (a twig is too short to carry one)
+  const at = isBranch && arc[arc.length - 1] > Math.max(path[0].r * 30, 90) ? [1] : [];
+  let last = isBranch ? 0 : -Infinity;
+  nodes.forEach((i, k) => {
+    if (k % 3 !== 1 || i <= 1 || i >= path.length - 2) return;
+    if (arc[i] - last < Math.max(path[i].r * 22, 60)) return;
+    // (nor on a bend: it would curl into the stem coming round)
+    const [ax, ay] = along(Math.max(1, i - 2)), [bx, by] = along(Math.min(path.length - 2, i + 2));
+    if (ax * bx + ay * by < 0.8) return;
+    at.push(i);
+    last = arc[i];
+  });
+  at.forEach((i, k) => scroll(shapes, path, i, along(i), ((id + k) % 2) ? 1 : -1, i === 1 && isBranch, rgb, pat, z));
+}
+
+/** A C scroll of the bar, from the stem at path[i], curling in to a knob. */
+function scroll(shapes, path, i, [ux, uy], side, back, rgb, pat, z) {
+  const p0 = path[i];
+  const R = Math.max(p0.r * (back ? 7 : 5), 10);
+  // (back the way the branch came; along the stem, out to one side)
+  const a0 = back ? Math.atan2(-uy, -ux) : Math.atan2(uy * side, -ux * side) ;
+  const spiral = [];
+  const N = 26;
+  for (let k = 0; k <= N; k++) {
+    const t = k / N;
+    const ang = a0 + side * t * Math.PI * 2.1;
+    const rad = R * (1 - t * 0.72);
+    spiral.push({ x: p0.x + Math.cos(ang) * rad, y: p0.y + Math.sin(ang) * rad, r: p0.r * (0.75 - t * 0.3) });
+  }
+  // (moved so that it begins at the joint, not round it)
+  const s0 = spiral[0];
+  const shifted = spiral.map((q) => ({ ...q, x: q.x - (s0.x - p0.x), y: q.y - (s0.y - p0.y) }));
+  shapes.band(shifted, () => rgb, pat, z - 0.002);
+  const end = shifted[shifted.length - 1];
+  shapes.disc(end.x, end.y, end.r * 1.6, rgb, pat, z - 0.002);
 }
 
 /** One head: a flower, a fruit or a leaf, kind by kind as buildPlant builds it. */

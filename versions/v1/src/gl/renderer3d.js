@@ -158,6 +158,9 @@ float surfaceHeight(int id, vec2 uvRaw) {
     return fbm(uv * 1.1) * 0.6 + fbm(vec2(uv.y, uv.x) * 2.3) * 0.4;
   } else if (id == 9) {                            // metal: brushed along the length
     return fbm(vec2(uv.x * 0.04, uv.y * 9.0)) * 0.9 + 0.1;
+  } else if (id == 34) {                           // wrought iron: hammered, dent by dent
+    float dent = 1.0 - pow(vnoise(uv * 1.15), 0.7);
+    return dent * 0.55 + fbm(uv * 0.45) * 0.3 + vnoise(uv * 5.0) * 0.15;
   } else if (id == 10) {                           // wax: soft pours
     return fbm(uv * 0.38) * 0.75 + fbm(uv * 0.9) * 0.25;
   } else if (id == 11) {                           // mould: spores
@@ -245,6 +248,7 @@ float featureFreq(int id) {
   if (id == 30) return 1.4;                       // scale
   if (id == 31) return 0.7;                       // blade
   if (id == 9) return 9.0;                         // metal, brushed
+  if (id == 34) return 1.15;                       // wrought iron: the hammer's dents
   if (id == 6) return 0.55;                        // embroidery, stitch pitch
   if (id == 5) return 2.2;                         // thread
   if (id == 12 || id == 14) return 0.8;            // gouache, watercolour
@@ -268,6 +272,7 @@ float bumpStrength(int id) {
   if (id == 1) return 0.80;                        // botanical
   if (id == 7) return 0.62;                        // paper
   if (id == 9) return 0.44;                        // metal
+  if (id == 34) return 0.22;                       // wrought iron: finished, the hammer barely shows
   if (id == 17) return 1.60;                       // rust
   if (id == 18) return 1.35;                       // velvet
   if (id == 21) return 1.05;                       // stone
@@ -314,6 +319,7 @@ float albedoVar(int id) {
   if (id == 1) return 0.30;                        // botanical
   if (id == 12) return 0.28;                       // gouache, flat by nature
   if (id == 9) return 0.26;                        // metal
+  if (id == 34) return 0.12;                       // wrought iron: an even black finish
   if (id == 10) return 0.20;                       // wax
   if (id == 8) return 0.05;                        // glass
   if (id == 0) return 0.06;                        // the sweep
@@ -380,6 +386,11 @@ vec3 patternTint(int id, vec2 uvRaw, float h) {
     float pore = smoothstep(0.60, 0.80, vnoise(uv * 3.0));
     vec3 c = mix(vec3(1.02, 1.00, 0.94), vec3(0.96, 0.88, 0.70), age);
     return mix(c, vec3(0.72, 0.66, 0.55), pore * 0.55);
+  }
+  if (id == 34) {                                  // wrought iron
+    // the forge's scale: a dark skin, greyer where it has flaked
+    float scale = smoothstep(0.45, 0.75, fbm(uv * 0.9 + 4.0));
+    return mix(vec3(0.94), vec3(1.08), scale * 0.5);
   }
   if (id == 9) {                                   // metal
     // brushed: fine streaks that run along the length, not across it
@@ -594,7 +605,9 @@ void main() {
   float det = dux.x * duy.y - duy.x * dux.y;
   vec3 T = abs(det) > 1e-8 ? normalize((dpx * duy.y - dpy * dux.y) / det) : normalize(dpx);
   vec3 Bt = normalize(cross(N, T));
-  N = normalize(N - (T * (hx - h0) + Bt * (hy - h0)) * bumpStrength(matId) * 1.45 * uRelief);
+  // (the iron keeps its relief where the real look smooths everything else)
+  float relief = matId == 34 ? 1.0 : uRelief;
+  N = normalize(N - (T * (hx - h0) + Bt * (hy - h0)) * bumpStrength(matId) * 1.45 * relief);
   // The world is cut in facets, and a plant smooth to the last polygon in it
   // reads as pasted in from somewhere else. Cut it the same way.
   if ((uFacet > 1.5 && matId != 27) || (uFacet > 0.5 && (matId == 32 || matId == 33))) {
@@ -608,6 +621,16 @@ void main() {
   float rough = clamp(vParams.x + (h0 - 0.5) * 0.22 * (1.0 + albedoVar(matId) * 2.2), 0.04, 1.0);
   float metal = clamp(vParams.y, 0.0, 1.0);
   float trans = clamp(vParams.z, 0.0, 1.0);
+  // Wrought iron rusts where water stands on it: in patches, and those are no
+  // longer metal at all but a rough brown crust.
+  float rust = 0.0;
+  if (matId == 34) {
+    vec2 ru = vUv * 0.19;
+    // (fine work, kept: only a touch of it, in the odd place)
+    rust = smoothstep(0.78, 0.9, fbm(ru * 0.32 + 3.0)) * smoothstep(0.5, 0.8, vnoise(ru * 2.1)) * 0.6;
+    metal = mix(metal, 0.0, rust);
+    rough = mix(rough, 0.92, rust);
+  }
 
   float ndl = max(dot(N, L), 0.0);
   float ndv = max(dot(N, V), 1e-4);
@@ -703,8 +726,9 @@ void main() {
     return;
   }
 
-  float av = albedoVar(matId) * uRelief;
+  float av = albedoVar(matId) * relief;
   vec3 albedo = vAlbedo * (1.0 - av * 0.5 + h0 * av);
+  albedo = mix(albedo, vec3(0.34, 0.15, 0.07), rust);
 
   // Cavity occlusion. Light reaching the bottom of a pit has to get past the
   // walls of it, so a crevice is darker than a lambert term alone will ever
@@ -713,7 +737,7 @@ void main() {
   // cheapest thing that makes a rough material look rough.
   float cav = mix(1.0, smoothstep(-0.15, 0.72, h0), av * 0.85);
   albedo *= cav;
-  albedo *= mix(vec3(1.0), patternTint(matId, vUv, h0), uRelief);
+  albedo *= mix(vec3(1.0), patternTint(matId, vUv, h0), relief);
   vec3 F0 = mix(vec3(0.04), albedo, metal);
   vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
   float D = distributionGGX(ndh, rough);
@@ -878,6 +902,7 @@ vec3 aces(vec3 x) {
 // straight to poster paint, which is the other way to be wrong about this.
 uniform float uClean;           // 1: a render, not a photograph: no grain, no lens
 uniform float uVivid;           // extra saturation after the grade (the 3D look's)
+uniform float uMood;            // 1: the iron look's dusk: the world drained, the iron left as it is
 vec3 graded(vec3 c) {
   float mx = max(c.r, max(c.g, c.b));
   float mn = min(c.r, min(c.g, c.b));
@@ -1293,12 +1318,20 @@ void main() {
 
   float coc = 0.0;
   float radius = 0.0;
+  // the iron look is a photograph taken close: the iron sharp, the place
+  // behind it gone soft, so its drawn shapes are only light and dark
+  if (uMood > 0.5) {
+    coc = clamp((dist - uFocus) / max(uFocus * 0.9, 1e-3), 0.0, 1.0);
+    radius = coc * 11.0 * uScale;
+  }
 
   vec3 col = texture(uScene, vUv).rgb;
   float total = 1.0;
   vec3 bright = vec3(0.0);
-  for (int i = 0; i < 12; i++) {
-    vec2 off = DISK[i] * radius * uPixel;
+  for (int i = 0; i < 24; i++) {
+    if (i >= 12 && radius < 0.5) break;
+    // (a second, inner ring, so a wide blur is not twelve ghosts)
+    vec2 off = DISK[i % 12] * radius * (i < 12 ? 1.0 : 0.5) * uPixel;
     vec4 sm = texture(uScene, vUv + off);
     vec3 s = sm.rgb;
     // do not let something in focus bleed onto a blurred background
@@ -1317,7 +1350,7 @@ void main() {
   }
   col /= total;
   // a cheap bloom from what was already over one in the sampled disk
-  col += bright / 12.0 * 0.5;
+  col += bright / max(total, 1.0) * 0.5;
 
   // Very slight lateral colour, the way a real lens splits at the edges — but
   // never fetched from across a drawn section. Like the blur above, these two
@@ -1334,6 +1367,28 @@ void main() {
   col = aces(col);
   col = pow(col, vec3(1.0 / 2.2));
   col = graded(col);
+
+  // The iron look's dusk. The world is drained of its colour and taken down
+  // into a cold dark with the last warm light in its highlights, as at the
+  // end of a day; the iron (its material id rides in the scene's alpha) is
+  // left as it was lit, so it is the one thing in the picture with its own
+  // colour and its own light.
+  if (uMood > 0.5) {
+    float id = texture(uScene, vUv).a * 255.0;
+    float metal = 1.0 - step(0.6, abs(id - 34.0));
+    float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 dusk = mix(vec3(0.045, 0.05, 0.08), vec3(0.80, 0.66, 0.56), smoothstep(0.14, 0.82, l));
+    vec3 world = mix(dusk, col * vec3(0.78, 0.84, 1.0), 0.15) * 0.85;
+    // the sky deepening overhead, as it does when the light has gone from it
+    world *= mix(1.0, 0.5, smoothstep(0.45, 1.0, vUv.y));
+    // (the iron reflects the sky it was lit under, a blue the picture no
+    // longer has: it keeps half its colour, warmed to the dusk)
+    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 ironCol = mix(vec3(lum) * vec3(1.04, 0.98, 0.92), col, 0.5);
+    col = mix(world, ironCol, metal);
+    float rv = length((vUv - 0.5) * vec2(1.0, 1.15));
+    col *= 1.0 - smoothstep(0.3, 0.9, rv) * 0.45 * (1.0 - metal * 0.5);
+  }
 
   // grain, and a little more of it in the shadows where film has more
   float g = fract(sin(dot(vUv * 1024.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453);
@@ -1435,6 +1490,8 @@ export class Renderer3D {
     this.canvas = canvas;
     // the 3D look's own plant and grade (riso and clay draw on this renderer too)
     this.real = !!opts.real;
+    // the iron look: this renderer's real plant, made of wrought iron
+    this.iron = !!opts.iron;
     this.gl = createGL(canvas, opts);
     const gl = this.gl;
 
@@ -1562,7 +1619,7 @@ export class Renderer3D {
     if (this.builtKey !== key) {
       this.builtKey = key;
       disposeMesh(gl, this.plantMesh);
-      const built = buildPlant(plant, reveal, { real: this.real });
+      const built = buildPlant(plant, reveal, { real: this.real, iron: this.iron });
       this.plantMesh = built.indices.length
         ? mesh(gl, this.sceneProg, built.data, built.indices, LAYOUT)
         : null;
@@ -1600,7 +1657,8 @@ export class Renderer3D {
    */
   setWorld(kind, nightness, idiom = 0) {
     this.worldKind = kind;
-    this.nightness = nightness;
+    // (iron is seen at dusk, whatever the hour: black against the last light)
+    this.nightness = this.iron ? Math.max(nightness ?? 0, 0.42) : nightness;
     this.worldIdiom = idiom;
   }
 
@@ -1722,7 +1780,8 @@ export class Renderer3D {
     gl.useProgram(this.postProg.p);
     setUniforms(gl, this.postProg, {
       uClean: this.real && (globalThis.__clean ?? 1) ? 1 : 0,
-      uVivid: this.real ? (globalThis.__vivid ?? 0.55) : 0,
+      uVivid: this.real && !this.iron ? (globalThis.__vivid ?? 0.55) : 0,
+      uMood: this.iron ? 1 : 0,
       uScene: this.hdr.colour,
       uBackdrop: this.bg.colour,
       uDepth: this.hdr.depth,
