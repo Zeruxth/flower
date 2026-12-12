@@ -100,7 +100,9 @@ export class Renderer2D {
     this.ph = h;
   }
 
-  invalidate() { this.plantKey = null; this.settledKey = null; }
+  // (the kept picture goes too: its key is the plant's shape, and a plant can
+  // change what it is drawn in without changing shape)
+  invalidate() { this.plantKey = null; this.settledKey = null; this.stillView = null; }
 
   /** The camera y that puts `worldY` at `frac` of the way down the frame. */
   camYToPlaceAt(worldY, frac, zoom) {
@@ -213,8 +215,9 @@ export class Renderer2D {
     const growKey = reveal ? reveal.step + ':' + reveal.progress.toFixed(3) : '';
     const settledKey = plant.sections.length + ':' + (reveal ? reveal.step : '-');
     if (this.settledKey !== settledKey) {
+      // (the key only once it is built: a build that throws must be tried again)
+      this.settled = buildFlatPlant(plant, reveal, reveal ? 'settled' : 'all', this.plantOpts);
       this.settledKey = settledKey;
-      this.settled = buildFlatPlant(plant, reveal, reveal ? 'settled' : 'all');
       this.plantKey = null;
     }
     const key = settledKey + '|' + growKey;
@@ -223,7 +226,7 @@ export class Renderer2D {
     if (reveal) {
       // made again every frame until it has arrived: drawn straight from the
       // shapes, the growing ones after any settled one at the same depth
-      const growing = buildFlatPlant(plant, reveal, 'growing');
+      const growing = buildFlatPlant(plant, reveal, 'growing', this.plantOpts);
       for (const s of growing) s.i += 1e6;
       this.plantLive = mergeByDepth(this.settled, growing);
       this.plantBounds = boundsOf(this.plantLive);

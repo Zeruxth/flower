@@ -5,6 +5,7 @@ import { support } from './gl/glutil.js';
 import { UI } from './ui.js';
 import { clamp, lerp } from './rng.js';
 import { PLACES } from './gl/scene.js';
+import { LOOKS, LOOK_BY_ID, LOOK_KEY, wordsOf } from './looks.js';
 
 const GROW_MS = 1600;
 const GROWTH_LINE = 0.30;   // where down the screen the newest growth sits
@@ -33,10 +34,47 @@ const canvas = document.getElementById('stage');
 // two dimensions on a plain canvas, with no WebGL at all). The rest of the game
 // is the same game either way. Fetched now, so it arrives while the first
 // question goes up.
-const FLAT = document.documentElement.dataset.renderer === 'flat';
-const rendererModule = FLAT ? import('./flat/renderer2d.js') : import('./gl/renderer3d.js');
+//
+// That is only where a page starts, now. The look of the whole picture is the
+// player's to change at any moment (looks.js), and each renderer is fetched
+// the first time a look needs it and kept, on a canvas of its own: a canvas
+// that has given out a WebGL context can never give a 2D one, or the reverse.
+// (v4's page asked for Flat, which is now Illustrated: every page opens on that)
+const PAGE_LOOK = 'print';
+const QUERY = new URLSearchParams(location.search);
+function firstLook() {
+  // ?look=riso opens on one; ?style=real is the older way of asking for 3D
+  const asked = QUERY.get('look') || (QUERY.get('style') === 'real' ? '3d' : null);
+  if (asked && LOOK_BY_ID[asked]) return asked;
+  try {
+    const kept = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null');
+    // kept per page, so v3 and v4 still open as themselves until told otherwise
+    if (kept && LOOK_BY_ID[kept[PAGE_LOOK]]) return kept[PAGE_LOOK];
+  } catch { /* blocked or unreadable; the page's own look will do */ }
+  return PAGE_LOOK;
+}
+let look = LOOK_BY_ID[firstLook()];
+const load = {
+  gl: () => import('./gl/renderer3d.js'),
+  v1: () => import('../versions/v1/src/gl/renderer3d.js'),
+  made: () => import('./flat/crafted.js'),
+  yarn: () => import('./yarn/fabric.js'),
+  riso: () => import('./riso/press.js'),
+  clay: () => import('./clay/clay.js'),
+  collage: () => import('./collage/collage.js'),
+  gradient: () => import('./gradient/gradient.js'),
+  pixel: () => import('./pixel/pixel.js'),
+  iron: () => import('./iron/iron.js'),
+  pencil: () => import('./pencil/pencil.js'),
+  oil: () => import('./oil/oil.js'),
+};
+const modules = {};
+const fetchRenderer = (kind) => (modules[kind] ||= load[kind]());
 // (if it cannot be had, boot() says so on the page; the console need not first)
-rendererModule.catch(() => {});
+fetchRenderer(look.renderer).catch(() => {});
+const stages = {};       // one canvas per renderer
+const renderers = {};
+const FLAT_NOW = () => look.renderer === 'made';
 
 /**
  * Say so when the renderer cannot start.
@@ -49,7 +87,7 @@ rendererModule.catch(() => {});
  */
 function reportFailure(err) {
   // the flat renderer has no WebGL to report on, and asking would open some
-  const s = FLAT ? { renderer: 'Canvas 2D' } : support();
+  const s = FLAT_NOW() ? { renderer: 'Canvas 2D' } : support();
   const detail = [
     err && err.message ? err.message : String(err),
     err && err.stack ? err.stack : '',
@@ -68,7 +106,7 @@ function reportFailure(err) {
   h.textContent = 'This machine cannot run the renderer';
   h.style.cssText = 'font:400 24px/1.3 Georgia,serif;margin:0 0 12px';
   const p = document.createElement('p');
-  p.textContent = FLAT
+  p.textContent = FLAT_NOW()
     ? 'The flat renderer stopped with the error below.'
     : s.webgl2
       ? 'The browser has WebGL 2 but is missing something the renderer needs.'
@@ -99,7 +137,7 @@ const cam = { x: 0, y: 0, zoom: 1, tx: 0, ty: 0, tz: 1, free: false };
 const ui = new UI({
   onAnswer: handleAnswer,
   onFinish: () => { engine.finish('voluntary'); enterEnding(); },
-  onReturnToNow: () => { cam.free = false; ui.setReturnVisible(false); },
+  onReturnToNow: () => { cam.free = false; ui.setReturnVisible(false); aimCamera(1.4); },
   onRestart: () => startFresh(),
   onEndingContinue: () => { mode = 'reflection'; ui.showReflection(); },
   onSeal: handleSeal,
@@ -135,6 +173,9 @@ function handleAnswer(response) {
   mode = 'growing';
   cam.free = false;
   ui.setReturnVisible(false);
+  // one move for the whole answer: to where the plant will be when it has grown,
+  // there before it has (see aimCamera)
+  aimCamera(((renderer?.growMs || GROW_MS) / 1000) * 0.8);
   save();
 }
 
@@ -145,6 +186,9 @@ function finishGrowing() {
   mode = 'asking';
   ui.showPrompt(engine.prompt);
   ui.setFinishVisible(engine.canFinish());
+  // the new prompt may take more of the screen than the last: move only if
+  // the plant would be under it or far from where it should sit
+  if (!cam.free) aimCamera(1.4, true);
 }
 
 function enterEnding() {
@@ -230,38 +274,10 @@ function nowTarget() {
   // if the recent block is short, keep headroom above it; if it is tall, centre it
   const line = clamp(usable * 0.5 - (spanPx / renderer.h) * 0.18, 0.16, GROWTH_LINE);
 
-  let y = renderer.camYToPlaceAt(aim, line, cam.zoom);
-  let x = renderer.camXToCentre(cx);
+  const y = renderer.camYToPlaceAt(aim, line, cam.tz);
+  const x = renderer.camXToCentre(cx);
 
-  // Ride with the section that is arriving.
-  //
-  // Framing the middle of the last three sections is right for looking at a
-  // plant, and wrong for watching one grow: the block's centre barely moves when
-  // a section is added to its end, so answering a question slid the camera a few
-  // pixels and the growth appeared to happen to a stationary picture. An answer
-  // should take you with it — up when the plant climbs, down when it turns and
-  // goes under. So while the new growth is on its way the aim leans towards the
-  // end of it, in proportion to how much of it has arrived, and relaxes back to
-  // the block once it is all there.
-  if (growing) {
-    const tip = newestTip();
-    if (tip) {
-      const lean = Math.sin(clamp(progress, 0, 1) * Math.PI) * 0.55 + progress * 0.30;
-      x = lerp(x, renderer.camXToCentre(tip.x), lean * 0.6);
-      y = lerp(y, renderer.camYToPlaceAt(tip.y, line, cam.zoom), lean);
-    }
-  }
   return { x, y };
-}
-
-/** The far end of the newest section — where the plant is actually reaching. */
-function newestTip() {
-  const secs = engine.plant.sections;
-  const s = secs[secs.length - 1];
-  if (!s || !s.segments || !s.segments.length) return null;
-  const seg = s.segments[s.segments.length - 1];
-  const pt = seg && seg.points && seg.points[seg.points.length - 1];
-  return pt ? { x: pt.x, y: pt.y } : null;
 }
 
 function snapCameraToNow(instant) {
@@ -269,7 +285,52 @@ function snapCameraToNow(instant) {
   const t = nowTarget();
   cam.tx = t.x;
   cam.ty = t.y;
-  if (instant) { cam.x = t.x; cam.y = t.y; }
+  if (instant) { cam.x = t.x; cam.y = t.y; cam.zoom = cam.tz; cam.glide = null; }
+}
+
+/**
+ * Move the camera to frame the plant as it is now, in one glide of `seconds`.
+ *
+ * It used to chase a target recomputed every frame, and the target moved:
+ * it leaned towards the growing tip and relaxed back when the growth was
+ * done, then moved again when the next prompt took a different share of the
+ * screen. An answer meant two or three moves, the last of them back the way
+ * the first had come. Now the target is set once, when the answer is given,
+ * from the whole of the section that will grow (it is all known at once),
+ * and the camera eases to it: gathering speed, carrying it, settling. With
+ * `onlyIfNeeded`, a small difference is let be: no move for a few pixels.
+ */
+function aimCamera(seconds, onlyIfNeeded = false) {
+  if (!renderer) return;
+  const z0 = cam.tz;
+  const t = nowTarget();
+  if (onlyIfNeeded) {
+    const dy = Math.abs(t.y - cam.ty) * cam.tz;
+    const dx = Math.abs(t.x - cam.tx) * cam.tz;
+    if (dy < renderer.h * 0.12 && dx < renderer.w * 0.18 && Math.abs(cam.tz - z0) < 0.04) { cam.tz = z0; return; }
+  }
+  // (a glide begun while another is on its way starts at that one's speed)
+  const v = cam.glide ? glideAt(cam.glide, performance.now()).v : [0, 0, 0];
+  cam.tx = t.x;
+  cam.ty = t.y;
+  cam.glide = {
+    t0: performance.now(), d: seconds * 1000,
+    from: [cam.x, cam.y, cam.zoom], v, to: [cam.tx, cam.ty, cam.tz],
+  };
+}
+
+/** Where a glide is at `now`, and how fast it is going (per millisecond): a cubic with no corner at either end. */
+function glideAt(g, now) {
+  const s = clamp((now - g.t0) / g.d, 0, 1);
+  const s2 = s * s, s3 = s2 * s;
+  const h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2;
+  const d00 = 6 * s2 - 6 * s, d10 = 3 * s2 - 4 * s + 1, d01 = -6 * s2 + 6 * s;
+  const p = [], v = [];
+  for (let i = 0; i < 3; i++) {
+    p.push(h00 * g.from[i] + h10 * g.d * g.v[i] + h01 * g.to[i]);
+    v.push(s >= 1 ? 0 : (d00 * g.from[i] + d10 * g.d * g.v[i] + d01 * g.to[i]) / g.d);
+  }
+  return { p, v, done: s >= 1 };
 }
 
 function fitWholePlant() {
@@ -285,15 +346,21 @@ function fitWholePlant() {
 }
 
 function updateCamera(dt) {
-  if (!cam.free) {
-    const t = nowTarget();
-    cam.tx = t.x;
-    cam.ty = t.y;
+  if (cam.free) {
+    // in the player's hand: it goes where it is put, at once
+    cam.glide = null;
+    const k = 1 - Math.pow(0.0025, dt / 1000);
+    cam.x = lerp(cam.x, cam.tx, k);
+    cam.y = lerp(cam.y, cam.ty, k);
+    cam.zoom = lerp(cam.zoom, cam.tz, k);
+    return;
   }
-  const k = 1 - Math.pow(0.0025, dt / 1000);
-  cam.x = lerp(cam.x, cam.tx, k);
-  cam.y = lerp(cam.y, cam.ty, k);
-  cam.zoom = lerp(cam.zoom, cam.tz, k);
+  // following the plant: along the glide set by the last aim, and then still
+  if (cam.glide) {
+    const g = glideAt(cam.glide, performance.now());
+    [cam.x, cam.y, cam.zoom] = g.p;
+    if (g.done) cam.glide = null;
+  }
   // (A zoom used to invalidate the renderer every frame it was moving, which
   // rebuilt the whole plant and the whole world — a fifth of a second each —
   // for every frame of every zoom. The world rebuilds itself when the view has
@@ -307,18 +374,23 @@ let drag = null;
 for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown']) {
   window.addEventListener(type, () => { lastTouch = performance.now(); }, { passive: true });
 }
-canvas.addEventListener('pointerdown', (e) => {
-  canvas.setPointerCapture?.(e.pointerId);
+// Both stages take the same hand, so these listen from the document and ask
+// whether it was a stage that was touched.
+const onStage = (e) => e.target === canvas || e.target?.classList?.contains('stage');
+const setDragging = (on) => { for (const c of Object.values(stages)) c.classList.toggle('dragging', on); };
+document.addEventListener('pointerdown', (e) => {
+  if (!onStage(e)) return;
+  e.target.setPointerCapture?.(e.pointerId);
   drag = { x: e.clientX, y: e.clientY, moved: 0, startY: cam.ty, startX: cam.tx };
 });
 
-canvas.addEventListener('pointermove', (e) => {
+document.addEventListener('pointermove', (e) => {
   if (!drag) return;
   const dx = e.clientX - drag.x;
   const dy = e.clientY - drag.y;
   drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
   if (drag.moved > 4) {
-    canvas.classList.add('dragging');
+    setDragging(true);
     cam.free = true;
     cam.ty = drag.startY + dy / cam.zoom;
     cam.tx = drag.startX - dx / cam.zoom;
@@ -329,14 +401,15 @@ canvas.addEventListener('pointermove', (e) => {
 
 const endDrag = (e) => {
   if (!drag) return;
-  canvas.classList.remove('dragging');
+  setDragging(false);
   if (drag.moved <= 4) inspectAt(e.clientX, e.clientY);
   drag = null;
 };
-canvas.addEventListener('pointerup', endDrag);
-canvas.addEventListener('pointercancel', () => { drag = null; canvas.classList.remove('dragging'); });
+document.addEventListener('pointerup', endDrag);
+document.addEventListener('pointercancel', () => { drag = null; setDragging(false); });
 
-canvas.addEventListener('wheel', (e) => {
+document.addEventListener('wheel', (e) => {
+  if (!onStage(e)) return;
   e.preventDefault();
   if (e.ctrlKey || e.metaKey) {
     cam.tz = clamp(cam.tz * Math.exp(-e.deltaY * 0.0016), 0.08, 1.8);
@@ -489,7 +562,9 @@ let frames = 0;
 window.flower = {
   get frames() { return frames; },
   get target() { return renderer ? [renderer.pw, renderer.ph] : null; },
-  get canvas() { return [canvas.width, canvas.height]; },
+  get canvas() { const c = renderer?.canvas || canvas; return [c.width, c.height]; },
+  get look() { return look.id; },
+  setLook: (id) => useLook(id),
   get cam() { return { x: cam.x, y: cam.y, zoom: cam.zoom, free: cam.free }; },
   get growing() { return growing ? progress : null; },
   get glError() {
@@ -514,12 +589,13 @@ window.flower = {
     return new Promise((resolve, reject) => {
       requestAnimationFrame((t) => {
         try {
+          renderer.stillKey = null;   // a frame that might be skipped as unchanged is not, here
           draw(t);
           // a 2D canvas keeps what it drew, and can say so itself
           if (renderer.capture) { renderer.capture().then(resolve, reject); return; }
           const gl = renderer.gl;
-          const w = canvas.width;
-          const h = canvas.height;
+          const w = renderer.canvas.width;
+          const h = renderer.canvas.height;
           const px = new Uint8Array(w * h * 4);
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
@@ -550,7 +626,8 @@ function draw(now) {
   // moved, because the camera now follows it.
   progress = 1;
   if (growing) {
-    progress = clamp((now - growing.start) / GROW_MS, 0, 1);
+    // (a look may take longer over it: a cut-out is laid down by hand)
+    progress = clamp((now - growing.start) / (renderer?.growMs || GROW_MS), 0, 1);
     // ease out, so a section arrives rather than stops
     progress = 1 - Math.pow(1 - progress, 2.2);
   }
@@ -568,6 +645,7 @@ function draw(now) {
     clamp((top - 2600) / 5200, 0, 1),
     era(now),
   );
+  if (look.id === 'ascii') renderer.setText?.(words());
   renderer.render(engine.plant, cam, now, engine.plant.sections,
     growing ? { step: growing.step, progress } : null);
 }
@@ -629,11 +707,7 @@ function loadSaved() {
  */
 async function boot() {
   try {
-    const m = await rendererModule;
-    renderer = FLAT
-      ? new m.Renderer2D(canvas)
-      // ?style=real shows the lit look v3 was drawn over, for comparing
-      : new m.Renderer3D(canvas, { style: new URLSearchParams(location.search).get('style') || 'toon' });
+    await useLook(look.id, true);
   } catch (err) {
     reportFailure(err);
     return;
@@ -642,6 +716,163 @@ async function boot() {
   snapCameraToNow(true);
   requestAnimationFrame(frame);
 }
+
+/** The words the ASCII look is set in, made again only when there are more. */
+let wordsKey = null;
+let wordsNow = '';
+function words() {
+  const key = engine.plant.sections.length + ':' + (engine.prompt?.id ?? '');
+  if (key !== wordsKey) { wordsKey = key; wordsNow = wordsOf(engine); }
+  return wordsNow;
+}
+
+/**
+ * Let go of a look's renderer: every WebGL context it holds is lost on purpose,
+ * its canvases emptied and taken off the page. Browsers keep only so many
+ * contexts alive (Chrome, sixteen) and drop the oldest without asking past
+ * that, and each look holds one or two, with the GPU memory that goes with
+ * them; a tour of the looks used to keep every one. The renderer on the page's
+ * own canvas is not let go: that canvas has a context of its kind for good.
+ */
+function releaseRenderer(kind) {
+  const r = renderers[kind];
+  if (!r || stages[kind] === canvas) return;
+  for (const h of [r, r.scene, r.sketch, r.flat]) {
+    try { h?.gl?.getExtension?.('WEBGL_lose_context')?.loseContext(); } catch { /* already gone */ }
+  }
+  for (const c of [r.hidden, r.sketch?.canvas, stages[kind]]) {
+    if (!c) continue;
+    c.width = 0;
+    c.height = 0;
+    c.remove?.();
+  }
+  delete renderers[kind];
+  delete stages[kind];
+}
+
+/** Which kinds were shown last, newest first: the one before is kept, for going straight back. */
+const recentKinds = [];
+
+/** The canvas a renderer draws on: the page's own for the first, a twin for the other. */
+function stageFor(kind) {
+  if (stages[kind]) return stages[kind];
+  let c = canvas;
+  if (Object.keys(stages).length) {
+    c = document.createElement('canvas');
+    c.className = 'stage';
+    c.style.display = 'none';
+    canvas.after(c);
+  }
+  stages[kind] = c;
+  return c;
+}
+
+/**
+ * Draw the whole picture another way, from now on. The plant, the place and the
+ * camera are untouched: only the hand changes. Throws if the look's renderer
+ * cannot start on this machine, leaving the one that was showing in place.
+ */
+let switching = 0;
+async function useLook(id, first = false) {
+  const next = LOOK_BY_ID[id];
+  if (!next || (!first && next === look)) return look;
+  const turn = ++switching;
+  const kind = next.renderer;
+  const m = await fetchRenderer(kind);
+  if (turn !== switching) return look;       // another was asked for meanwhile
+  if (!renderers[kind]) {
+    const c = stageFor(kind);
+    try {
+      renderers[kind] = kind === 'made' ? new m.RendererCrafted(c, { mode: next.id })
+          : kind === 'yarn' ? new m.RendererYarn(c)
+            : kind === 'riso' ? new m.RendererRiso(c)
+              : kind === 'clay' ? new m.RendererClay(c)
+              : kind === 'collage' ? new m.RendererCollage(c)
+              : kind === 'gradient' ? new m.RendererGradient(c)
+              : kind === 'pixel' ? new m.RendererPixel(c)
+              : kind === 'iron' ? new m.RendererIron(c)
+              : kind === 'pencil' ? new m.RendererPencil(c)
+              : kind === 'oil' ? new m.RendererOil(c)
+            : new m.Renderer3D(c, { real: next.id === '3d' });
+    } catch (err) {
+      // a canvas that failed to give a context is no use to a second try
+      if (c !== canvas) { c.remove(); delete stages[kind]; }
+      throw err;
+    }
+  }
+  for (const [k, c] of Object.entries(stages)) c.style.display = k === kind ? '' : 'none';
+  renderer = renderers[kind];
+  // keep this one and the one before; let the rest go
+  const at = recentKinds.indexOf(kind);
+  if (at >= 0) recentKinds.splice(at, 1);
+  recentKinds.unshift(kind);
+  while (recentKinds.length > 2) releaseRenderer(recentKinds.pop());
+  renderer.resize();
+  renderer.setLook?.(next);
+  renderer.invalidate();
+  look = next;
+  picker?.show(look);
+  if (!first) {
+    if (!cam.free) snapCameraToNow(true);
+    if (!SANDBOX) {
+      try {
+        const kept = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null') || {};
+        kept[PAGE_LOOK] = look.id;
+        localStorage.setItem(LOOK_KEY, JSON.stringify(kept));
+      } catch { /* full or blocked: the look still holds for this visit */ }
+    }
+  }
+  return look;
+}
+
+/**
+ * The one control a look needs: what the picture is drawn in now, and the
+ * others. Built here rather than in the page so both pages get it.
+ */
+const picker = (() => {
+  const overlay = document.getElementById('overlay');
+  if (!overlay) return null;
+  const wrap = document.createElement('div');
+  wrap.className = 'looks';
+  const button = document.createElement('button');
+  button.className = 'chip';
+  button.type = 'button';
+  button.setAttribute('aria-haspopup', 'listbox');
+  button.setAttribute('aria-expanded', 'false');
+  const list = document.createElement('div');
+  list.className = 'looks-list';
+  list.setAttribute('role', 'listbox');
+  list.hidden = true;
+  const open = (on) => { list.hidden = !on; button.setAttribute('aria-expanded', String(on)); };
+  const items = LOOKS.map((l) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'option');
+    b.textContent = l.name;
+    b.addEventListener('click', async () => {
+      open(false);
+      try {
+        await useLook(l.id);
+      } catch (err) {
+        console.error('[flower] look could not start', err);
+        ui.showNote(`${l.name} cannot be drawn on this machine.`);
+      }
+    });
+    list.append(b);
+    return b;
+  });
+  button.addEventListener('click', () => open(list.hidden));
+  document.addEventListener('pointerdown', (e) => { if (!wrap.contains(e.target)) open(false); });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') open(false); });
+  wrap.append(button, list);
+  overlay.prepend(wrap);
+  const show = (l) => {
+    button.textContent = l.name;
+    items.forEach((b, i) => b.setAttribute('aria-selected', String(LOOKS[i] === l)));
+  };
+  show(look);
+  return { show };
+})();
 
 // The question first, then the plant.
 //
