@@ -20,7 +20,8 @@
 //
 // The ground is a seamless studio sweep lit by the same key light as the
 // metal: dark graphite by default (?bg=1 pale paper, ?bg=2 the player's
-// colour, ?bg=3 the old colour with the place in it), the player's colour
+// colour, ?bg=3 the old colour with the place in it; trials: ?bg=4 velvet,
+// 5 black marble, 6 mercury, 7 brushed steel), the player's colour
 // from the look's own palettes, the answers choosing among them.
 
 import { SketchPass, VS, program } from '../gl/sketchpass.js';
@@ -121,6 +122,67 @@ vec3 landTone(vec3 ground, float k) {
   return mix(ground, land, 0.8 * smoothstep(0.0, 0.12, k));
 }
 
+const vec2 KEY_ = vec2(-0.6, -0.8);
+float fbm(vec2 p) {
+  float a = 0.5, t = 0.0;
+  for (int i = 0; i < 5; i++) { t += a * vnoise(p); p = p * 2.03 + vec2(17.1, 9.3); a *= 0.5; }
+  return t;
+}
+float fbm3(vec2 p) {
+  float a = 0.5, t = 0.0;
+  for (int i = 0; i < 3; i++) { t += a * vnoise(p); p = p * 2.1 + vec2(17.1, 9.3); a *= 0.45; }
+  return t;
+}
+
+/** Crushed velvet: deep folds, dark where they face you, a sheen of the lit colour where they turn away. */
+float velvetH(vec2 p) { return fbm3(p * 0.0022 + 1.1 * vec2(fbm3(p * 0.0016), fbm3(p * 0.0016 + 5.2))); }
+vec3 velvet(vec2 p, float pool) {
+  float e = 1.5;
+  float h = velvetH(p);
+  vec2 g = vec2(velvetH(p + vec2(e, 0.0)) - h, velvetH(p + vec2(0.0, e)) - h) / e;
+  vec3 n = normalize(vec3(-g * 650.0, 1.0));
+  vec3 L = normalize(vec3(KEY_ * 0.8, 0.6));
+  float dif = max(dot(n, L), 0.0);
+  // (the pile: fine, uneven, catching the light hair by hair)
+  float pile = vnoise(p * 1.3) * 0.6 + hash21(floor(p * 2.0)) * 0.4;
+  float sheen = pow(1.0 - n.z, 1.4) * (0.6 + 0.8 * pile);
+  vec3 c = mix(uRamp[0] * 0.6, uRamp[1], dif * 0.9) + uRamp[3] * sheen * 0.9;
+  return c * mix(0.55, 1.1, pool);
+}
+
+/** Polished black stone with veins, the key light a broad soft gleam across it. */
+vec3 marble(vec2 p, vec2 uv, float pool) {
+  float w = fbm3(p * 0.003) * 5.0;
+  float v1 = abs(sin(p.x * 0.0035 + p.y * 0.0021 + w));
+  float v2 = abs(sin(p.x * -0.002 + p.y * 0.005 + w * 1.4 + 2.0));
+  float vein = pow(1.0 - v1, 140.0) * 0.7 + pow(1.0 - v2, 240.0) * 0.45 + pow(1.0 - v1, 8.0) * 0.06;
+  float cloud = fbm(p * 0.006 + w * 0.15);
+  vec3 c = vec3(0.022, 0.022, 0.026) + mix(uRamp[0], vec3(0.05), 0.4) * cloud * 0.5;
+  c += mix(vec3(0.7, 0.68, 0.64), uRamp[3], 0.3) * vein * smoothstep(0.3, 0.7, fbm(p * 0.004 + 3.0));
+  float gleam = smoothstep(0.9, 0.0, length((uv - vec2(0.25, 0.15)) * vec2(0.8, 1.6)));
+  return c + vec3(0.22, 0.22, 0.24) * gleam * gleam + vec3(0.05) * pool;
+}
+
+/** Mercury: the sigil floats in a pool of liquid metal, slow broad swells mirroring the same studio. */
+vec3 env(vec3 r, vec3 floorC);
+vec3 mercury(vec2 p, float pool) {
+  float e = 2.0;
+  float h = fbm3(p * 0.0018 + vec2(fbm3(p * 0.001), 0.0));
+  vec2 g = vec2(fbm3((p + vec2(e, 0.0)) * 0.0018 + vec2(fbm3((p + vec2(e, 0.0)) * 0.001), 0.0)) - h,
+                fbm3((p + vec2(0.0, e)) * 0.0018 + vec2(fbm3((p + vec2(0.0, e)) * 0.001), 0.0)) - h) / e;
+  vec3 n = normalize(vec3(-g * 70.0, 1.0));
+  vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
+  return env(r, uRamp[1]) * 0.7 * mix(0.6, 1.0, pool);
+}
+
+/** Brushed steel: fine streaks along it, and the long gleam such metal has. */
+vec3 steel(vec2 p, float pool) {
+  float brush = vnoise(vec2(p.x * 0.015, p.y * 1.7)) * 0.6 + vnoise(vec2(p.x * 0.05, p.y * 3.1)) * 0.4;
+  vec3 c = mix(vec3(0.3, 0.31, 0.33), uRamp[2], 0.12) * (0.82 + 0.3 * brush);
+  c += vec3(0.32) * exp(-pow((p.x / 1200.0 - 0.32) / 0.16, 2.0)) * (0.7 + 0.3 * brush);
+  return c * mix(0.7, 1.05, pool);
+}
+
 /** Where the key light is: a big softbox up and to the left, as the shadows say. */
 const vec2 KEY = vec2(-0.6, -0.8);
 
@@ -175,6 +237,10 @@ void main() {
   }
   vec3 col = mix(base, lit, pool) * (1.0 - 0.35 * edge);
   if (uBg == 3) col = mix(col, landTone(col, softNear(p)), 0.6);
+  if (uBg == 4) { col = velvet(p, pool) * (1.0 - 0.3 * edge); floorC = uRamp[2]; }
+  if (uBg == 5) { col = marble(p, uv, pool) * (1.0 - 0.3 * edge); floorC = vec3(0.12); }
+  if (uBg == 6) { col = mercury(p, pool) * (1.0 - 0.3 * edge); floorC = uRamp[1]; }
+  if (uBg == 7) { col = steel(p, pool) * (1.0 - 0.3 * edge); floorC = vec3(0.45); }
   // a fine grain, as on paper photographed close
   col *= 0.985 + 0.03 * vnoise(p * 0.35 + 7.0);
   col += (hash21(floor(p * uPx)) - 0.5) * 0.012;
