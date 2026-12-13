@@ -12,6 +12,7 @@
 import { unchanged, adapt } from '../gl/still.js';
 import { Renderer2D } from '../flat/renderer2d.js';
 import { css } from '../flat/ink.js';
+import { drawPlantLive } from '../flat/paint.js';
 
 const toLin = (c) => c.map((q) => Math.pow(q, 2.2));
 const BLUE = toLin([0.55, 0.66, 0.96]);   // a stem, seen through frosted glass
@@ -351,8 +352,50 @@ export class Sketch extends Renderer2D {
           },
         };
         this.drawPlant(pc, vm);
-      }
+        this.drawHeat(pc, v, plant, reveal, vm);
+      } else if (this.mode === 'iron') this.drawHeat(pc, v, plant, reveal, null);
     }
+  }
+
+  /**
+   * Iron: the heat of the metal as it pours, in the plant sheet's blue. The
+   * growing section's lines are drawn again, added in blue, brightest at each
+   * of its growing tips and fading behind them, so the shader can show the
+   * newest metal molten and the rest cooling. It is all cooled by the time
+   * the section has arrived.
+   */
+  drawHeat(pc, v, plant, reveal, mirrored) {
+    if (!reveal || !this.plantLive) return;
+    const cool = 1 - Math.min(1, Math.max(0, (reveal.progress - 0.7) / 0.3));
+    if (cool <= 0) return;
+    const sec = plant?.sections?.find((q) => q.step === reveal.step);
+    if (!sec) return;
+    const kMax = reveal.progress * sec.steps;
+    const tips = [];
+    for (const seg of sec.segments || []) {
+      let last = null;
+      for (const pt of seg.points || []) if (pt.k <= kMax) last = pt;
+      if (last) tips.push(last);
+    }
+    if (!tips.length) return;
+    const lines = this.plantLive.filter((q) => q.i >= 1e6 && partOf(q.ink.rgb) === 'stem');
+    if (!lines.length) return;
+    const draw = (view) => {
+      const s = view.at(pc, 0);
+      const R = 90 / s;
+      pc.save();
+      pc.globalCompositeOperation = 'lighter';
+      for (const t of tips) {
+        const g = pc.createRadialGradient(t.x, t.y, 0, t.x, t.y, R);
+        g.addColorStop(0, `rgba(0,0,255,${cool})`);
+        g.addColorStop(0.35, `rgba(0,0,255,${cool * 0.55})`);
+        g.addColorStop(1, 'rgba(0,0,255,0)');
+        drawPlantLive(pc, lines, { heavy: 0, line: 0, lineColour: 'rgba(0,0,0,0)', colour: () => g, marks: 0 });
+      }
+      pc.restore();
+    };
+    draw(v);
+    if (mirrored) draw(mirrored);
   }
 }
 

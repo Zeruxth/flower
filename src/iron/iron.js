@@ -27,7 +27,7 @@
 // marble, 6 mercury, 7 brushed steel.
 
 import { SketchPass, VS, program } from '../gl/sketchpass.js';
-import { PALETTE_GLSL } from '../flat/palette.js';
+import { PALETTE_GLSL, curatedRamp } from '../flat/palette.js';
 
 const FS = `#version 300 es
 precision highp float;
@@ -36,6 +36,9 @@ uniform sampler2D uPlant;   // premultiplied; green for line, red for an area to
 uniform sampler2D uLayer;   // how near each thing in the place is: 0 for the sky
 uniform sampler2D uField;   // the plant blurred, in float: line and area fine, line and area wide (see BLUR)
 uniform int uBg;
+uniform float uTime;      // seconds
+uniform vec3 uRamp2[5];   // the void's second light
+uniform float uGrow;      // 0 at the seed, towards 1 as it grows
 uniform vec2 uRes;
 uniform float uPx;
 out vec4 outColour;
@@ -227,7 +230,7 @@ vec3 finish(vec3 c, vec2 p) {
   if (uBg == 8) {
     // (film grain: about a pixel of the page each, every channel its own, as
     // strong in the black as in the light)
-    uvec3 h = hash3(uvec2(gl_FragCoord.xy / max(1.0, uPx * 0.75)));
+    uvec3 h = hash3(uvec2(gl_FragCoord.xy / max(1.0, uPx * 0.75)) + uvec2(uint(uTime * 24.0) * 7919u, 0u));
     vec3 n = vec3(h & 0xffffu) / 65535.0 - 0.5;
     float lum = (float((h.x >> 16) & 0xffffu) / 65535.0 - 0.5);
     c += n * 0.11 + lum * 0.08;
@@ -271,10 +274,18 @@ void main() {
   if (void_) {
     // (most of the frame is black; the light comes up fast in the last quarter,
     // through the deep of the colour and its middle to a pale, airy top)
-    vec3 deep = uRamp[0] * 0.9;
-    vec3 mid = uRamp[2] * 0.8;
-    vec3 light = mix(uRamp[4], vec3(0.86, 0.9, 0.95), 0.2);
-    float t = uv.y;
+    // Two lights from below, the player's own and a second, drifting across
+    // each other; the line where the dark ends breathes, and rises as the
+    // plant grows.
+    float T = uTime;
+    float ab = smoothstep(0.15, 0.85, uv.x + 0.3 * sin(T * 0.11) + 0.35 * (fbm3(vec2(uv.x * 1.5 - T * 0.03, T * 0.04)) - 0.5));
+    ab *= 0.85;
+    vec3 deep = mix(uRamp[0], uRamp2[0], ab) * 0.9;
+    vec3 mid = mix(uRamp[2], uRamp2[2], ab) * 0.8;
+    vec3 light = mix(mix(uRamp[4], uRamp2[4], ab), vec3(0.86, 0.9, 0.95), 0.2);
+    float t = uv.y + 0.22 * uGrow
+      + 0.022 * sin(T * 0.35 + uv.x * 3.0)
+      + 0.035 * (fbm3(vec2(uv.x * 2.2 + T * 0.05, T * 0.07)) - 0.5);
     col = mix(vec3(0.004), deep, smoothstep(0.3, 0.7, t));
     col = mix(col, mid, smoothstep(0.64, 0.82, t));
     col = mix(col, light, smoothstep(0.76, 0.98, t));
@@ -310,7 +321,9 @@ void main() {
 
   // ---- the metal ----
   vec3 fd = fieldAndSlope(p, false);
-  float f = fd.x;
+  // (the heat of the metal still pouring: see Sketch.drawHeat; molten, it swells a little)
+  float hot = clamp(textureLod(uPlant, uvAt(p), lod(1.5)).b * 1.2, 0.0, 1.0);
+  float f = fd.x + hot * 0.15;
   float aa = max(length(fd.yz), 1e-4) / uPx;
   float cover = clamp((f - CUT) / aa + 0.5, 0.0, 1.0);
   if (cover > 0.001) {
@@ -344,6 +357,13 @@ void main() {
       metal += glowC * pow(1.0 - n.z, 3.0) * 0.25;
     }
     metal += vec3(1.0, 0.98, 0.95) * pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 140.0) * 1.4;
+    // molten where it is newest: white at the tip, through orange to a dull
+    // red, and back to silver as it cools
+    if (hot > 0.01) {
+      vec3 heat = mix(mix(vec3(0.45, 0.04, 0.02), vec3(1.0, 0.36, 0.05), smoothstep(0.08, 0.5, hot)),
+                      vec3(1.0, 0.93, 0.78), smoothstep(0.55, 1.0, hot));
+      metal = mix(metal, heat * (1.05 + 0.35 * n.z) + metal * 0.2, smoothstep(0.02, 0.4, hot));
+    }
     col = mix(col, metal, cover);
   }
   outColour = vec4(finish(col, p), 1.0);
@@ -403,6 +423,7 @@ export class RendererIron extends SketchPass {
     this.fbo = gl.createFramebuffer();
     const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('bg') : null;
     this.bg = q === null ? 8 : Number(q) || 0;
+    this.animated = this.bg === 8;
   }
 
   /** A float target the size of the page (8 bits where float is not to be had). */
@@ -455,12 +476,28 @@ export class RendererIron extends SketchPass {
     gl.generateMipmap(gl.TEXTURE_2D);
   }
 
-  uniforms(gl, U) {
-    this.blur(gl);
-    gl.useProgram(this.prog);
-    gl.viewport(0, 0, this.pw, this.ph);
+  uniforms(gl, U, fresh) {
+    if (fresh) {
+      this.blur(gl);
+      gl.useProgram(this.prog);
+      gl.viewport(0, 0, this.pw, this.ph);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, this.texField);
+    }
     gl.uniform1i(U('uField'), 3);
     gl.uniform1i(U('uBg'), this.bg);
+    // The void's second light: another of the grounds, as far round from the
+    // player's own as their hues spread, easing over when an answer moves it.
+    const key = this.palette?.key;
+    if (key) {
+      const want = curatedRamp(GROUNDS, (((key[0] + 0.18 + 0.3 * (key[1] ?? 0.5)) % 1) + 1) % 1);
+      const now = performance.now();
+      const k = this.ramp2 ? 1 - Math.exp(-Math.max(0, now - (this.ramp2At ?? now)) / 900) : 1;
+      this.ramp2At = now;
+      this.ramp2 = (this.ramp2 || want).map((c, i) => c.map((q, j) => q + (want[i][j] - q) * k));
+      gl.uniform3fv(U('uRamp2'), new Float32Array(this.ramp2.flat()));
+    }
+    gl.uniform1f(U('uGrow'), this.grow ?? 0);
   }
 
   // The sigil is mirrored about the plant's root, so the camera keeps the root
@@ -469,6 +506,9 @@ export class RendererIron extends SketchPass {
 
   render(plant, cam, time, sections, reveal = null) {
     this.rootX = plant?.sections?.[0]?.segments?.[0]?.points?.[0]?.x;
+    // how far it has grown, for the void's light to rise with it (eased: a new section is not a jump)
+    const n = (plant?.sections?.length ?? 0) + (reveal ? reveal.progress : 0);
+    this.grow = 1 - Math.exp(-n / 30);
     super.render(plant, cam, time, sections, reveal);
   }
 }
