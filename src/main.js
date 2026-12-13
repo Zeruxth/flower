@@ -269,13 +269,16 @@ function nowTarget() {
   const room = (ui.panelTop ?? renderer.h * 0.72) * 0.82;
   const need = span * cam.tz;
   if (need > room) cam.tz = clamp(room / span, 0.12, 1);
+  // (a look that draws the plant wider than it is, as iron's sigil does, says how wide)
+  const half = renderer.halfWidth?.(engine.plant);
+  if (half && half * cam.tz > renderer.w * 0.46) cam.tz = clamp((renderer.w * 0.46) / half, 0.12, 1);
 
   const spanPx = span * cam.zoom;
   // if the recent block is short, keep headroom above it; if it is tall, centre it
   const line = clamp(usable * 0.5 - (spanPx / renderer.h) * 0.18, 0.16, GROWTH_LINE);
 
   const y = renderer.camYToPlaceAt(aim, line, cam.tz);
-  const x = renderer.camXToCentre(cx);
+  const x = renderer.camXToCentre(cx, engine.plant);
 
   return { x, y };
 }
@@ -340,7 +343,7 @@ function fitWholePlant() {
   const zx = renderer.w / Math.max(120, (b.maxX - b.minX) + pad * 2);
   const zy = renderer.h / Math.max(120, (b.maxY - b.minY) + pad * 2);
   cam.tz = clamp(Math.min(zx, zy), 0.05, 1.2);
-  cam.tx = renderer.camXToCentre((b.minX + b.maxX) / 2);
+  cam.tx = renderer.camXToCentre((b.minX + b.maxX) / 2, engine.plant);
   cam.ty = renderer.camYToCentre((b.minY + b.maxY) / 2, cam.tz);
   cam.free = true;
 }

@@ -405,6 +405,9 @@ void main() {
   o = acc / ws.xxyy;
 }`;
 
+/** Where the plant's root is: the sigil's mirror and its hinge. */
+const rootOf = (plant) => plant?.sections?.[0]?.segments?.[0]?.points?.[0] ?? null;
+
 /** How long the void takes to go down into the black and come up in a new colour. */
 const TURN_MS = 3600;
 
@@ -520,7 +523,21 @@ export class RendererIron extends SketchPass {
 
   // The sigil is mirrored about the plant's root, so the camera keeps the root
   // in the middle of the page rather than the middle of the latest growth.
-  camXToCentre(x) { return this.sketch.camXToCentre(this.rootX ?? x); }
+  // (from the plant itself when it is given: before the first frame is drawn
+  // the renderer has not seen it, and the first framing went to the plant's
+  // middle and stayed there)
+  camXToCentre(x, plant) { return this.sketch.camXToCentre(rootOf(plant)?.x ?? this.rootX ?? x); }
+
+  /** How far the sigil reaches either side of its root: both halves, opened as far as they are. */
+  halfWidth(plant) {
+    const r = rootOf(plant);
+    const b = plant?.bounds;
+    if (!r || !b) return 0;
+    const dx = Math.max(Math.abs(b.maxX - r.x), Math.abs(b.minX - r.x));
+    const dy = Math.max(Math.abs(b.maxY - r.y), Math.abs(b.minY - r.y));
+    const a = ((this.sketch.openDeg ?? 0) * Math.PI) / 180;
+    return dx * Math.cos(a) + dy * Math.sin(a) + 40;
+  }
 
   render(plant, cam, time, sections, reveal = null) {
     this.rootX = plant?.sections?.[0]?.segments?.[0]?.points?.[0]?.x;

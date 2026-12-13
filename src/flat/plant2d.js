@@ -216,7 +216,15 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     for (const node of section.nodes) {
       carry();
       const OPEN_OVER = 2.2;
-      const open = growing ? clamp01((kMax - Math.max(0, node.k - OPEN_OVER)) / OPEN_OVER) : 1;
+      let open = growing ? clamp01((kMax - Math.max(0, node.k - OPEN_OVER)) / OPEN_OVER) : 1;
+      if (growing && forge === 'sigil') {
+        // The sigil's blooms do not open ahead of the line (a bloom ahead of
+        // its stem is a drop hanging in the air): each starts as the line
+        // reaches it, a drop of metal opening into a ring, slowly, but done by
+        // the time the section has.
+        const over = Math.max(0.6, Math.min(5, section.steps - node.k + 0.3));
+        open = clamp01((kMax - (node.k - 0.3)) / over);
+      }
       if (open <= 0) continue;
       const swell = open * open * (3 - 2 * open);
       const n = swell < 1 || headScale !== 1 ? { ...node, size: node.size * swell * headScale } : node;

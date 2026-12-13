@@ -13,6 +13,7 @@ import { unchanged, adapt } from '../gl/still.js';
 import { Renderer2D } from '../flat/renderer2d.js';
 import { css } from '../flat/ink.js';
 import { drawPlantLive } from '../flat/paint.js';
+import { valuesOf } from '../flat/palette.js';
 
 const toLin = (c) => c.map((q) => Math.pow(q, 2.2));
 const BLUE = toLin([0.55, 0.66, 0.96]);   // a stem, seen through frosted glass
@@ -239,6 +240,8 @@ const canvasOf = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new Offscre
   : Object.assign(document.createElement('canvas'), { width: w, height: h }));
 
 /** The flat picture without its lines: the world on one sheet, the plant on another, and the layers. */
+const smoothstep01 = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+
 export class Sketch extends Renderer2D {
   constructor(canvas) {
     super(canvas);
@@ -334,7 +337,7 @@ export class Sketch extends Renderer2D {
         this.drawPlant(pc, { ...v, ox: -dx, oy: -dy });
       }
     } else {
-      this.drawPlant(pc, v);
+      if (this.mode !== 'iron' || !plant?.sections?.length) this.drawPlant(pc, v);
       // iron is a sigil: the plant again, mirrored about its root
       if (this.mode === 'iron' && plant?.sections?.length) {
         const rootX = plant.sections[0].segments?.[0]?.points?.[0]?.x ?? 0;
@@ -351,8 +354,33 @@ export class Sketch extends Renderer2D {
             return s;
           },
         };
-        this.drawPlant(pc, vm);
-        this.drawHeat(pc, v, plant, reveal, vm);
+        // How far the two halves open from each other about the root: by the
+        // player's reach and openness, from parallel to a wide V, eased.
+        const val = valuesOf(plant);
+        const reach = 0.6 * (val.expansion ?? 0.5) + 0.4 * (val.openness ?? 0.5);
+        const want = 28 * smoothstep01((reach - 0.45) / 0.35);
+        const dt = this.openAt === undefined ? 1e9 : Math.max(0, time - this.openAt);
+        this.openAt = time;
+        this.openDeg = this.openDeg === undefined ? want : this.openDeg + (want - this.openDeg) * (1 - Math.exp(-dt / 900));
+        // (each half leans away from the other: which way is which side of the root the plant is on)
+        const b = this.plantBounds;
+        const side = b && (b.x0 + b.x1) / 2 < rootX ? -1 : 1;
+        const rootY = plant.sections[0].segments?.[0]?.points?.[0]?.y ?? 0;
+        const turned = (view, deg) => (Math.abs(deg) < 0.01 ? view : {
+          ...view,
+          at(ctx, z) {
+            const s = view.at.call(this, ctx, z);
+            const m = ctx.getTransform();
+            const r = m.transformPoint(new DOMPoint(rootX, rootY));
+            ctx.setTransform(new DOMMatrix().translate(r.x, r.y).rotate(deg).translate(-r.x, -r.y).multiply(m));
+            return s;
+          },
+        });
+        const v1 = turned(v, side * this.openDeg);
+        const v2 = turned(vm, -side * this.openDeg);
+        this.drawPlant(pc, v1);
+        this.drawPlant(pc, v2);
+        this.drawHeat(pc, v1, plant, reveal, v2);
       } else if (this.mode === 'iron') this.drawHeat(pc, v, plant, reveal, null);
     }
   }
@@ -379,7 +407,9 @@ export class Sketch extends Renderer2D {
     }
     if (!tips.length) return;
     const lines = this.plantLive.filter((q) => q.i >= 1e6 && partOf(q.ink.rgb) === 'stem');
-    if (!lines.length) return;
+    // (the blooms of the growing section are hot all over while it grows: each comes as a molten drop)
+    const blooms = this.plantLive.filter((q) => q.i >= 1e6 && partOf(q.ink.rgb) !== 'stem');
+    if (!lines.length && !blooms.length) return;
     const draw = (view) => {
       const s = view.at(pc, 0);
       const R = 90 / s;
@@ -390,7 +420,11 @@ export class Sketch extends Renderer2D {
         g.addColorStop(0, `rgba(0,0,255,${cool})`);
         g.addColorStop(0.35, `rgba(0,0,255,${cool * 0.55})`);
         g.addColorStop(1, 'rgba(0,0,255,0)');
-        drawPlantLive(pc, lines, { heavy: 0, line: 0, lineColour: 'rgba(0,0,0,0)', colour: () => g, marks: 0 });
+        if (lines.length) drawPlantLive(pc, lines, { heavy: 0, line: 0, lineColour: 'rgba(0,0,0,0)', colour: () => g, marks: 0 });
+      }
+      if (blooms.length) {
+        const c = `rgba(0,0,255,${cool * 0.85})`;
+        drawPlantLive(pc, blooms, { heavy: 0, line: 0, lineColour: 'rgba(0,0,0,0)', colour: () => c, marks: 0 });
       }
       pc.restore();
     };
