@@ -272,25 +272,21 @@ void main() {
   bool void_ = uBg == 8;
   vec3 glowC = vec3(0.0);
   if (void_) {
-    // (most of the frame is black; the light comes up fast in the last quarter,
-    // through the deep of the colour and its middle to a pale, airy top)
-    // Two lights from below, the player's own and a second, drifting across
-    // each other; the line where the dark ends breathes, and rises as the
-    // plant grows.
-    float T = uTime;
-    float ab = smoothstep(0.15, 0.85, uv.x + 0.3 * sin(T * 0.11) + 0.35 * (fbm3(vec2(uv.x * 1.5 - T * 0.03, T * 0.04)) - 0.5));
-    ab *= 0.85;
-    vec3 deep = mix(uRamp[0], uRamp2[0], ab) * 0.9;
-    vec3 mid = mix(uRamp[2], uRamp2[2], ab) * 0.8;
-    vec3 light = mix(mix(uRamp[4], uRamp2[4], ab), vec3(0.86, 0.9, 0.95), 0.2);
-    float t = uv.y + 0.22 * uGrow
-      + 0.022 * sin(T * 0.35 + uv.x * 3.0)
-      + 0.035 * (fbm3(vec2(uv.x * 2.2 + T * 0.05, T * 0.07)) - 0.5);
-    col = mix(vec3(0.004), deep, smoothstep(0.3, 0.7, t));
-    col = mix(col, mid, smoothstep(0.64, 0.82, t));
-    col = mix(col, light, smoothstep(0.76, 0.98, t));
+    // One light from below at a time, fading up out of the black and back
+    // into it, then the other: the player's colour, black, the second
+    // colour, black, and round again. Its top rises as the plant grows.
+    const float P = 8.0;
+    float T = uTime / P + 0.3;   // (opening on the light, not the black)
+    float s = fract(T);
+    // (a plain wave: always moving, never resting on the light or on the black)
+    float amp = 0.5 - 0.5 * cos(6.2832 * s);
+    bool second = mod(floor(T), 2.0) > 0.5;
+    vec3 c = second ? mix(uRamp2[2], uRamp2[3], 0.45) : mix(uRamp[2], uRamp[3], 0.45);
+    float t = uv.y + 0.22 * uGrow + 0.015 * sin(uTime * 0.35 + uv.x * 2.5);
+    col = c * pow(smoothstep(0.3, 1.05, t), 1.5) * amp;
+    vec3 light = c;
+    floorC = c * (0.35 + 0.65 * amp);
     vec3 bot = light;
-    floorC = mid;
     glowC = mix(vec3(0.75, 0.8, 0.95), bot, 0.35);
   }
   // a fine grain, as on paper photographed close
