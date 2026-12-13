@@ -27,7 +27,7 @@
 // marble, 6 mercury, 7 brushed steel.
 
 import { SketchPass, VS, program } from '../gl/sketchpass.js';
-import { PALETTE_GLSL, curatedRamp } from '../flat/palette.js';
+import { PALETTE_GLSL } from '../flat/palette.js';
 
 const FS = `#version 300 es
 precision highp float;
@@ -37,7 +37,8 @@ uniform sampler2D uLayer;   // how near each thing in the place is: 0 for the sk
 uniform sampler2D uField;   // the plant blurred, in float: line and area fine, line and area wide (see BLUR)
 uniform int uBg;
 uniform float uTime;      // seconds
-uniform vec3 uRamp2[5];   // the void's second light
+uniform vec3 uLight;      // the void's light: one ground's colour
+uniform float uAmp;       // how far up it is: 1, or a wave through 0 as it turns to another
 uniform float uGrow;      // 0 at the seed, towards 1 as it grows
 uniform vec2 uRes;
 uniform float uPx;
@@ -272,16 +273,12 @@ void main() {
   bool void_ = uBg == 8;
   vec3 glowC = vec3(0.0);
   if (void_) {
-    // One light from below at a time, fading up out of the black and back
-    // into it, then the other: the player's colour, black, the second
-    // colour, black, and round again. Its top rises as the plant grows.
-    const float P = 8.0;
-    float T = uTime / P + 0.3;   // (opening on the light, not the black)
-    float s = fract(T);
-    // (a plain wave: always moving, never resting on the light or on the black)
-    float amp = 0.5 - 0.5 * cos(6.2832 * s);
-    bool second = mod(floor(T), 2.0) > 0.5;
-    vec3 c = second ? mix(uRamp2[2], uRamp2[3], 0.45) : mix(uRamp[2], uRamp[3], 0.45);
+    // One light from below, in the colour of the ground the player's answers
+    // lean to; it changes only when they cross into another's, by going down
+    // into the black and coming up again in the new colour. Its top rises as
+    // the plant grows, and breathes a little.
+    float amp = uAmp;
+    vec3 c = uLight;
     float t = uv.y + 0.22 * uGrow + 0.015 * sin(uTime * 0.35 + uv.x * 2.5);
     col = c * pow(smoothstep(0.3, 1.05, t), 1.5) * amp;
     vec3 light = c;
@@ -408,6 +405,16 @@ void main() {
   o = acc / ws.xxyy;
 }`;
 
+/** How long the void takes to go down into the black and come up in a new colour. */
+const TURN_MS = 3600;
+
+/** A ground's light: between its middle and its light tone. */
+function lightOf(g) {
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const a = rgb(g.ramp[2]), b = rgb(g.ramp[3]);
+  return new Float32Array(a.map((q, i) => q + (b[i] - q) * 0.45));
+}
+
 export class RendererIron extends SketchPass {
   constructor(canvas) {
     super(canvas, FS, 'iron', 'iron');
@@ -482,16 +489,31 @@ export class RendererIron extends SketchPass {
     }
     gl.uniform1i(U('uField'), 3);
     gl.uniform1i(U('uBg'), this.bg);
-    // The void's second light: another of the grounds, as far round from the
-    // player's own as their hues spread, easing over when an answer moves it.
+    // The void's light: one ground's colour, held until the player's lean
+    // crosses into another ground's (with a margin, so a lean on the line
+    // does not flicker), and then a single wave down into the black and up
+    // again in the new colour.
     const key = this.palette?.key;
     if (key) {
-      const want = curatedRamp(GROUNDS, (((key[0] + 0.18 + 0.3 * (key[1] ?? 0.5)) % 1) + 1) % 1);
       const now = performance.now();
-      const k = this.ramp2 ? 1 - Math.exp(-Math.max(0, now - (this.ramp2At ?? now)) / 900) : 1;
-      this.ramp2At = now;
-      this.ramp2 = (this.ramp2 || want).map((c, i) => c.map((q, j) => q + (want[i][j] - q) * k));
-      gl.uniform3fv(U('uRamp2'), new Float32Array(this.ramp2.flat()));
+      const h = (((key[0] % 1) + 1) % 1) * 360;
+      const dist = (g) => Math.abs((((g.hue - h) % 360) + 540) % 360 - 180);
+      let near = 0;
+      GROUNDS.forEach((g, i) => { if (dist(g) < dist(GROUNDS[near])) near = i; });
+      if (this.ground === undefined) this.ground = near;
+      if (this.next === undefined && near !== this.ground && dist(GROUNDS[near]) + 12 < dist(GROUNDS[this.ground])) {
+        this.next = near;
+        this.turnAt = now;
+      }
+      let amp = 1;
+      if (this.next !== undefined) {
+        const t = Math.min(1, (now - this.turnAt) / TURN_MS);
+        amp = 0.5 + 0.5 * Math.cos(Math.PI * 2 * t);
+        if (t >= 0.5) this.ground = this.next;
+        if (t >= 1) this.next = undefined;
+      }
+      gl.uniform3fv(U('uLight'), lightOf(GROUNDS[this.ground]));
+      gl.uniform1f(U('uAmp'), amp);
     }
     gl.uniform1f(U('uGrow'), this.grow ?? 0);
   }
