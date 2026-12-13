@@ -9,8 +9,11 @@
 // forest, with its trees darker than its ground and its sky apart from both,
 // but in the look's colours.
 //
-//   crochet  a 1970s yarn basket: avocado, harvest gold, rust, chocolate,
-//            oatmeal, and a petrol teal for water
+//   crochet  a basket of real cotton: every colour is a shade of Scheepjes
+//            Catona, sampled from its shade card (2026), the yarn most
+//            crochet pictures are worked in. Three baskets: granny (clear,
+//            bright, the default), cotton (soft, natural), boho (sage, teal,
+//            rust, sand); ?yarn= picks one, for comparing
 //   clay     candy plasticine: a lilac meadow, mint trees, a peach sky
 //   collage  cut paper, constructivist: newsprint, kraft, black, signal red,
 //            ultramarine, ochre
@@ -34,14 +37,86 @@ const ANCHORS = {
 };
 
 export const SWATCHES = {
-  crochet: {
-    green: '#7d8a2e', darkGreen: '#4b5320', lime: '#b8ae3a', teal: '#2f6f73',
-    sky: '#e8c46a', blue: '#2f6f73', deepBlue: '#27525e', navy: '#3a2418',
-    lilac: '#c48a7e', violet: '#7a3e3a', plum: '#3a2418',
-    pink: '#cf6f5e', blush: '#e8b08f', coral: '#d0632a',
-    red: '#a8361a', rust: '#8a2f14', orange: '#d9741e', yellow: '#e09a12',
-    sand: '#e6d3a3', darkSand: '#c99a5b', brown: '#5c3a22', cream: '#f0e2c0',
-    olive: '#6b6a24', bark: '#4a2e1c',
+  // Scheepjes Catona: cotton
+  'crochet-cotton': {
+    green: '#7e9e67', // 212 Sage Green
+    darkGreen: '#59775c', // 102 Eucalyptus
+    lime: '#89c55b', // 513 Apple Granny
+    teal: '#096256', // 094 Vintage Teal
+    sky: '#b7dae1', // 173 Bluebell
+    blue: '#5374a1', // 261 Capri Blue
+    deepBlue: '#26435b', // 164 Light Navy
+    navy: '#1f2f57', // 527 Midnight
+    lilac: '#c5c6d3', // 399 Lilac Mist
+    violet: '#6c5182', // 113 Delphinium
+    plum: '#2f263c', // 085 Fig
+    pink: '#ec86af', // 519 Freesia
+    blush: '#f0bfc6', // 246 Icy Pink
+    coral: '#f0885d', // 410 Rich Coral
+    red: '#d32b18', // 390 Poppy Rose
+    rust: '#ab3921', // 388 Rust
+    orange: '#f59233', // 411 Sweet Orange
+    yellow: '#edcb39', // 077 Goldenrod
+    sand: '#d8c293', // 078 Chai Latte
+    darkSand: '#cb9550', // 179 Topaz
+    brown: '#7b4c2e', // 157 Root Beer
+    cream: '#efe8d0', // 130 Old Lace
+    olive: '#5c6645', // 097 Cactus
+    bark: '#71442f', // 109 Cocoa Pod
+  },
+  // Scheepjes Catona: granny
+  'crochet-granny': {
+    green: '#4bab57', // 389 Apple Green
+    darkGreen: '#157b46', // 099 Pine
+    lime: '#8acb42', // 116 Celery
+    teal: '#0ea29d', // 091 Bright Teal
+    sky: '#79cbd4', // 397 Cyan
+    blue: '#165e9c', // 201 Electric Blue
+    deepBlue: '#2a6aa0', // 087 Cobalt
+    navy: '#1f2f57', // 527 Midnight
+    lilac: '#c8a2c2', // 520 Lavendar
+    violet: '#783b6d', // 282 Ultraviolet
+    plum: '#2f263c', // 085 Fig
+    pink: '#de3e71', // 114 Shocking Pink
+    blush: '#f3b2c6', // 222 Tulip
+    coral: '#ed562a', // 189 Royal Orange
+    red: '#d41e24', // 115 Hot Red
+    rust: '#be3b22', // 081 Clay Red
+    orange: '#ef6724', // 281 Tangarine
+    yellow: '#f6de2c', // 280 Lemon
+    sand: '#f3da7e', // 403 Lemonade
+    darkSand: '#f5b02f', // 208 Yellow Gold
+    brown: '#7b4c2e', // 157 Root Beer
+    cream: '#eeeade', // 105 Bridal White
+    olive: '#60a12c', // 117 Basil
+    bark: '#71442f', // 109 Cocoa Pod
+  },
+  // Scheepjes Catona: boho
+  'crochet-boho': {
+    green: '#7e9e67', // 212 Sage Green
+    darkGreen: '#3b6760', // 391 Deep Ocean
+    lime: '#8d8347', // 395 Willow
+    teal: '#096256', // 094 Vintage Teal
+    sky: '#f0d4b9', // 255 Shell
+    blue: '#5f8793', // 092 Steel Blue
+    deepBlue: '#26435b', // 164 Light Navy
+    navy: '#2f4c4a', // 244 Spruce
+    lilac: '#c9b1a4', // 257 Antique Mauve
+    violet: '#9a4a4c', // 396 Rose Wine
+    plum: '#68464b', // 526 Ashes
+    pink: '#e6a99e', // 408 Old Rose
+    blush: '#dbaaa8', // 083 Ballet Pink
+    coral: '#cc5528', // 080 Marigold
+    red: '#be3b22', // 081 Clay Red
+    rust: '#ab3921', // 388 Rust
+    orange: '#cc7511', // 119 Golden Hour
+    yellow: '#e49611', // 249 Saffron
+    sand: '#d8c293', // 078 Chai Latte
+    darkSand: '#cb9550', // 179 Topaz
+    brown: '#9a6c50', // 503 Hazelnut
+    cream: '#e3dabd', // 505 Linen
+    olive: '#5c6645', // 097 Cactus
+    bark: '#604c3f', // 507 Chocolate
   },
   clay: {
     green: '#c3a9ec', darkGreen: '#5fbfa5', lime: '#a6e3c4', teal: '#5fc7c0',
@@ -88,7 +163,7 @@ const ANCHOR_LAB = Object.entries(ANCHORS).map(([k, h]) => [k, oklab(hexSrgb(h).
  * into the look's colour for it, a little lighter or darker as the colour was
  * than its family (so two greens a shade apart are two avocados a shade apart).
  */
-export function recolourer(look) {
+export function recolourer(look, { exact = false } = {}) {
   const table = SWATCHES[look];
   if (!table) return null;
   const to = Object.fromEntries(Object.entries(table).map(([k, h]) => [k, oklab(hexSrgb(h).map(srgbToLin))]));
@@ -105,15 +180,16 @@ export function recolourer(look) {
       if (e < best) { best = e; pick = an; }
     }
     const t = to[pick[0]];
-    out = fromOklab([clamp01(t[0] + (q[0] - pick[1][0]) * 0.6), t[1], t[2]]);
+    // (exact: one of the look's colours and nothing between, as a yarn is a yarn)
+    out = fromOklab([exact ? t[0] : clamp01(t[0] + (q[0] - pick[1][0]) * 0.6), t[1], t[2]]);
     memo.set(key, out);
     return out;
   };
 }
 
 /** The same swap for a colour in sRGB 0..1 (as the clay set and the yarn are made in). */
-export function srgbRecolourer(look) {
-  const f = recolourer(look);
+export function srgbRecolourer(look, opts) {
+  const f = recolourer(look, opts);
   if (!f) return null;
   return (rgb) => f(rgb.map(srgbToLin)).map(linToSrgb);
 }

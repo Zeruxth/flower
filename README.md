@@ -44,14 +44,15 @@ Nothing else ever changes it.
 | **3D** | the lit renderer as it stood in v1 (`versions/v1`, frozen), drawing the current plant |
 | **Illustrated** | v3's print: the shade side in solid black, a fine ultramarine line (v4's 2D Flat was the same picture, and is folded into it) |
 | **ASCII** | the world in small type, the plant in large: both are the questions asked and the answers given |
-| **Crochet** | one piece of knitting with the picture and the plant worked into it (`src/yarn/fabric.js`): real stocking stitch, loops through loops, every stitch relief under a light; in a 1970s yarn basket of avocado, harvest gold, rust and chocolate |
+| **Crochet** | one piece of knitting with the picture and the plant worked into it (`src/yarn/fabric.js`): real stocking stitch, loops through loops, every stitch relief under a light; in real yarns, every colour a shade off the Scheepjes Catona card (`?yarn=granny`, `cotton` or `boho`) |
 | **Riso** | the lit 3D scene taken apart into three drums, blue, fluorescent pink and yellow, each screened into dots, slipped off register and laid on cream paper (`src/riso/press.js`) |
 | **Clay** | a stop-motion plasticine set in real 3D (`src/clay/clay.js`): its own set of rounded solids in candy plasticine (a lilac meadow, mint trees, a peach sky) and the plant as hand-rolled coils, pressed petals and beads, each ray-traced exactly, lit by a soft lamp with shadows and occlusion, seen through a lens with depth of field; moved a frame at a time |
 
 Each look has a colour story of its own, so no two read as one picture in
 another texture. The made looks used to wear the place's print inks, the same
 greens and blues as Illustrated; now `src/flat/swatch.js` swaps every ink a
-place or the plant is printed in for the look's own: Crochet's yarns, Clay's
+place or the plant is printed in for the look's own: Crochet's yarns (real
+shades, sampled from a shade card, and never dulled or shifted after), Clay's
 plasticine, and Collage's papers (newsprint, kraft, black, signal red,
 ultramarine, ochre). Coloured Pencil is two pencils, a blue for the world and a
 red for the plant, where it used to share Oil's palette.

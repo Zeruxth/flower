@@ -23,11 +23,13 @@ import { stemColour } from '../gl/scene.js';
 import { buildFlatHeads } from '../flat/plant2d.js';
 import { outlineOf } from '../flat/paint.js';
 import { makeRng } from '../rng.js';
-import { recolourer, srgbRecolourer } from '../flat/swatch.js';
+import { recolourer, srgbRecolourer, SWATCHES } from '../flat/swatch.js';
 
-// the yarn basket: the place's inks and the plant's swapped for its own colours
-const YARN_LIN = recolourer('crochet');
-const YARN_SRGB = srgbRecolourer('crochet');
+// the yarn basket: the place's inks and the plant's swapped for real yarns (flat/swatch.js), exactly
+const ASKED = 'crochet-' + new URLSearchParams(globalThis.location?.search || '').get('yarn');
+const WAY = SWATCHES[ASKED] ? ASKED : 'crochet-granny';
+const YARN_LIN = recolourer(WAY, { exact: true });
+const YARN_SRGB = srgbRecolourer(WAY, { exact: true });
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const mod = (a, n) => ((a % n) + n) % n;
@@ -43,16 +45,6 @@ function rgbOf(h, s, l) {
   const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
   return [f(0), f(8), f(4)];
 }
-/** A yarn of a colour: dyed wool holds its colour, and is never very pale or very dark. */
-/** A colour as hue (degrees), saturation and lightness (percent). */
-function hslOf([r, g, b]) {
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, dd = mx - mn;
-  if (dd < 1e-6) return { h: 0, s: 0, l: l * 100 };
-  const s = dd / (1 - Math.abs(2 * l - 1));
-  const h = mx === r ? ((g - b) / dd + 6) % 6 : mx === g ? (b - r) / dd + 2 : (r - g) / dd + 4;
-  return { h: h * 60, s: s * 100, l: l * 100 };
-}
-const yarnOf = (c) => rgbOf(c.h, clamp(c.s * 1.05, 34, 80), clamp(c.l * 1.1 + 6, 34, 64));
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -176,15 +168,11 @@ void main() {
   ivec2 size = textureSize(uCells, 0);
   ivec2 ci = texel(who, size);
   vec3 dye = toLinear(texelFetch(uCells, ci, 0).rgb);
-  // wool is not as loud as ink
-  float l = dot(dye, vec3(0.2126, 0.7152, 0.0722));
-  dye = mix(vec3(l), dye, 0.88) * 0.94 + 0.012;
+  // (the yarns are the shade card's, as photographed: they are not dulled again)
   vec4 pl = texelFetch(uPlant, ci, 0);
   float bulk = step(0.5, pl.a);
   if (bulk > 0.5) {
     dye = toLinear(pl.rgb);
-    float pl2 = dot(dye, vec3(0.2126, 0.7152, 0.0722));
-    dye = mix(vec3(pl2), dye, 1.06);
   }
   // the dye does not take evenly: it drifts along the yarn, which runs with the row
   dye *= 0.94 + 0.12 * vnoise(vec2(who.x * 0.35 + who.y * 13.7, who.y * 0.5));
@@ -355,8 +343,9 @@ export class RendererYarn {
       const kMax = growing ? reveal.progress * section.steps : Infinity;
       if (growing && reveal.progress <= 0) continue;
       const own = stemColour(section, makeRng(1013 + section.step * 7919));
-      const hsl = hslOf(YARN_SRGB(rgbOf(own.h, own.s, own.l)));
-      ctx.strokeStyle = css(yarnOf(hsl));
+      // one of the basket's yarns, as it is on the shade card
+      const yarn = YARN_SRGB(rgbOf(own.h, own.s, own.l));
+      ctx.strokeStyle = css(yarn);
       for (const seg of section.segments) {
         const pts = growing ? seg.points.filter((p) => p.k <= kMax) : seg.points;
         if (pts.length < 2) continue;
@@ -364,7 +353,7 @@ export class RendererYarn {
         const lw = clamp((pts[0].w * v.zoom * d * 3.2) / g.cw, 3.2, 6.5) * (seg.depth > 0 ? 0.8 : 1);
         const run = () => { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(X(p.x), Y(p.y)) : ctx.moveTo(X(p.x), Y(p.y)))); ctx.stroke(); };
         // a stem in three yarns: a dark edge, its own colour, and a pale stitch up the lit side
-        const sy = yarnOf(hsl);
+        const sy = yarn;
         ctx.lineWidth = lw; ctx.strokeStyle = css(sy.map((q) => q * 0.62)); run();
         ctx.lineWidth = lw - 1.7; ctx.strokeStyle = css(sy); run();
         ctx.save(); ctx.translate(-lw * 0.16, -lw * 0.10);
@@ -393,8 +382,8 @@ export class RendererYarn {
       ctx.closePath();
     };
     // a pale petal stays pale: a head's yarns keep their lightness, where a stem's are held darker
-    const headYarn = (c) => rgbOf(c.h, clamp(c.s * 1.05, 30, 80), clamp(c.l * 1.02 + 4, 34, 80));
-    const parts = this.heads.filter((sh) => outlineOf(sh).length >= 3).map((sh, i) => ({ sh, col: headYarn(hslOf(YARN_LIN(sh.ink.rgb))), i }));
+    const toSrgb = (q) => (q <= 0.0031308 ? q * 12.92 : 1.055 * q ** (1 / 2.4) - 0.055);
+    const parts = this.heads.filter((sh) => outlineOf(sh).length >= 3).map((sh, i) => ({ sh, col: YARN_LIN(sh.ink.rgb).map(toSrgb), i }));
     for (const { sh, col } of parts) {
       trace(sh);
       ctx.fillStyle = ctx.strokeStyle = css(col.map((q) => q * 0.5));
