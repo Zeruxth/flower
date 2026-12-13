@@ -22,7 +22,7 @@ import { unchanged, adapt } from '../gl/still.js';
 import { recolourer } from '../flat/swatch.js';
 import { Renderer2D } from '../flat/renderer2d.js';
 import { buildFlatPlant } from '../flat/plant2d.js';
-import { drawPlantLive, patternAlpha, outlineOf } from '../flat/paint.js';
+import { drawPlantLive, outlineOf } from '../flat/paint.js';
 
 /**
  * The plant is folded, not cut flat: origami. Every shape is split into the
@@ -159,6 +159,7 @@ uniform vec2 uHeadP[3];    // each: how far turned over (0 flat open, pi folded)
 uniform int uHeadN;
 uniform float uHeadLift;    // how far the heads being pasted are still off the page
 uniform float uHeadSpin[3]; // how far each is still turned, radians
+uniform sampler2D uPlantId; // which piece of the plant, in the order laid (r, g); clear off it
 uniform sampler2D uId;     // which piece of paper: its number, in the order stuck down (r, g)
 uniform sampler2D uLayer;  // which layer: how fast it moves against the plant (r, g), far range (b)
 uniform vec2 uCentre;      // the one point on screen no layer's motion moves, CSS px
@@ -197,6 +198,12 @@ vec2 snips(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   return mix(mix(hash22(i), hash22(i + vec2(1.0, 0.0)), f.x),
              mix(hash22(i + vec2(0.0, 1.0)), hash22(i + vec2(1.0, 1.0)), f.x), f.y) - 0.5;
+}
+/** The piece of the plant at p: its number, or -1 off the plant. */
+float plantIdAt(vec2 p) {
+  vec4 m = texture(uPlantId, uvAt(p));
+  if (m.a < 0.5) return -1.0;
+  return floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5);
 }
 /** The piece of paper at p: its number (0 is the sky, the board itself). */
 float idAt(vec2 p) {
@@ -514,21 +521,33 @@ void main() {
   // way it faces. Cut, it catches the light along its thickness on the side
   // facing the lamp and is a hairline darker on the far side. Torn, the white
   // core of the sheet shows, in patches, its outer edge loose fibre.
-  float edge = 99.0;
+  float edge = 99.0, otherInk = 0.0;
   vec2 edir = vec2(0.0);
   for (int r = 1; r <= 4; r++) {
     float fr = float(r) * 0.95;
     for (int i = 0; i < 8; i++) {
       float b = float(i) * 0.7854;
       vec2 d = vec2(cos(b), sin(b));
-      float o = idAt(wq + d * fr);
-      if (o < me && fr < edge) { edge = fr; edir = d; }
+      // (and still under a little further on: one pixel of a blended number,
+      // where a sheet's edge was smoothed, is not a piece)
+      if (idAt(wq + d * fr) < me && idAt(wq + d * (fr + 1.6)) < me && fr < edge) {
+        edge = fr; edir = d;
+        otherInk = step(0.5, abs(keyOf(texture(uWorld, uvAt(wq + d * (fr + 1.6))).rgb) - wk));
+      }
     }
   }
   float rim = 1.0 - smoothstep(0.6, 1.8, edge);
   float facing = dot(edir, LIGHT);
   float tw = tornness(aw);
   col *= 1.0 + rim * (1.0 - tw) * (facing > 0.0 ? 0.10 * facing : 0.07 * facing);
+  // cut, a thin line of the paper's white core shows all along the edge, its
+  // width wandering with the hand, here and there gone
+  // (over a piece of its own colour the white is all there is to tell them
+  // apart, and every tree of a wood edged in it was a page of white rings:
+  // there it is left to the shadow)
+  float rw = (0.35 + 0.5 * vnoise(aw * 0.08 + 13.0)) * smoothstep(0.42, 0.55, vnoise(aw * 0.03 + 2.0)) * otherInk;
+  float cutWhite = (1.0 - smoothstep(rw - 0.25, rw + 0.25, edge - 0.5)) * step(edge, 90.0) * step(0.1, rw);
+  col = mix(col, mix(CORE, base, 0.1), cutWhite * 0.85);
   // (torn only now and then: with every tree a piece, a white rim on every edge was a page of cracks)
   float spots = smoothstep(0.5, 0.66, fbm(aw * 0.05 + 21.0)) * step(0.62, hash21(vec2(me, 77.0)));
   float w = (0.5 + 2.2 * pow(fbm(aw * 0.09 + 7.0), 1.5)) * spots * tw;
@@ -553,24 +572,42 @@ void main() {
   }
   vec4 nw = texture(uNew, uvAt(cp));
   float newHere = step(0.5, nw.a);
-  col *= 1.0 - (ps / 8.0 * 0.38 + pt / 8.0 * 0.26) * (1.0 - held);
+  col *= 1.0 - (ps / 8.0 * 0.34 + pt / 8.0 * 0.16) * (1.0 - held);
   float pcov = coverOf(uPlant, cp);
   if (pcov > 0.01) {
     vec3 under = col;
     vec3 prgb = solidColour(uPlant, cp);
     float pk = keyOf(prgb);
     vec3 pcol = printOn(paper(prgb, pk, 1.0), ap, pk, 0.45, 1.0);
-    // one cut piece over another: the upper one's edge throws a hairline
-    float e = 0.0;
-    for (int i = 0; i < 4; i++) {
-      float b = float(i) * 1.5708 + 0.785;
-      vec4 q = plantAt(cut(p + vec2(cos(b), sin(b)) * 1.5));
-      if (q.a > 0.5 && keyOf(q.rgb) != pk) e = 1.0;
+    // One piece over another. The upper one's edge is cut: a thin white line
+    // of the paper's core all round it, its width wandering as a hand-cut
+    // edge does, now and then nearly gone. The lower one has the upper's
+    // shadow, close and soft.
+    float mine = plantIdAt(cp);
+    float rimW = 0.4 + 0.6 * vnoise(ap * 0.09 + 3.0) - 0.3 * smoothstep(0.6, 0.85, vnoise(ap * 0.04 + 8.0));
+    // (a speck, the seeds in a flower's eye, is too small to have been cut round)
+    float body = 0.0;
+    for (int i = 0; i < 8; i++) {
+      float b = float(i) * 0.7854 + 0.39;
+      body += step(abs(plantIdAt(cp + vec2(cos(b), sin(b)) * 2.6) - mine), 0.5);
     }
-    pcol *= 1.0 - e * 0.16;
-    // and the outer edge, facing the light, catches it along the paper's thickness
-    float lit = 1.0 - plantAt(cut(p + vec2(-1.1, -1.1))).a;
-    col = folded(pcol * (1.0 + lit * 0.10), uFold, cp);
+    rimW *= step(2.5, body);
+    float rimD = 99.0, beneath = 0.0;
+    for (int r = 1; r <= 3; r++) {
+      float fr = float(r) * 0.75;
+      for (int i = 0; i < 8; i++) {
+        float b = float(i) * 0.7854;
+        vec2 d = vec2(cos(b), sin(b));
+        float o = plantIdAt(cp + d * fr);
+        // (a pinhole in the piece is not an edge that was cut)
+        if (o < mine && plantIdAt(cp + d * (fr + 2.2)) < mine) rimD = min(rimD, fr);
+        if (o > mine) beneath = max(beneath, (1.0 - fr / 3.0) * (dot(d, LIGHT) > -0.2 ? 1.0 : 0.4));
+      }
+    }
+    pcol *= 1.0 - beneath * 0.22;
+    float whiteRim = 1.0 - smoothstep(rimW - 0.25, rimW + 0.25, rimD);
+    pcol = mix(pcol, CORE * (0.94 + 0.06 * vnoise(ap * 1.3)), whiteRim * 0.95);
+    col = folded(pcol, uFold, cp);
     // torn, in places: the white of the sheet along the edge
     col = mix(col, CORE * (0.93 + 0.07 * vnoise(ap * 1.7)), tornRim(uPlant, cp, ap) * 0.92);
     col = mix(under, col, pcov);
@@ -646,7 +683,12 @@ class Sketch extends Renderer2D {
     this.line = 'rgba(0,0,0,0)';
     // the growing tip is a sprout, two small leaves, and not a bud
     this.plantOpts = { tip: 'sprout' };
+    // cut paper is one colour all over: no pattern marked on it, and no
+    // shaded half (a second, darker tone inside a piece read as a bevel)
+    this.plantMarks = false;
   }
+
+  plantColour(ink, over) { return this.plantId ? this.plantId(over) : super.plantColour(ink, 0); }
 
   /**
    * The board does not have depth. Everything on it is glued to one sheet, so
@@ -801,9 +843,18 @@ class Sketch extends Renderer2D {
     pc.setTransform(1, 0, 0, 1, 0, 0);
     pc.clearRect(0, 0, this.pw, this.ph);
     this.drawPlant(pc, v);
+    // And which piece of the plant each pixel is, numbered in the order they
+    // are laid, so the one on top is known: it is the one with the white cut
+    // edge, and the one under it has the shadow. (A shaded half is the same
+    // piece as its lit one.)
+    const pi = this.sheet('plantIdSheet').getContext('2d');
+    pi.setTransform(1, 0, 0, 1, 0, 0);
+    pi.clearRect(0, 0, this.pw, this.ph);
+    let pn = 0;
+    this.plantId = (over) => { if (!over) pn++; return `rgb(${(pn >> 8) & 255},${pn & 255},255)`; };
+    try { this.drawPlant(pi, v); } finally { this.plantId = null; }
     const colour = (ink, over) => this.plantColour(ink, over);
-    // with the material's marks, as drawPlant has them, so a piece does not change when it is laid
-    const opts = { heavy: 0, line: 0, lineColour: 'rgba(0,0,0,0)', colour, marks: patternAlpha(s0 * this.dpr) };
+    const opts = { heavy: 0, line: 0, lineColour: 'rgba(0,0,0,0)', colour, marks: 0 };
     // The pieces are the stem's only. A head is built at a size that depends on
     // how far the stem has got, so the head now less the head a step ago is a
     // ring, and cutting that ring out of the plant left the head hollow.
@@ -946,6 +997,7 @@ export class RendererCollage {
     this.texPlant = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
     this.texLayer = tex();
     this.texId = tex();
+    this.texPlantId = tex();
     this.texNew = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
     this.texHeads = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
     this.texFold = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
@@ -1022,6 +1074,10 @@ export class RendererCollage {
     gl.bindTexture(gl.TEXTURE_2D, this.texId);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.sketch.idSheet);
     gl.uniform1i(gl.getUniformLocation(this.prog, 'uId'), 7);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_2D, this.texPlantId);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.sketch.plantIdSheet);
+    gl.uniform1i(gl.getUniformLocation(this.prog, 'uPlantId'), 8);
     const hs = this.sketch.heads || [];
     const hv = new Float32Array(12), hp = new Float32Array(6);
 

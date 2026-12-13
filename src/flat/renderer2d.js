@@ -567,7 +567,8 @@ export class Renderer2D {
     const m = HEAVY_PX * 2;
     this.plantBox = b && b.x0 <= b.x1 ? [v.X(b.x0, s) - m, v.Y(b.y1, s) - m, v.X(b.x1, s) + m, v.Y(b.y0, s) + m] : null;
     const colour = (ink, over) => this.plantColour(ink, over);
-    const marks = patternAlpha(s * this.dpr);
+    // (a look can do without the material's marks: cut paper has none)
+    const marks = this.plantMarks === false ? 0 : patternAlpha(s * this.dpr);
     if (this.plantLive) {
       drawPlantLive(ctx, this.plantLive, { heavy: HEAVY_PX / s, line: LINE_PX / s, lineColour: v.line, colour, marks });
       return;
