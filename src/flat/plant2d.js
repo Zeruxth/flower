@@ -87,14 +87,15 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     const kMax = growing ? reveal.progress * section.steps : Infinity;
     if (growing && reveal.progress <= 0) continue;
     const matId = MAT_ID[section.materialId] || 1;
-    const pat = patternOf(matId);
+    // (a sigil is poured metal: no substance's pattern and no substance's rough edge)
+    const pat = forge === 'sigil' ? 0 : patternOf(matId);
     const rng = makeRng(1013 + section.step * 7919);
     const col = stemColour(section, rng);
     // (a sigil's lines are all one ink, a dark brown a look can tell from any petal or leaf)
     const rgb = forge === 'sigil' ? [0.34, 0.2, 0.1] : hslToRgb(col.h, col.s, col.l);
     const salt = section.step * 3.7;
     // a drawn idiom is a picture, and a picture has a clean edge
-    const relief = matId >= 40 ? null : reliefFor(section.materialId, salt);
+    const relief = matId >= 40 || forge === 'sigil' ? null : reliefFor(section.materialId, salt);
     const pig = PIGMENT[section.materialId] || PIGMENT.botanical;
 
     // ---- stems ----
@@ -215,7 +216,15 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     for (const node of section.nodes) {
       carry();
       const OPEN_OVER = 2.2;
-      const open = growing ? clamp01((kMax - Math.max(0, node.k - OPEN_OVER)) / OPEN_OVER) : 1;
+      let open = growing ? clamp01((kMax - Math.max(0, node.k - OPEN_OVER)) / OPEN_OVER) : 1;
+      if (growing && forge === 'sigil') {
+        // The sigil's blooms do not open ahead of the line (a bloom ahead of
+        // its stem is a drop hanging in the air): each starts as the line
+        // reaches it, a drop of metal opening into a ring, slowly, but done by
+        // the time the section has.
+        const over = Math.max(0.6, Math.min(5, section.steps - node.k + 0.3));
+        open = clamp01((kMax - (node.k - 0.3)) / over);
+      }
       if (open <= 0) continue;
       const swell = open * open * (3 - 2 * open);
       const n = swell < 1 || headScale !== 1 ? { ...node, size: node.size * swell * headScale } : node;
@@ -297,7 +306,8 @@ function sigilWork(shapes, full, nodes, isBranch, id, grown, rgb, pat, z) {
   for (let i = 2; i < full.length - 2; i += 3) {
     if (arc[i] > grown) break;
     const h = pickOf(id * 3 + 7, i);
-    if (h < 0.78) continue;
+    // (rare: a bead every few joints reads as a drip; one at most joints, as a crinkled line)
+    if (h < 0.9) continue;
     const p = full[i];
     shapes.disc(p.x, p.y - r * 0.2, r * (1.1 + pickOf(id, i * 5) * 0.35), rgb, pat, z - 0.001);
   }

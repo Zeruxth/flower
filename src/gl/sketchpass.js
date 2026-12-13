@@ -13,11 +13,11 @@ import { unchanged } from './still.js';
 import { Sketch } from '../gradient/gradient.js';
 import { paletteFor, valuesOf, easePalette, curatedRamp } from '../flat/palette.js';
 
-const VS = `#version 300 es
+export const VS = `#version 300 es
 in vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
 
-function program(gl, vs, fs) {
+export function program(gl, vs, fs) {
   const make = (type, src) => {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
@@ -118,12 +118,16 @@ export class SketchPass {
     this.palette = easePalette(this.palette, want, 1 - Math.exp(-dt / 700));
   }
 
-  /** The look's own uniforms; `U` finds one by name. */
-  uniforms(gl, U) {}
+  /** The look's own uniforms; `U` finds one by name. `fresh`: the sheets were just uploaded. */
+  uniforms(gl, U, fresh) {}
 
   render(plant, cam, time, sections, reveal = null) {
     this.resize();
-    if (unchanged(this, plant, cam, reveal)) return;
+    if (unchanged(this, plant, cam, reveal)) {
+      // (a look that moves by itself draws its last picture again, at a new time)
+      if (this.animated && this.drawn) this.redraw(time);
+      return;
+    }
     this.updatePalette(plant, time);
     this.sketch.render(plant, cam, time, sections, reveal);
     const gl = this.gl;
@@ -168,7 +172,26 @@ export class SketchPass {
       gl.uniform3fv(U('uEye'), this.palette.eye);
       gl.uniform3fv(U('uKey'), this.palette.key);
     }
-    this.uniforms(gl, U);
+    gl.uniform1f(U('uTime'), time * 0.001);
+    this.uniforms(gl, U, true);
+    this.drawn = true;
+    this.quadDraw();
+  }
+
+  /** The look's shader again over the sheets as they were last uploaded, at time `time`. */
+  redraw(time) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.pw, this.ph);
+    gl.useProgram(this.prog);
+    const U = (n) => gl.getUniformLocation(this.prog, n);
+    gl.uniform1f(U('uTime'), time * 0.001);
+    this.uniforms(gl, U, false);
+    this.quadDraw();
+  }
+
+  quadDraw() {
+    const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     const a = gl.getAttribLocation(this.prog, 'aPos');
     gl.enableVertexAttribArray(a);
