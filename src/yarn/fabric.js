@@ -23,6 +23,11 @@ import { stemColour } from '../gl/scene.js';
 import { buildFlatHeads } from '../flat/plant2d.js';
 import { outlineOf } from '../flat/paint.js';
 import { makeRng } from '../rng.js';
+import { recolourer, srgbRecolourer } from '../flat/swatch.js';
+
+// the yarn basket: the place's inks and the plant's swapped for its own colours
+const YARN_LIN = recolourer('crochet');
+const YARN_SRGB = srgbRecolourer('crochet');
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const mod = (a, n) => ((a % n) + n) % n;
@@ -230,6 +235,7 @@ export class RendererYarn {
     // the flat renderer, off-screen: it knows every place and how to frame it
     const off = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(8, 8) : document.createElement('canvas');
     this.flat = new RendererCrafted(off, { width: 800, height: 600, dpr: 1 });
+    this.flat.recolour = YARN_LIN;
     this.cloth = program(gl, QUAD_VS, CLOTH_FS);
     this.quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
@@ -348,7 +354,8 @@ export class RendererYarn {
       const growing = reveal && section.step === reveal.step;
       const kMax = growing ? reveal.progress * section.steps : Infinity;
       if (growing && reveal.progress <= 0) continue;
-      const hsl = stemColour(section, makeRng(1013 + section.step * 7919));
+      const own = stemColour(section, makeRng(1013 + section.step * 7919));
+      const hsl = hslOf(YARN_SRGB(rgbOf(own.h, own.s, own.l)));
       ctx.strokeStyle = css(yarnOf(hsl));
       for (const seg of section.segments) {
         const pts = growing ? seg.points.filter((p) => p.k <= kMax) : seg.points;
@@ -387,7 +394,7 @@ export class RendererYarn {
     };
     // a pale petal stays pale: a head's yarns keep their lightness, where a stem's are held darker
     const headYarn = (c) => rgbOf(c.h, clamp(c.s * 1.05, 30, 80), clamp(c.l * 1.02 + 4, 34, 80));
-    const parts = this.heads.filter((sh) => outlineOf(sh).length >= 3).map((sh, i) => ({ sh, col: headYarn(hslOf(sh.ink.rgb)), i }));
+    const parts = this.heads.filter((sh) => outlineOf(sh).length >= 3).map((sh, i) => ({ sh, col: headYarn(hslOf(YARN_LIN(sh.ink.rgb))), i }));
     for (const { sh, col } of parts) {
       trace(sh);
       ctx.fillStyle = ctx.strokeStyle = css(col.map((q) => q * 0.5));

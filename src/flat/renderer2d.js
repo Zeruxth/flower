@@ -201,6 +201,7 @@ export class Renderer2D {
     const kind = this.worldKind ?? 0;
     if (!this.world || this.world.kind !== kind) {
       this.world = new World(kind);
+      this.world.recolour = this.recolour || null;
       this.moving = new Moving(this.world);
     }
     this.world.setNight(this.nightness ?? 0);
@@ -244,7 +245,8 @@ export class Renderer2D {
     const key = ink.hex + '|' + over;
     let c = this.plantColours.get(key);
     if (!c) {
-      c = css(atNight(overprint(ink.rgb, over), n, false));
+      const rgb = this.recolour ? this.recolour(ink.rgb) : ink.rgb;
+      c = css(atNight(overprint(rgb, over), n, false));
       this.plantColours.set(key, c);
     }
     return c;
@@ -465,7 +467,7 @@ export class Renderer2D {
     const w = this.world;
     const t = w.toon;
     const n = this.nightness ?? 0;
-    const [day, dusk, night] = t.sky.map(linear);
+    const [day, dusk, night] = t.sky.map(linear).map((c) => (this.recolour ? this.recolour(c) : c));
     const sky = n < 0.45 ? mix(day, dusk, n / 0.45) : mix(dusk, night, Math.min(1, (n - 0.45) / 0.4));
     v.screen(ctx);
     ctx.fillStyle = css(sky);
@@ -516,7 +518,8 @@ export class Renderer2D {
     const sy = horizon - v.F * (SUN_SPOT[1] / -SUN_SPOT[2]);
     const r = v.F * 0.05;
     if (sx + r * 2.2 < 0 || sx - r * 2.2 > v.W || sy + r * 2.2 < 0 || sy - r * 2.2 > top) return;
-    const disc = n < 0.55 ? linear('#ffd24a') : mix(linear('#ffd24a'), [0.93, 0.90, 0.80], smoothstep(0.4, 0.8, n));
+    const sun = this.recolour ? this.recolour(linear('#ffd24a')) : linear('#ffd24a');
+    const disc = n < 0.55 ? sun : mix(sun, [0.93, 0.90, 0.80], smoothstep(0.4, 0.8, n));
     ctx.lineWidth = LINE_PX * 2;
     ctx.strokeStyle = v.line;
     if (n < 0.55) {

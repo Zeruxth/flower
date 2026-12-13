@@ -16,6 +16,7 @@
 // sugar paper, a magazine photograph.
 
 import { unchanged, adapt } from '../gl/still.js';
+import { recolourer } from '../flat/swatch.js';
 import { Renderer2D } from '../flat/renderer2d.js';
 import { buildFlatPlant } from '../flat/plant2d.js';
 import { drawPlantLive, patternAlpha, outlineOf } from '../flat/paint.js';
@@ -603,6 +604,8 @@ const canvasOf = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new Offscre
 class Sketch extends Renderer2D {
   constructor(canvas) {
     super(canvas);
+    // cut from its own papers, not the place's inks (flat/swatch.js)
+    this.recolour = recolourer('collage');
     this.line = 'rgba(0,0,0,0)';
     // the growing tip is a sprout, two small leaves, and not a bud
     this.plantOpts = { tip: 'sprout' };

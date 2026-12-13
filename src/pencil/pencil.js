@@ -12,8 +12,10 @@
 //     another starts, pressed a little harder along it in its own colour
 //   - it is unfinished: the strokes thin out and stop before the edge of the
 //     page
-//   - the colours are the player's palette (flat/palette.js), not the
-//     world's: the picture is mapped onto its five tones by how light it is
+//   - two pencils, as a rough is drawn: the world in a light blue pressed
+//     to prussian in its shadows, the plant in red, vermilion and a little
+//     graphite. Its own colours, and the same in every game: the player's
+//     palette is oil's (flat/palette.js), and the two looks wore one
 // The paper and the strokes stay where the screen is; the camera moves the
 // picture under them.
 
@@ -159,10 +161,26 @@ void main() {
   outColour = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+
+/**
+ * The two pencils. The world is the blue one, dark to light, with its hues
+ * kept only a little (uKey: a blue, a narrow spread, low saturation), so the
+ * sky and the grass are still two blues; the plant is the red one.
+ */
+const PENCILS = {
+  ramp: ['#2a3f6e', '#3f68a8', '#6b98cf', '#a3c8e8', '#d6ebf7'].map(rgb),
+  key: [0.58, 0.05, 0.32],
+  stem: rgb('#9e2230'),
+  leaf: rgb('#e86a2c'),
+  petal: rgb('#e0303f'),
+  eye: rgb('#3a3634'),
+};
+
 export class RendererPencil extends SketchPass {
   constructor(canvas) {
     super(canvas, FS, 'pencil', 'pencil');
-    // a pencil set: soft, light, not too saturated
-    this.paletteLook = { sat: 1.3, light: 0.0, contrast: 0.72 };
   }
+
+  updatePalette() { this.palette = PENCILS; }
 }
