@@ -9,20 +9,21 @@
 // a flower, is drawn as its outline only, so the whole plant is line.
 //
 // The metal is black chrome: a mirror that shows what is round it, which is a
-// studio's light above (a white streak along the top of every line) and the
-// coloured ground below (its colour along the underside), and dark between.
-// It stands a little off the ground and throws a soft shadow on it.
+// studio's lights above and the floor below (its colour along the underside),
+// and dark between. It stands a little off the ground and throws a soft
+// shadow on it.
 //
 // How it is drawn: the lines are blurred and cut at a level, so two lines
 // near each other run together and a joint swells, as liquid does; the same
-// blurred field, read as height, gives the metal its round.
+// blurred field, read as height, gives the metal its round. The blur is done
+// first, in float, in two passes of its own (BLUR), so the metal is smooth.
 //
-// The ground is a flat colour from the look's own palettes, the player's
-// answers choosing among them, with the place printed into it tone on tone
-// (far land lighter than the sheet, near land darker), a print's grain in it
-// and a little light across it; the grain stays where the screen is.
+// The ground is a seamless studio sweep lit by the same key light as the
+// metal: dark graphite by default (?bg=1 pale paper, ?bg=2 the player's
+// colour, ?bg=3 the old colour with the place in it), the player's colour
+// from the look's own palettes, the answers choosing among them.
 
-import { SketchPass } from '../gl/sketchpass.js';
+import { SketchPass, VS, program } from '../gl/sketchpass.js';
 import { PALETTE_GLSL } from '../flat/palette.js';
 
 const FS = `#version 300 es
@@ -30,6 +31,8 @@ precision highp float;
 uniform sampler2D uWorld;
 uniform sampler2D uPlant;   // premultiplied; green for line, red for an area to be outlined
 uniform sampler2D uLayer;   // how near each thing in the place is: 0 for the sky
+uniform sampler2D uField;   // the plant blurred, in float: line and area fine, line and area wide (see BLUR)
+uniform int uBg;
 uniform vec2 uRes;
 uniform float uPx;
 out vec4 outColour;
@@ -57,40 +60,26 @@ float vnoise(vec2 p) {
 const float CUT = 0.3;
 
 /**
- * The metal's field at p, and its slope, from one true blur.
- *
- * It used to be read from the texture's smaller mip levels, which are box
- * filtered and blocky: the lines came out crinkled and every highlight
- * along them broke into steps. Now it is a gaussian of 49 samples of the
- * full sheet, and its slope is the same samples weighted by the gaussian's
- * own slope, so the light on the metal is as smooth as the metal is.
+ * The metal's field at p, and its slope. The blur itself is done before this
+ * shader, in two passes into a float texture (BLUR below): done here from the
+ * 8-bit sheet's mip levels it rippled, and every highlight on the metal
+ * rippled with it. The flag picks the wider of the two blurs.
  *
  * The field is the lines, plus the outline of every area: an outline is
  * where an area's blurred cover passes through a band round a half.
  */
 float ringOf(float a) { return smoothstep(0.1, 0.4, a) * smoothstep(0.95, 0.58, a); }
-vec3 fieldAndSlope(vec2 p, float SIG, float L) {
-  float line = 0.0, area = 0.0;
-  vec2 dLine = vec2(0.0), dArea = vec2(0.0);
-  float wsum = 0.0;
-  for (int j = -3; j <= 3; j++) {
-    for (int i = -3; i <= 3; i++) {
-      vec2 o = vec2(float(i), float(j)) * SIG * 0.75;
-      float w = exp(-dot(o, o) / (2.0 * SIG * SIG));
-      // (from a level down: taps this far apart on the full sheet ripple along every edge)
-      vec4 c = plant(p + o, L);
-      line += c.g * w; area += c.r * w;
-      // (the slope of a blur is the blur by the slope of the kernel)
-      vec2 dw = o / (SIG * SIG) * w;
-      dLine += c.g * dw; dArea += c.r * dw;
-      wsum += w;
-    }
-  }
-  line /= wsum; area /= wsum; dLine /= wsum; dArea /= wsum;
-  float e = 0.01;
-  float ring = ringOf(area);
-  float dRing = (ringOf(area + e) - ringOf(area - e)) / (2.0 * e);
-  return vec3(line * 1.15 + ring, dLine * 1.15 + dRing * dArea);
+vec4 fld(vec2 p, float l) { return textureLod(uField, uvAt(p), l); }
+float fieldAt(vec2 p, bool wide) {
+  vec4 c = fld(p, 0.0);
+  return wide ? c.z * 1.15 + ringOf(c.w) : c.x * 1.15 + ringOf(c.y);
+}
+vec3 fieldAndSlope(vec2 p, bool wide) {
+  const float h = 0.6;
+  float f = fieldAt(p, wide);
+  float dx = fieldAt(p + vec2(h, 0.0), wide) - fieldAt(p - vec2(h, 0.0), wide);
+  float dy = fieldAt(p + vec2(0.0, h), wide) - fieldAt(p - vec2(0.0, h), wide);
+  return vec3(f, vec2(dx, dy) / (2.0 * h));
 }
 
 /** How near the thing at p is, from the layer map: the nearest of a few taps, so no seam where two meet. */
@@ -138,34 +127,26 @@ const vec2 KEY = vec2(-0.6, -0.8);
 /**
  * What the chrome shows, looking along r (y down the page, z towards the
  * viewer). Head on it shows the dark room behind the camera, so the metal is
- * black where it faces you; towards its edges it shows what is round it: the
+ * dark where it faces you; towards its edges it shows what is round it: the
  * key softbox up to the left, a strip light on the right, a pale ceiling
- * above with a dark horizon under it, and below that the coloured sheet it
- * lies on, its land and all. That last is what ties it to its ground: every
- * line carries the sheet's colour along its underside.
+ * above with a soft horizon under it, and below that the floor it lies on
+ * (floorC), which is what ties it to its ground: every line carries the
+ * floor's colour along its underside. Nothing in it is sharp: a mirror
+ * shows every waver of its surface against a sharp edge.
  */
-vec3 env(vec3 r, vec2 p, vec3 ground) {
+vec3 env(vec3 r, vec3 floorC) {
   float el = length(r.xy);                       // 0 straight back at you, 1 at a graze
   vec2 d = r.xy / max(el, 1e-4);
-  // (the studio behind the camera: dark, but a room, lighter towards its ceiling)
-  vec3 room = mix(vec3(0.03, 0.03, 0.035), vec3(0.16, 0.16, 0.17), smoothstep(0.3, -0.6, r.y)) + ground * 0.05;
-  // below the horizon: the sheet, seen at a slant, with the land on it
-  vec3 sheet = landTone(ground, nearness1(p + d * 46.0)) * 0.78;
-  // above: a pale ceiling, brightest just over the horizon
-  vec3 ceil = mix(vec3(0.92, 0.91, 0.89), mix(vec3(0.55), uRamp[4], 0.35), smoothstep(0.15, 0.9, -d.y));
-  float up = smoothstep(-0.02, 0.1, -d.y);
-  vec3 world = mix(sheet, ceil, up);
-  // the horizon: a thin dark band where the sheet meets the ceiling
-  world *= 1.0 - 0.85 * exp(-pow((-d.y - 0.04) / 0.06, 2.0));
-  // the lights
-  float key = smoothstep(0.55, 0.85, dot(d, normalize(KEY))) * smoothstep(0.35, 0.6, el);
-  float strip = smoothstep(0.9, 0.97, d.x) * smoothstep(0.55, 0.8, el);
-  world += vec3(1.25, 1.22, 1.16) * key + vec3(0.7) * strip;
-  // the room shows head on, the world towards the edges
-  vec3 c = mix(room, world, smoothstep(0.04, 0.5, el));
-  // and the big softbox beside the camera, up and to the left: the long soft
-  // highlight every bar carries just off its crest
-  float box = 1.0 - smoothstep(0.14, 0.3, length((r.xy - vec2(-0.28, -0.34)) * vec2(1.0, 0.8)));
+  vec3 room = mix(vec3(0.03, 0.03, 0.035), vec3(0.15, 0.15, 0.16), smoothstep(0.3, -0.6, r.y)) + floorC * 0.06;
+  vec3 sheet = floorC * mix(0.55, 0.95, smoothstep(0.0, 0.9, d.y));
+  vec3 ceil = mix(vec3(0.9, 0.89, 0.87), vec3(0.5), smoothstep(0.1, 0.95, -d.y));
+  vec3 world = mix(sheet, ceil, smoothstep(-0.08, 0.16, -d.y));
+  world *= 1.0 - 0.55 * exp(-pow((-d.y - 0.03) / 0.11, 2.0));
+  float key = smoothstep(0.5, 0.85, dot(d, normalize(KEY))) * smoothstep(0.3, 0.65, el);
+  float strip = smoothstep(0.82, 0.97, d.x) * smoothstep(0.5, 0.85, el);
+  world += vec3(1.2, 1.18, 1.12) * key + vec3(0.6) * strip;
+  vec3 c = mix(room, world, smoothstep(0.04, 0.55, el));
+  float box = 1.0 - smoothstep(0.12, 0.32, length((r.xy - vec2(-0.28, -0.34)) * vec2(1.0, 0.8)));
   return c + vec3(0.95, 0.94, 0.92) * box;
 }
 
@@ -174,50 +155,60 @@ void main() {
   vec2 view = uRes / uPx;
   vec2 uv = p / view;
 
-  // ---- the ground: a sheet of colour, lit by the same key as the metal ----
-  vec3 ground = uRamp[2];
-  float pool = smoothstep(1.25, 0.05, length((uv - vec2(0.28, 0.18)) * vec2(1.0, 1.15)));
-  vec3 col = mix(mix(uRamp[1], ground, 0.55), mix(ground, uRamp[3], 0.3), pool);
-  // and the place on it, soft, out of focus behind the metal
-  col = mix(col, landTone(col, softNear(p)) * (0.92 + 0.12 * pool), 0.6);
-  // the light falls off toward the far corner: one lit surface, not a backdrop
-  col *= mix(0.62, 1.08, pool) * (1.0 - 0.25 * smoothstep(0.5, 1.2, length(uv - 0.5) * 1.6));
-  // a print's grain
-  col *= 0.975 + 0.05 * vnoise(p * 0.9) * vnoise(p * 0.23 + 4.0);
-  col += (hash21(floor(p * uPx)) - 0.5) * 0.02;
+  // ---- the backdrop: a seamless sweep, lit by the same key as the metal ----
+  // (a pool of light up and to the left, falling off to the far corner)
+  float pool = smoothstep(1.3, 0.0, length((uv - vec2(0.3, 0.2)) * vec2(1.0, 1.2)));
+  float edge = smoothstep(0.45, 1.15, length((uv - 0.5) * vec2(1.4, 1.2)));
+  vec3 base, lit, floorC;
+  if (uBg == 0) {          // dark studio: graphite, the player's colour only in the light it gives
+    base = mix(vec3(0.05, 0.05, 0.055), uRamp[0], 0.45);
+    lit = mix(vec3(0.2, 0.2, 0.21), uRamp[1], 0.4);
+    floorC = mix(uRamp[2], uRamp[3], 0.3);
+  } else if (uBg == 1) {   // pale paper
+    base = mix(vec3(0.72, 0.71, 0.69), uRamp[4], 0.2);
+    lit = mix(vec3(0.95, 0.94, 0.92), uRamp[4], 0.12);
+    floorC = mix(base, uRamp[3], 0.25);
+  } else {                 // the player's colour, as a sweep of paper
+    base = mix(uRamp[1], uRamp[2], 0.55);
+    lit = mix(uRamp[2], uRamp[3], 0.45);
+    floorC = uRamp[2];
+  }
+  vec3 col = mix(base, lit, pool) * (1.0 - 0.35 * edge);
+  if (uBg == 3) col = mix(col, landTone(col, softNear(p)), 0.6);
+  // a fine grain, as on paper photographed close
+  col *= 0.985 + 0.03 * vnoise(p * 0.35 + 7.0);
+  col += (hash21(floor(p * uPx)) - 0.5) * 0.012;
+  vec3 shadeCol = col * vec3(0.32, 0.31, 0.33);
 
-  // nothing of the plant near: the ground is all there is
-  if (plant(p, lod(14.0)).a < 0.002) { outColour = vec4(clamp(col, 0.0, 1.0), 1.0); return; }
+  // nothing of the plant near: the backdrop is all there is
+  vec4 n1 = fld(p, lod(16.0)), n2 = fld(p - vec2(9.0, 13.0), lod(16.0));
+  if (max(n1.z + n1.w, n2.z + n2.w) < 0.0005) { outColour = vec4(clamp(col, 0.0, 1.0), 1.0); return; }
 
-  // ---- what the metal does to the ground: occlusion, a soft shadow, a contact shadow ----
-  vec3 shadeCol = uRamp[0] * 0.9;
+  // ---- what the metal does to the backdrop: occlusion, a soft shadow, a contact shadow ----
   // (the lines, and the outlines of the areas: not the areas, which are open)
-  vec4 a10 = plant(p, lod(10.0));
-  float ao = a10.g + a10.r * 0.2;
-  col = mix(col, shadeCol, smoothstep(0.0, 0.35, ao) * 0.18);
+  vec4 a8 = fld(p, lod(8.0));
+  col = mix(col, shadeCol, smoothstep(0.0, 0.35, a8.z + a8.w * 0.2) * 0.2);
   float soft = 0.0;
   for (int i = 0; i < 8; i++) {
     float a = float(i) * 0.7854;
-    vec4 c = plant(p - vec2(9.0, 13.0) + vec2(cos(a), sin(a)) * 3.0, lod(4.0));
-    soft += c.g + c.r * 0.2;
+    vec4 c = fld(p - vec2(9.0, 13.0) + vec2(cos(a), sin(a)) * 3.0, lod(3.0));
+    soft += c.z + c.w * 0.2;
   }
   soft = smoothstep(0.0, 0.28, soft / 8.0);
-  col = mix(col, shadeCol, soft * 0.6);
-  vec3 fc = fieldAndSlope(p - vec2(1.6, 2.4), 2.2, 1.0);
-  col = mix(col, shadeCol * 0.6, smoothstep(CUT - 0.12, CUT + 0.1, fc.x) * 0.55);
+  col = mix(col, shadeCol, soft * 0.7);
+  float fc = fieldAt(p - vec2(1.6, 2.4), false);
+  col = mix(col, shadeCol * 0.6, smoothstep(CUT - 0.12, CUT + 0.1, fc) * 0.6);
 
   // ---- the metal ----
-  vec3 fd = fieldAndSlope(p, 2.2, 1.0);
+  vec3 fd = fieldAndSlope(p, false);
   float f = fd.x;
   float aa = max(length(fd.yz), 1e-4) / uPx;
   float cover = clamp((f - CUT) / aa + 0.5, 0.0, 1.0);
   if (cover > 0.001) {
-    // the field read as a round bar: rising steeply from its edge, flat over
-    // its crest, a quarter circle in section
-    // Its round comes from a wider blur of the same lines, whose slope runs
-    // from nothing on the crest to most at the edge, as a bar's does all the
-    // way across; the sharp field only steepens it right at the edge.
-    vec3 wide = fieldAndSlope(p, 3.6, 2.0);
+    // a round bar: its round from the wider blur, whose slope runs from
+    // nothing on the crest to most at the edge; the sharp field steepens it
+    // right at the edge
+    vec3 wide = fieldAndSlope(p, true);
     vec2 gh = wide.yz * 15.0;
     const float W = 0.3;
     float q = 1.0 - clamp((f - CUT) / W, 0.0, 1.0);
@@ -226,10 +217,8 @@ void main() {
     if (gl > 8.0) gh *= 8.0 / gl;
     vec3 n = normalize(vec3(-gh, 1.0));
     vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
-    // black chrome: a dark mirror, a full one at a graze
     float fres = pow(1.0 - n.z, 4.0);
-    vec3 metal = env(r, p, ground) * mix(0.62, 1.0, fres);
-    // the key's own sparkle where a crest faces it
+    vec3 metal = env(r, floorC) * mix(0.62, 1.0, fres);
     vec3 L = normalize(vec3(KEY * 0.75, 0.66));
     metal += vec3(1.0, 0.98, 0.95) * pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 140.0) * 1.4;
     col = mix(col, metal, cover);
@@ -249,11 +238,106 @@ const GROUNDS = [
   { hue: 25,  ramp: ['#3a1404', '#8c330a', '#e8651c', '#f2894a', '#f9c39c'] },   // orange
 ];
 
+/**
+ * The plant blurred for the metal, one direction at a time, into a float
+ * texture: r, g the lines and the areas at the fine blur (the metal's edge),
+ * b, a the same at the wide one (its round, and its shadow). From the plant
+ * sheet on the first pass, from the first pass's own output on the second.
+ */
+const BLUR = `#version 300 es
+precision highp float;
+uniform sampler2D uSrc;
+uniform vec2 uDir;
+uniform vec2 uSig;      // the two blurs, in device pixels
+uniform vec2 uRes;
+uniform int uFirst;
+out vec4 o;
+void main() {
+  vec2 px = gl_FragCoord.xy;
+  vec4 acc = vec4(0.0);
+  vec2 ws = vec2(0.0);
+  int R = int(ceil(uSig.y * 3.0));
+  for (int i = -64; i <= 64; i++) {
+    if (i < -R || i > R) continue;
+    float x = float(i);
+    vec2 w = exp(-x * x / (2.0 * uSig * uSig));
+    vec4 c = textureLod(uSrc, (px + uDir * x) / uRes, 0.0);
+    vec4 v = uFirst == 1 ? c.grgr : c;
+    acc += v * w.xxyy;
+    ws += w;
+  }
+  o = acc / ws.xxyy;
+}`;
+
 export class RendererIron extends SketchPass {
   constructor(canvas) {
     super(canvas, FS, 'iron', 'iron');
     this.wantsLayer = true;
     this.paletteLook = { curated: GROUNDS };
+    const gl = this.gl;
+    this.float = !!gl.getExtension('EXT_color_buffer_float');
+    this.blurProg = program(gl, VS, BLUR);
+    this.fbo = gl.createFramebuffer();
+    const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('bg') : null;
+    this.bg = q === null ? 0 : Number(q) || 0;
+  }
+
+  /** A float target the size of the page (8 bits where float is not to be had). */
+  target(name) {
+    const gl = this.gl;
+    if (this[name] && this[name + 'W'] === this.pw && this[name + 'H'] === this.ph) return this[name];
+    if (!this[name]) this[name] = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this[name]);
+    if (this.float) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, this.pw, this.ph, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, this.pw, this.ph, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    // (the field is read at its mip levels too, for the shadow; the pass between is not)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, name === 'texField' ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this[name + 'W'] = this.pw; this[name + 'H'] = this.ph;
+    return this[name];
+  }
+
+  /** The two blur passes; the plant sheet is on unit 1 by now. */
+  blur(gl) {
+    const tmp = this.target('texTmp');
+    const field = this.target('texField');
+    const P = this.blurProg;
+    const U = (n) => gl.getUniformLocation(P, n);
+    gl.useProgram(P);
+    gl.uniform2f(U('uSig'), 2.2 * this.dpr, 3.6 * this.dpr);
+    gl.uniform2f(U('uRes'), this.pw, this.ph);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    gl.viewport(0, 0, this.pw, this.ph);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    const a = gl.getAttribLocation(P, 'aPos');
+    gl.enableVertexAttribArray(a);
+    gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    const pass = (src, unit, dst, dir, first) => {
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dst, 0);
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, src);
+      gl.uniform1i(U('uSrc'), unit);
+      gl.uniform2f(U('uDir'), dir[0], dir[1]);
+      gl.uniform1i(U('uFirst'), first ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    pass(this.texPlant, 1, tmp, [1, 0], true);
+    pass(tmp, 4, field, [0, 1], false);
+    gl.disableVertexAttribArray(a);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, field);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+
+  uniforms(gl, U) {
+    this.blur(gl);
+    gl.useProgram(this.prog);
+    gl.viewport(0, 0, this.pw, this.ph);
+    gl.uniform1i(U('uField'), 3);
+    gl.uniform1i(U('uBg'), this.bg);
   }
 
   // The sigil is mirrored about the plant's root, so the camera keeps the root

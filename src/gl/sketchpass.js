@@ -13,11 +13,11 @@ import { unchanged } from './still.js';
 import { Sketch } from '../gradient/gradient.js';
 import { paletteFor, valuesOf, easePalette, curatedRamp } from '../flat/palette.js';
 
-const VS = `#version 300 es
+export const VS = `#version 300 es
 in vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
 
-function program(gl, vs, fs) {
+export function program(gl, vs, fs) {
   const make = (type, src) => {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
