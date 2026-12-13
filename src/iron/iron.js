@@ -18,11 +18,13 @@
 // blurred field, read as height, gives the metal its round. The blur is done
 // first, in float, in two passes of its own (BLUR), so the metal is smooth.
 //
-// The ground is a seamless studio sweep lit by the same key light as the
-// metal: dark graphite by default (?bg=1 pale paper, ?bg=2 the player's
-// colour, ?bg=3 the old colour with the place in it; trials: ?bg=4 velvet,
-// 5 black marble, 6 mercury, 7 brushed steel), the player's colour
-// from the look's own palettes, the answers choosing among them.
+// By default it hangs in a void of light, like a pendant photographed in the
+// dark: black above, the player's colour rising from below, heavy grain, no
+// floor and so no shadow, a glow round it, and the silver worn rather than a
+// mirror. The colours come from the look's own palettes, the player's answers
+// choosing among them. Trial grounds: ?bg=0 dark studio sweep, 1 pale paper,
+// 2 the player's colour, 3 that with the place in it, 4 velvet, 5 black
+// marble, 6 mercury, 7 brushed steel.
 
 import { SketchPass, VS, program } from '../gl/sketchpass.js';
 import { PALETTE_GLSL } from '../flat/palette.js';
@@ -212,6 +214,16 @@ vec3 env(vec3 r, vec3 floorC) {
   return c + vec3(0.95, 0.94, 0.92) * box;
 }
 
+/** The last touch: grain, heavy as on a print of a photograph for the void, faint otherwise. */
+vec3 finish(vec3 c, vec2 p) {
+  if (uBg == 8) {
+    vec2 g = floor(p * uPx * 0.8);
+    float n = hash21(g) + hash21(g + 31.7) - 1.0;
+    c += n * 0.075 * (0.4 + 0.6 * sqrt(clamp(c, 0.0, 1.0)));
+  }
+  return clamp(c, 0.0, 1.0);
+}
+
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
   vec2 view = uRes / uPx;
@@ -241,6 +253,22 @@ void main() {
   if (uBg == 5) { col = marble(p, uv, pool) * (1.0 - 0.3 * edge); floorC = vec3(0.12); }
   if (uBg == 6) { col = mercury(p, pool) * (1.0 - 0.3 * edge); floorC = uRamp[1]; }
   if (uBg == 7) { col = steel(p, pool) * (1.0 - 0.3 * edge); floorC = vec3(0.45); }
+  // a void of light: black above, the player's colour rising from below, as
+  // under a pendant photographed hanging in the dark
+  bool void_ = uBg == 8;
+  vec3 glowC = vec3(0.0);
+  if (void_) {
+    vec3 top = mix(vec3(0.0), uRamp[0], 0.3);
+    vec3 mid = mix(uRamp[0], uRamp[1], 0.55);
+    vec3 low = mix(uRamp[1], uRamp[2], 0.85);
+    vec3 bot = mix(uRamp[3], uRamp[4], 0.6);
+    float t = uv.y + 0.04 * (fbm3(p * 0.002) - 0.5);
+    col = mix(top, mid, smoothstep(0.2, 0.62, t));
+    col = mix(col, low, smoothstep(0.55, 0.86, t));
+    col = mix(col, bot, smoothstep(0.8, 1.08, t));
+    floorC = low;
+    glowC = mix(vec3(0.75, 0.8, 0.95), bot, 0.35);
+  }
   // a fine grain, as on paper photographed close
   col *= 0.985 + 0.03 * vnoise(p * 0.35 + 7.0);
   col += (hash21(floor(p * uPx)) - 0.5) * 0.012;
@@ -248,12 +276,18 @@ void main() {
 
   // nothing of the plant near: the backdrop is all there is
   vec4 n1 = fld(p, lod(16.0)), n2 = fld(p - vec2(9.0, 13.0), lod(16.0));
-  if (max(n1.z + n1.w, n2.z + n2.w) < 0.0005) { outColour = vec4(clamp(col, 0.0, 1.0), 1.0); return; }
+  if (max(n1.z + n1.w, n2.z + n2.w) < 0.0005) { outColour = vec4(finish(col, p), 1.0); return; }
 
   // ---- what the metal does to the backdrop: occlusion, a soft shadow, a contact shadow ----
   // (the lines, and the outlines of the areas: not the areas, which are open)
   vec4 a8 = fld(p, lod(8.0));
-  col = mix(col, shadeCol, smoothstep(0.0, 0.35, a8.z + a8.w * 0.2) * 0.2);
+  // (hanging in the void it touches nothing: no shadow, a glow round it instead)
+  float grounded = void_ ? 0.0 : 1.0;
+  if (void_) {
+    vec4 g1 = fld(p, lod(10.0)), g2 = fld(p, lod(28.0));
+    col += glowC * (smoothstep(0.0, 0.5, g1.z + g1.w * 0.2) * 0.1 + smoothstep(0.0, 0.3, g2.z + g2.w * 0.2) * 0.08);
+  }
+  col = mix(col, shadeCol, smoothstep(0.0, 0.35, a8.z + a8.w * 0.2) * 0.2 * grounded);
   float soft = 0.0;
   for (int i = 0; i < 8; i++) {
     float a = float(i) * 0.7854;
@@ -261,9 +295,9 @@ void main() {
     soft += c.z + c.w * 0.2;
   }
   soft = smoothstep(0.0, 0.28, soft / 8.0);
-  col = mix(col, shadeCol, soft * 0.7);
+  col = mix(col, shadeCol, soft * 0.7 * grounded);
   float fc = fieldAt(p - vec2(1.6, 2.4), false);
-  col = mix(col, shadeCol * 0.6, smoothstep(CUT - 0.12, CUT + 0.1, fc) * 0.6);
+  col = mix(col, shadeCol * 0.6, smoothstep(CUT - 0.12, CUT + 0.1, fc) * 0.6 * grounded);
 
   // ---- the metal ----
   vec3 fd = fieldAndSlope(p, false);
@@ -286,10 +320,24 @@ void main() {
     float fres = pow(1.0 - n.z, 4.0);
     vec3 metal = env(r, floorC) * mix(0.62, 1.0, fres);
     vec3 L = normalize(vec3(KEY * 0.75, 0.66));
+    if (void_) {
+      // worn silver, not a mirror: the reflection dulled towards an even grey,
+      // smudged, scratched, a little tarnish
+      metal = mix(metal, vec3(0.3, 0.31, 0.33) + floorC * 0.15, 0.3);
+      float smudge = fbm(p * 0.09 + 11.0);
+      metal *= 0.72 + 0.45 * smudge;
+      // (a scratch here and there, not a hatching: far apart, short, faint)
+      float sc1 = pow(abs(sin(dot(p, vec2(0.83, 0.55)) * 0.13 + vnoise(p * 0.03) * 4.0)), 600.0);
+      float sc2 = pow(abs(sin(dot(p, vec2(-0.4, 0.92)) * 0.17 + vnoise(p * 0.03 + 3.0) * 4.0)), 600.0);
+      metal += vec3(0.3) * (sc1 * smoothstep(0.7, 0.8, vnoise(p * 0.06)) + sc2 * smoothstep(0.72, 0.82, vnoise(p * 0.05 + 7.0)));
+      metal = mix(metal, metal * vec3(0.55, 0.6, 0.55), smoothstep(0.55, 0.8, fbm(p * 0.04 + 2.0)) * 0.5);
+      // and its rim catches the light, burning a little
+      metal += glowC * pow(1.0 - n.z, 3.0) * 0.5;
+    }
     metal += vec3(1.0, 0.98, 0.95) * pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 140.0) * 1.4;
     col = mix(col, metal, cover);
   }
-  outColour = vec4(clamp(col, 0.0, 1.0), 1.0);
+  outColour = vec4(finish(col, p), 1.0);
 }`;
 
 /** Grounds to lay it on, by the player's lean: deep, shade, the ground itself, its light, a pale. */
@@ -345,7 +393,7 @@ export class RendererIron extends SketchPass {
     this.blurProg = program(gl, VS, BLUR);
     this.fbo = gl.createFramebuffer();
     const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('bg') : null;
-    this.bg = q === null ? 0 : Number(q) || 0;
+    this.bg = q === null ? 8 : Number(q) || 0;
   }
 
   /** A float target the size of the page (8 bits where float is not to be had). */
