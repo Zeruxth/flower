@@ -214,12 +214,23 @@ vec3 env(vec3 r, vec3 floorC) {
   return c + vec3(0.95, 0.94, 0.92) * box;
 }
 
+uvec3 hash3(uvec2 q) {
+  uvec3 v = uvec3(q, q.x ^ q.y) * uvec3(1664525u, 1013904223u, 2654435761u);
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return v;
+}
+
 /** The last touch: grain, heavy as on a print of a photograph for the void, faint otherwise. */
 vec3 finish(vec3 c, vec2 p) {
   if (uBg == 8) {
-    vec2 g = floor(p * uPx * 0.8);
-    float n = hash21(g) + hash21(g + 31.7) - 1.0;
-    c += n * 0.075 * (0.4 + 0.6 * sqrt(clamp(c, 0.0, 1.0)));
+    // (film grain: about a pixel of the page each, every channel its own, as
+    // strong in the black as in the light)
+    uvec3 h = hash3(uvec2(gl_FragCoord.xy / max(1.0, uPx * 0.75)));
+    vec3 n = vec3(h & 0xffffu) / 65535.0 - 0.5;
+    float lum = (float((h.x >> 16) & 0xffffu) / 65535.0 - 0.5);
+    c += n * 0.11 + lum * 0.08;
   }
   return clamp(c, 0.0, 1.0);
 }
@@ -258,15 +269,17 @@ void main() {
   bool void_ = uBg == 8;
   vec3 glowC = vec3(0.0);
   if (void_) {
-    vec3 top = mix(vec3(0.0), uRamp[0], 0.3);
-    vec3 mid = mix(uRamp[0], uRamp[1], 0.55);
-    vec3 low = mix(uRamp[1], uRamp[2], 0.85);
-    vec3 bot = mix(uRamp[3], uRamp[4], 0.6);
-    float t = uv.y + 0.04 * (fbm3(p * 0.002) - 0.5);
-    col = mix(top, mid, smoothstep(0.2, 0.62, t));
-    col = mix(col, low, smoothstep(0.55, 0.86, t));
-    col = mix(col, bot, smoothstep(0.8, 1.08, t));
-    floorC = low;
+    // (most of the frame is black; the light comes up fast in the last quarter,
+    // through the deep of the colour and its middle to a pale, airy top)
+    vec3 deep = uRamp[0] * 0.9;
+    vec3 mid = uRamp[2] * 0.8;
+    vec3 light = mix(uRamp[4], vec3(0.86, 0.9, 0.95), 0.2);
+    float t = uv.y;
+    col = mix(vec3(0.004), deep, smoothstep(0.3, 0.7, t));
+    col = mix(col, mid, smoothstep(0.64, 0.82, t));
+    col = mix(col, light, smoothstep(0.76, 0.98, t));
+    vec3 bot = light;
+    floorC = mid;
     glowC = mix(vec3(0.75, 0.8, 0.95), bot, 0.35);
   }
   // a fine grain, as on paper photographed close
@@ -281,12 +294,8 @@ void main() {
   // ---- what the metal does to the backdrop: occlusion, a soft shadow, a contact shadow ----
   // (the lines, and the outlines of the areas: not the areas, which are open)
   vec4 a8 = fld(p, lod(8.0));
-  // (hanging in the void it touches nothing: no shadow, a glow round it instead)
+  // (hanging in the void it touches nothing, so it throws no shadow)
   float grounded = void_ ? 0.0 : 1.0;
-  if (void_) {
-    vec4 g1 = fld(p, lod(10.0)), g2 = fld(p, lod(28.0));
-    col += glowC * (smoothstep(0.0, 0.5, g1.z + g1.w * 0.2) * 0.1 + smoothstep(0.0, 0.3, g2.z + g2.w * 0.2) * 0.08);
-  }
   col = mix(col, shadeCol, smoothstep(0.0, 0.35, a8.z + a8.w * 0.2) * 0.2 * grounded);
   float soft = 0.0;
   for (int i = 0; i < 8; i++) {
@@ -332,7 +341,7 @@ void main() {
       metal += vec3(0.3) * (sc1 * smoothstep(0.7, 0.8, vnoise(p * 0.06)) + sc2 * smoothstep(0.72, 0.82, vnoise(p * 0.05 + 7.0)));
       metal = mix(metal, metal * vec3(0.55, 0.6, 0.55), smoothstep(0.55, 0.8, fbm(p * 0.04 + 2.0)) * 0.5);
       // and its rim catches the light, burning a little
-      metal += glowC * pow(1.0 - n.z, 3.0) * 0.5;
+      metal += glowC * pow(1.0 - n.z, 3.0) * 0.25;
     }
     metal += vec3(1.0, 0.98, 0.95) * pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 140.0) * 1.4;
     col = mix(col, metal, cover);
