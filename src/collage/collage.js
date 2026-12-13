@@ -1,9 +1,12 @@
 // Collage: the scene cut out of paper and stuck down.
 //
 // The pieces are cut to the flat picture (the illustrated look's, drawn out of
-// sight): every shape in it is one ink, so every run of one ink is one piece
-// of paper, and there are as many pieces as there are things, not as many as
-// there are shades of light. Its lines are not drawn at all: a collage has no
+// sight): every thing in it is its own piece of paper (every tree, every
+// stone, a few rows of ground torn as one strip), numbered in the order it is
+// stuck down, so the nearer lies on top and throws its shadow on the one
+// under it. Within a thing, every run of one ink is one piece. Cut edges are
+// snipped, runs of straight cuts at slightly turning angles; every sheet has
+// a tooth that catches the lamp. Its lines are not drawn at all: a collage has no
 // outlines, only edges where one sheet stops and the next shows.
 //
 // Most edges are cut with scissors, and some stretches are torn by hand. A cut
@@ -156,6 +159,7 @@ uniform vec2 uHeadP[3];    // each: how far turned over (0 flat open, pi folded)
 uniform int uHeadN;
 uniform float uHeadLift;    // how far the heads being pasted are still off the page
 uniform float uHeadSpin[3]; // how far each is still turned, radians
+uniform sampler2D uId;     // which piece of paper: its number, in the order stuck down (r, g)
 uniform sampler2D uLayer;  // which layer: how fast it moves against the plant (r, g), far range (b)
 uniform vec2 uCentre;      // the one point on screen no layer's motion moves, CSS px
 uniform vec2 uRes;      // device pixels
@@ -182,6 +186,22 @@ float fbm(vec2 p) {
 vec2 uvAt(vec2 p) {
   vec2 uv = p * uPx / uRes;
   return vec2(clamp(uv.x, 0.001, 0.999), clamp(1.0 - uv.y, 0.001, 0.999));
+}
+vec2 hash22(vec2 p) { return vec2(hash21(p), hash21(p + 17.31)); }
+/**
+ * A displacement that is straight between its points and turns at them: what
+ * scissors do. A cut is a run of short straight snips, each at a slightly
+ * different angle, never a smooth curve.
+ */
+vec2 snips(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  return mix(mix(hash22(i), hash22(i + vec2(1.0, 0.0)), f.x),
+             mix(hash22(i + vec2(0.0, 1.0)), hash22(i + vec2(1.0, 1.0)), f.x), f.y) - 0.5;
+}
+/** The piece of paper at p: its number (0 is the sky, the board itself). */
+float idAt(vec2 p) {
+  vec4 m = texture(uId, uvAt(p));
+  return floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5);
 }
 /**
  * The world's ink at p (CSS px from top left). An edge in the sketch is
@@ -249,8 +269,9 @@ vec2 anchorOf(float k) { return uCentre + k * (uAnchor - uCentre); }
 /** Where a point is taken to lie, for deciding which piece it is on. */
 vec2 warp(vec2 p, vec2 anc) {
   vec2 a = p - anc;
-  // scissors: a slow wander, never a ruled line
-  vec2 w = (vec2(vnoise(a * 0.035 + 11.0), vnoise(a * 0.035 + 37.0)) - 0.5) * 2.6;
+  // scissors: a slow wander, never a ruled line, and cut in straight snips
+  vec2 w = (vec2(vnoise(a * 0.035 + 11.0), vnoise(a * 0.035 + 37.0)) - 0.5) * 2.6
+    + snips(a / 13.0) * 4.2;
   // a tear: wanders a long way, and is ragged close to
   float t = tornness(a);
   vec2 big = vec2(fbm(a * 0.03 + 3.0), fbm(a * 0.03 + 17.0)) - 0.5;
@@ -372,6 +393,9 @@ vec3 printOn(vec3 base, vec2 a, float key, float bias, float noNews) {
  */
 const float FLAT = 0.70;
 vec3 folded(vec3 c, sampler2D fs, vec2 q) {
+  // (flat now: folded facets read as a thing rendered in 3D, not as paper
+  // stuck down; the pieces' own shadows and edges carry it)
+  if (true) return c;
   float f = texture(fs, uvAt(q)).r;
   float fx = texture(fs, uvAt(q + vec2(0.8, 0.0))).r;
   float fy = texture(fs, uvAt(q + vec2(0.0, 0.8))).r;
@@ -408,6 +432,7 @@ float tornRim(sampler2D sh, vec2 q, vec2 a) {
 
 const vec3 BOARD = vec3(0.90, 0.865, 0.79);   // what it is all stuck down on
 const vec3 CORE = vec3(0.965, 0.955, 0.925);  // the inside of a sheet, where it tears
+const vec2 LIGHT = vec2(-0.55, -0.835);        // towards the lamp, on the page (y down)
 
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
@@ -427,77 +452,89 @@ void main() {
   vec2 ap = p - uAnchor;                        // the plant's
 
   // ---- the world ----
-  vec3 wc = worldAt(warp(p, ancW));
+  // Where this point is taken to lie: the scissors' wander, found once here,
+  // and the same shift for everything looked at round it.
+  vec2 wq = warp(p, ancW);
+  vec2 sh = wq - p;
+  vec3 wc = worldAt(wq);
   float wk = keyOf(wc);
-  vec3 base = paper(wc, wk, 0.0);
-
-  // How far the nearest edge is above this point, and below it. The nearer
-  // sheet is the lower one on screen, and lies on top.
-  float up = 99.0, down = 99.0;
-  vec3 upC = wc, downC = wc;
-  for (int r = 1; r <= 8; r++) {
-    float fr = float(r);
-    for (int i = -1; i <= 1; i++) {
-      vec2 d = normalize(vec2(float(i) * 0.8, 1.0));
-      if (up > 98.0) {
-        vec3 c = worldAt(warp(p - d * fr, ancW));
-        if (keyOf(c) != wk) { up = fr; upC = c; }
-      }
-      if (down > 98.0) {
-        vec3 c = worldAt(warp(p + d * fr, ancW));
-        if (keyOf(c) != wk) { down = fr; downC = c; }
-      }
-    }
-  }
-  float upK = smoothstep(0.035, 0.11, distance(base, paper(upC, keyOf(upC), 0.0)));
-  float downK = smoothstep(0.035, 0.11, distance(base, paper(downC, keyOf(downC), 0.0)));
+  float me = idAt(wq);
+  vec3 base = paper(wc, wk + me * 0.37, 0.0);
 
   // Which pieces may be the raw newspaper: those near its own colour, the
   // greys and beiges. Decided by the colour, so a piece is one paper all over.
   float sat = (max(wc.r, max(wc.g, wc.b)) - min(wc.r, min(wc.g, wc.b))) / max(1e-3, max(wc.r, max(wc.g, wc.b)));
   float big = step(0.32, sat);
   vec3 col = printOn(base, a, wk, 0.0, big);
+  // the sky is the board itself: one plain sheet, nothing printed on it
+  if (me < 0.5) col = base;
   // The far range is always the newspaper, whatever its colour: one layer of
   // every place cut from the same paper, which is how a collage is planned
   // rather than chanced. A little more of its colour is left in, so its lit
   // and shaded faces still read.
-  if (texture(uLayer, uvAt(warp(p, ancW))).b > 0.5) {
+  if (texture(uLayer, uvAt(wq)).b > 0.5) {
     vec2 q = rot(a, (hash21(vec2(wk, 13.0)) - 0.5) * 0.5) + hash21(vec2(wk, 5.0)) * 900.0;
     vec3 page = mix(NEWS, base, 0.34) * grain(q, wk);
     col = mix(page, NEWS_INK, newsprint(q, wk) * 0.6);
   }
 
-  // Under another sheet: a tight contact shadow right at its edge and a soft
-  // one spreading from it. This, not a line, is what an edge of paper is.
-  float contact = 1.0 - smoothstep(0.0, 2.2, down);
-  float spread = pow(1.0 - smoothstep(0.0, 8.0, down), 1.6);
-  col *= 1.0 - (contact * 0.26 + spread * 0.30) * downK;
-
-  // The upper sheet's own edge. Cut, it catches the light along its thickness:
-  // a hairline brighter, no more. Torn, the white core of the sheet shows, but
-  // only where the tear ran the right way, in patches, never as a band of one
-  // width, and its outer edge is loose fibre.
-  float tw = tornness(aw);
-  col *= 1.0 + 0.07 * (1.0 - smoothstep(0.6, 1.6, up)) * upK * (1.0 - tw);
-  float spots = smoothstep(0.38, 0.62, fbm(aw * 0.05 + 21.0));
-  float w = (0.4 + 3.4 * pow(fbm(aw * 0.09 + 7.0), 1.5)) * spots * tw * upK;
-  float fibre = (vnoise(aw * vec2(2.4, 1.1)) - 0.5) * 1.4 + (vnoise(aw * 5.0) - 0.5) * 0.6;
-  float core = 1.0 - smoothstep(w - 0.5, w + 0.3, up - 0.5 + fibre);
-  col = mix(col, mix(CORE, base, 0.12) * (0.95 + 0.05 * vnoise(aw * 1.7)), core * step(0.15, w));
-
-  // ---- the world folded too ----
-  // The ranges already have a lit face and a shade face, which is a fold. The
-  // land is pleated: broad folds across it, valley and mountain in turn, wider
-  // the further back, pinned to its own layer. The sky is a flat sheet.
-  if (kHere > 0.001 && texture(uLayer, uvAt(p)).b < 0.5) {
-    float yl = (p - anchorOf(kHere)).y;
-    float w = 34.0 * clamp(kHere, 0.35, 1.0) + 10.0;
-    float f = yl / w;
-    float side = mod(floor(f), 2.0) < 1.0 ? 1.0 : -1.0;
-    float fr = fract(f);
-    col *= 1.0 + side * 0.07 + (fr - 0.5) * side * 0.05;
-    col *= 1.0 - smoothstep(0.05, 0.0, min(fr, 1.0 - fr)) * 0.08;
+  // The paper's tooth, lit from the upper left: a sheet is not flat, its
+  // fibres stand up and catch the light on one side. Each piece its own sheet.
+  {
+    vec2 g = rot(a, hash21(vec2(me, 3.0)) * 3.0) + me * 13.7;
+    // (felted, not woven: a cloudy mottle and short fibres every way, no grain)
+    vec2 g2 = g - LIGHT * 0.8;
+    float h0 = fbm(g * 0.6) * 0.75 + vnoise(rot(g, 1.1) * vec2(0.35, 2.2)) * 0.12 + vnoise(rot(g, -0.6) * vec2(0.35, 2.2)) * 0.13;
+    float h1 = fbm(g2 * 0.6) * 0.75 + vnoise(rot(g2, 1.1) * vec2(0.35, 2.2)) * 0.12 + vnoise(rot(g2, -0.6) * vec2(0.35, 2.2)) * 0.13;
+    col *= 1.0 + (h1 - h0) * 0.45 + (fbm(g * 0.03) - 0.5) * 0.06;
   }
+
+  // Its shadow: every sheet over this one throws one, down and to the right
+  // of it, as long as that sheet stands off the page (which is not the same
+  // all along it: glue is not spread evenly).
+  float lift = 0.7 + 0.9 * vnoise(p * 0.03 + 5.0);
+  float shade = 0.0;
+  for (int i = 1; i <= 7; i++) {
+    float s = float(i) * 1.25 * lift;
+    vec2 j = (hash22(floor(p * 0.5) + float(i)) - 0.5) * s * 0.6;
+    vec2 q = wq + LIGHT * s + j;
+    float o = idAt(q);
+    shade = max(shade, step(me + 0.5, o) * (1.0 - float(i - 1) / 7.0));
+  }
+  col *= 1.0 - shade * 0.34;
+  // and right at the foot of it, where the two sheets touch, darker still
+  float touch = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float b = float(i) * 0.7854;
+    if (idAt(wq + vec2(cos(b), sin(b)) * 1.3) > me) touch += 1.0;
+  }
+  col *= 1.0 - smoothstep(0.0, 4.0, touch) * 0.16;
+
+  // This sheet's own edge, where it lies over another: how near, and which
+  // way it faces. Cut, it catches the light along its thickness on the side
+  // facing the lamp and is a hairline darker on the far side. Torn, the white
+  // core of the sheet shows, in patches, its outer edge loose fibre.
+  float edge = 99.0;
+  vec2 edir = vec2(0.0);
+  for (int r = 1; r <= 4; r++) {
+    float fr = float(r) * 0.95;
+    for (int i = 0; i < 8; i++) {
+      float b = float(i) * 0.7854;
+      vec2 d = vec2(cos(b), sin(b));
+      float o = idAt(wq + d * fr);
+      if (o < me && fr < edge) { edge = fr; edir = d; }
+    }
+  }
+  float rim = 1.0 - smoothstep(0.6, 1.8, edge);
+  float facing = dot(edir, LIGHT);
+  float tw = tornness(aw);
+  col *= 1.0 + rim * (1.0 - tw) * (facing > 0.0 ? 0.10 * facing : 0.07 * facing);
+  // (torn only now and then: with every tree a piece, a white rim on every edge was a page of cracks)
+  float spots = smoothstep(0.5, 0.66, fbm(aw * 0.05 + 21.0)) * step(0.62, hash21(vec2(me, 77.0)));
+  float w = (0.5 + 2.2 * pow(fbm(aw * 0.09 + 7.0), 1.5)) * spots * tw;
+  float fibre = (vnoise(aw * vec2(2.4, 1.1)) - 0.5) * 1.4 + (vnoise(aw * 5.0) - 0.5) * 0.6;
+  float core = (1.0 - smoothstep(w - 0.5, w + 0.3, edge - 0.5 + fibre)) * step(edge, 90.0);
+  col = mix(col, mix(CORE, base, 0.12) * (0.95 + 0.05 * vnoise(aw * 1.7)), core * step(0.15, w));
 
   // ---- the plant: cut out and stuck on top ----
   vec2 cp = cut(p);
@@ -727,16 +764,32 @@ class Sketch extends Renderer2D {
       const q = Math.round(Math.min(0.9999, Math.max(0, (s0 ? v.s(z) / s0 : 0) / 4)) * 65535);
       return `rgb(${q >> 8},${q & 255},${far ? 255 : 0})`;
     };
+    // And which piece of paper each pixel is: every thing in the world its own
+    // cut-out, numbered in the order it is stuck down, so the later one lies
+    // on top and throws its shadow on the earlier. (Pieces used to be found by
+    // colour alone, and forty trees of one green were one blob of paper.) The
+    // ground is many rows; a few rows together are one torn strip.
+    const ic = this.sheet('idSheet').getContext('2d');
+    ic.setTransform(1, 0, 0, 1, 0, 0);
+    ic.fillStyle = 'rgb(0,0,0)';
+    ic.fillRect(0, 0, this.pw, this.ph);
+    let nid = 0, band = 0, rows = 0;
+    const idCol = (n) => `rgb(${(n >> 8) & 255},${n & 255},0)`;
+    const lay = (thing, layerCol, n) => {
+      cur = layerCol; thing.draw(lc, v);
+      cur = idCol(n); thing.draw(ic, v);
+    };
     world.colour = () => cur;
     try {
       m = 0;
       for (const it of items) {
-        while (m < moving.length && moving[m].z < it.z) { cur = enc(moving[m].z, false); moving[m++].draw(lc, v); }
+        while (m < moving.length && moving[m].z < it.z) { const mv = moving[m++]; lay(mv, enc(mv.z, false), ++nid); }
         if (it.sky) continue;
-        cur = enc(it.z, it.kind === 'range');
-        it.draw(lc, v);
+        let n;
+        if (it.kind === 'ground') { if (rows++ % 6 === 0) band = ++nid; n = band; } else n = ++nid;
+        lay(it, enc(it.z, it.kind === 'range'), n);
       }
-      while (m < moving.length) { cur = enc(moving[m].z, false); moving[m++].draw(lc, v); }
+      while (m < moving.length) { const mv = moving[m++]; lay(mv, enc(mv.z, false), ++nid); }
     } finally {
       world.colour = own;
     }
@@ -892,6 +945,7 @@ export class RendererCollage {
     this.texWorld = tex();
     this.texPlant = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
     this.texLayer = tex();
+    this.texId = tex();
     this.texNew = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
     this.texHeads = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
     this.texFold = tex(true);   // the plant's sheets are read smoothly: its edges are drawn, not keyed
@@ -964,6 +1018,10 @@ export class RendererCollage {
     gl.bindTexture(gl.TEXTURE_2D, this.texHeadFold);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.sketch.headFoldSheet);
     gl.uniform1i(gl.getUniformLocation(this.prog, 'uHeadFold'), 6);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, this.texId);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.sketch.idSheet);
+    gl.uniform1i(gl.getUniformLocation(this.prog, 'uId'), 7);
     const hs = this.sketch.heads || [];
     const hv = new Float32Array(12), hp = new Float32Array(6);
 
