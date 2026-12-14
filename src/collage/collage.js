@@ -23,6 +23,7 @@ import { recolourer } from '../flat/swatch.js';
 import { Renderer2D } from '../flat/renderer2d.js';
 import { buildFlatPlant } from '../flat/plant2d.js';
 import { drawPlantLive, outlineOf } from '../flat/paint.js';
+import { FLOWER_KINDS, paperFlower } from './paperflower.js';
 
 /**
  * The plant is folded, not cut flat: origami. Every shape is split into the
@@ -668,6 +669,15 @@ function program(gl, vs, fs) {
   return p;
 }
 
+/** A closed outline as a path. */
+function polyPath(pts) {
+  const p = new Path2D();
+  p.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) p.lineTo(pts[i].x, pts[i].y);
+  p.closePath();
+  return p;
+}
+
 const canvasOf = (w, h) => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h)
   : Object.assign(document.createElement('canvas'), { width: w, height: h }));
 
@@ -773,7 +783,12 @@ class Sketch extends Renderer2D {
     // as each finishes opening. Kept, a head that had just opened was missing
     // until the next step.
     if (reveal) this.plantKey = null;
-    this.ensurePlant(plant, now);
+    // The flowers are not cut with the plant: each is made of paper petals
+    // and stuck on after it (paperflower.js). The plant is built without them.
+    const bare = { ...plant, sections: plant.sections.map((sc) => ({ ...sc, nodes: sc.nodes.filter((n) => !FLOWER_KINDS.has(n.kind)) })) };
+    const flowers = [];
+    for (const sc of plant.sections) for (const n of sc.nodes) if (FLOWER_KINDS.has(n.kind)) flowers.push({ section: sc, node: n });
+    this.ensurePlant(bare, now);
     const v = this.view(cam, time);
     const s0 = v.s(0);
     this.anchor = [v.X(0, s0), v.Y(0, s0)];
@@ -853,6 +868,21 @@ class Sketch extends Renderer2D {
     let pn = 0;
     this.plantId = (over) => { if (!over) pn++; return `rgb(${(pn >> 8) & 255},${pn & 255},255)`; };
     try { this.drawPlant(pi, v); } finally { this.plantId = null; }
+    // then the flowers, petal by petal, each petal a piece of its own
+    v.at(pc, 0);
+    v.at(pi, 0);
+    for (const f of flowers) {
+      const pieces = this.flowerPieces(plant, f.section, f.node);
+      if (!pieces) continue;
+      for (const pc0 of pieces) {
+        const path = polyPath(pc0.pts);
+        pc.fillStyle = this.plantColour(pc0.ink, 0);
+        pc.fill(path);
+        pn++;
+        pi.fillStyle = `rgb(${(pn >> 8) & 255},${pn & 255},255)`;
+        pi.fill(path);
+      }
+    }
     const colour = (ink, over) => this.plantColour(ink, over);
     const opts = { heavy: 0, line: 0, lineColour: 'rgba(0,0,0,0)', colour, marks: 0 };
     // The pieces are the stem's only. A head is built at a size that depends on
@@ -911,7 +941,8 @@ class Sketch extends Renderer2D {
     this.heads = [];
     this.headLift = 0;
     for (const { section, node, open } of opening.slice(0, 4)) {
-      const shapes = buildFlatPlant({ ...plant, tips: [], sections: [{ ...section, segments: [], nodes: [node] }] }, null, 'all', this.plantOpts);
+      const flower = FLOWER_KINDS.has(node.kind);
+      const shapes = flower ? [] : buildFlatPlant({ ...plant, tips: [], sections: [{ ...section, segments: [], nodes: [node] }] }, null, 'all', this.plantOpts);
       const e = 1 - Math.pow(1 - open, 3);
       const away = 1 - e;
       const side = (node.seed & 1) ? 1 : -1;
@@ -926,7 +957,16 @@ class Sketch extends Renderer2D {
         c.translate(-cx, -cy);
       };
       place(hc);
-      drawPlantLive(hc, shapes, opts);
+      if (flower) {
+        // a paper flower is put together a petal at a time: the stalk, then
+        // the petals round, then its centre
+        const pieces = this.flowerPieces(plant, section, node) || [];
+        const upTo = Math.ceil(pieces.length * Math.min(1, open * 1.15));
+        for (const pc0 of pieces.slice(0, upTo)) {
+          hc.fillStyle = this.plantColour(pc0.ink, 0);
+          hc.fill(polyPath(pc0.pts));
+        }
+      } else drawPlantLive(hc, shapes, opts);
       this.heads.push({ place, shapes });
       this.headLift = Math.max(this.headLift, away);
     }
@@ -949,6 +989,20 @@ class Sketch extends Renderer2D {
       h.place(hf);
       drawFolds(hf, h.shapes, s0);
     }
+  }
+
+  /** A head's paper flower, made once (from the head as built at its full size) and kept. */
+  flowerPieces(plant, section, node) {
+    if (!this.flowerCache) this.flowerCache = new Map();
+    const key = `${section.step}|${node.seed}|${node.kind}|${node.size.toFixed(2)}|${node.x.toFixed(1)}|${node.y.toFixed(1)}`;
+    let f = this.flowerCache.get(key);
+    if (f === undefined) {
+      const shapes = buildFlatPlant({ ...plant, tips: [], sections: [{ ...section, segments: [], nodes: [node] }] }, null, 'all', this.plantOpts);
+      f = paperFlower(node, shapes);
+      if (this.flowerCache.size > 400) this.flowerCache.clear();
+      this.flowerCache.set(key, f);
+    }
+    return f;
   }
 
   /** A canvas of the screen's size, kept by name. */
