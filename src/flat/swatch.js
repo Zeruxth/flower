@@ -11,9 +11,9 @@
 //
 //   crochet  a basket of real cotton: every colour is a shade of Scheepjes
 //            Catona, sampled from its shade card (2026), the yarn most
-//            crochet pictures are worked in. Three baskets: granny (clear,
-//            bright, the default), cotton (soft, natural), boho (sage, teal,
-//            rust, sand); ?yarn= picks one, for comparing
+//            crochet pictures are worked in. Three baskets: boho (sage, teal,
+//            rust, sand; the default), dusk (plum, indigo, goldenrod) and
+//            tide (eucalyptus, lagoon, coral); ?yarn= picks one
 //   clay     candy plasticine: a lilac meadow, mint trees, a peach sky
 //   collage  cut paper, three ways (?paper=): news (newsprint, blue-grey,
 //            ultramarine, black, one red; the default), noir (black paper,
@@ -39,61 +39,7 @@ const ANCHORS = {
 };
 
 export const SWATCHES = {
-  // Scheepjes Catona: cotton
-  'crochet-cotton': {
-    green: '#7e9e67', // 212 Sage Green
-    darkGreen: '#59775c', // 102 Eucalyptus
-    lime: '#89c55b', // 513 Apple Granny
-    teal: '#096256', // 094 Vintage Teal
-    sky: '#b7dae1', // 173 Bluebell
-    blue: '#5374a1', // 261 Capri Blue
-    deepBlue: '#26435b', // 164 Light Navy
-    navy: '#1f2f57', // 527 Midnight
-    lilac: '#c5c6d3', // 399 Lilac Mist
-    violet: '#6c5182', // 113 Delphinium
-    plum: '#2f263c', // 085 Fig
-    pink: '#ec86af', // 519 Freesia
-    blush: '#f0bfc6', // 246 Icy Pink
-    coral: '#f0885d', // 410 Rich Coral
-    red: '#d32b18', // 390 Poppy Rose
-    rust: '#ab3921', // 388 Rust
-    orange: '#f59233', // 411 Sweet Orange
-    yellow: '#edcb39', // 077 Goldenrod
-    sand: '#d8c293', // 078 Chai Latte
-    darkSand: '#cb9550', // 179 Topaz
-    brown: '#7b4c2e', // 157 Root Beer
-    cream: '#efe8d0', // 130 Old Lace
-    olive: '#5c6645', // 097 Cactus
-    bark: '#71442f', // 109 Cocoa Pod
-  },
-  // Scheepjes Catona: granny
-  'crochet-granny': {
-    green: '#4bab57', // 389 Apple Green
-    darkGreen: '#157b46', // 099 Pine
-    lime: '#8acb42', // 116 Celery
-    teal: '#0ea29d', // 091 Bright Teal
-    sky: '#79cbd4', // 397 Cyan
-    blue: '#165e9c', // 201 Electric Blue
-    deepBlue: '#2a6aa0', // 087 Cobalt
-    navy: '#1f2f57', // 527 Midnight
-    lilac: '#c8a2c2', // 520 Lavendar
-    violet: '#783b6d', // 282 Ultraviolet
-    plum: '#2f263c', // 085 Fig
-    pink: '#de3e71', // 114 Shocking Pink
-    blush: '#f3b2c6', // 222 Tulip
-    coral: '#ed562a', // 189 Royal Orange
-    red: '#d41e24', // 115 Hot Red
-    rust: '#be3b22', // 081 Clay Red
-    orange: '#ef6724', // 281 Tangarine
-    yellow: '#f6de2c', // 280 Lemon
-    sand: '#f3da7e', // 403 Lemonade
-    darkSand: '#f5b02f', // 208 Yellow Gold
-    brown: '#7b4c2e', // 157 Root Beer
-    cream: '#eeeade', // 105 Bridal White
-    olive: '#60a12c', // 117 Basil
-    bark: '#71442f', // 109 Cocoa Pod
-  },
-  // Scheepjes Catona: boho
+  // Scheepjes Catona, by shade number and name
   'crochet-boho': {
     green: '#7e9e67', // 212 Sage Green
     darkGreen: '#3b6760', // 391 Deep Ocean
@@ -119,6 +65,60 @@ export const SWATCHES = {
     cream: '#e3dabd', // 505 Linen
     olive: '#5c6645', // 097 Cactus
     bark: '#604c3f', // 507 Chocolate
+  },
+  // berry and ink: plum ground, a lilac-grey sky, goldenrod for a sun
+  'crochet-dusk': {
+    green: '#9a6880', // 240 Amethyst
+    darkGreen: '#52366d', // 521 Deep Violet
+    lime: '#a87715', // 118 Golden Wheat
+    teal: '#19677c', // 400 Petrol Blue
+    sky: '#c5c6d3', // 399 Lilac Mist
+    blue: '#5374a1', // 261 Capri Blue
+    deepBlue: '#1f2f57', // 527 Midnight
+    navy: '#2f263c', // 085 Fig
+    lilac: '#d6b1cf', // 226 Light Orchid
+    violet: '#7c284b', // 128 Tyrian Purple
+    plum: '#562b3d', // 394 Shadow Purple
+    pink: '#c77692', // 398 Colonial Rose
+    blush: '#e4cbe0', // 084 Soft Bloom
+    coral: '#c84250', // 258 Rosewood
+    red: '#871931', // 517 Ruby
+    rust: '#a9503c', // 504 Brick red
+    orange: '#c2681c', // 383 Ginger Gold
+    yellow: '#edcb39', // 077 Goldenrod
+    sand: '#c7bea4', // 248 Champagne
+    darkSand: '#aa886d', // 506 Caramel
+    brown: '#71442f', // 109 Cocoa Pod
+    cream: '#efe8d0', // 130 Old Lace
+    olive: '#575043', // 387 Dark Olive
+    bark: '#3a2f29', // 111 Cacoa Bean
+  },
+  // the seaside: eucalyptus and lagoon, a pale blue sky, coral and primrose
+  'crochet-tide': {
+    green: '#59775c', // 102 Eucalyptus
+    darkGreen: '#293e31', // 525 Fir
+    lime: '#acc7aa', // 402 Silver Green
+    teal: '#0ea29d', // 091 Bright Teal
+    sky: '#b7dae1', // 173 Bluebell
+    blue: '#33737e', // 089 Lagoon
+    deepBlue: '#19677c', // 400 Petrol Blue
+    navy: '#15202e', // 124 Ultramarine
+    lilac: '#c5c6d3', // 399 Lilac Mist
+    violet: '#5374a1', // 261 Capri Blue
+    plum: '#383c3b', // 075 Storm Cloud
+    pink: '#f3a193', // 264 Light Coral
+    blush: '#f4d3bc', // 263 Petal Peach
+    coral: '#f0885d', // 410 Rich Coral
+    red: '#e65752', // 252 Watermelon
+    rust: '#a9503c', // 504 Brick red
+    orange: '#f59233', // 411 Sweet Orange
+    yellow: '#f6de72', // 522 Primrose
+    sand: '#e7ce97', // 404 English Tea
+    darkSand: '#d89971', // 502 Camel
+    brown: '#87735c', // 254 Moon Rock
+    cream: '#e9e7e1', // 106 Snow White
+    olive: '#626663', // 242 Metal Grey
+    bark: '#464c51', // 393 Charcoal
   },
   clay: {
     green: '#c3a9ec', darkGreen: '#5fbfa5', lime: '#a6e3c4', teal: '#5fc7c0',

@@ -27,7 +27,7 @@ import { recolourer, srgbRecolourer, SWATCHES } from '../flat/swatch.js';
 
 // the yarn basket: the place's inks and the plant's swapped for real yarns (flat/swatch.js), exactly
 const ASKED = 'crochet-' + new URLSearchParams(globalThis.location?.search || '').get('yarn');
-const WAY = SWATCHES[ASKED] ? ASKED : 'crochet-granny';
+const WAY = SWATCHES[ASKED] ? ASKED : 'crochet-boho';
 const YARN_LIN = recolourer(WAY, { exact: true });
 const YARN_SRGB = srgbRecolourer(WAY, { exact: true });
 
