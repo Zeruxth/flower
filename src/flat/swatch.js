@@ -15,8 +15,10 @@
 //            bright, the default), cotton (soft, natural), boho (sage, teal,
 //            rust, sand); ?yarn= picks one, for comparing
 //   clay     candy plasticine: a lilac meadow, mint trees, a peach sky
-//   collage  cut paper, constructivist: newsprint, kraft, black, signal red,
-//            ultramarine, ochre
+//   collage  cut paper, three ways (?paper=): news (newsprint, blue-grey,
+//            ultramarine, black, one red; the default), noir (black paper,
+//            whites and greys, gold and red) and kraft (a brown paper bag,
+//            white, black, one green). None of them the yarns' warm earth.
 //
 // (Coloured pencil keeps its own palette in pencil.js: two pencils, blue and
 // red.) The swap is done on a colour, not on a pixel: once for an ink, a
@@ -127,15 +129,39 @@ export const SWATCHES = {
     sand: '#ffd9b0', darkSand: '#f5b48a', brown: '#9a6a5a', cream: '#fff3e3',
     olive: '#4fae95', bark: '#8a5a50',
   },
-  collage: {
-    green: '#c2925a', darkGreen: '#2a3fa0', lime: '#d9a427', teal: '#2a3fa0',
-    sky: '#e3d9c3', blue: '#2a3fa0', deepBlue: '#d6c9aa', navy: '#1e1c1a',
-    lilac: '#a8a49a', violet: '#59564f', plum: '#1e1c1a',
-    pink: '#e0605a', blush: '#e7b8a0', coral: '#d8452a',
-    red: '#c8281c', rust: '#8f2a1a', orange: '#d9631e', yellow: '#e0b030',
-    sand: '#dccfae', darkSand: '#bf8f55', brown: '#23211f', cream: '#efe8d6',
-    olive: '#3a3732', bark: '#2a2724',
+  // Collage: three papers to choose from (?paper=), none of them the yarns'
+  // warm earth or orange sky, nor the print's greens and blues.
+  // news: newsprint and blue-grey card, ultramarine, black, one red
+  'collage-news': {
+    green: '#9eadb3', darkGreen: '#2a3fa0', lime: '#c9d0cf', teal: '#24508f',
+    sky: '#ddd8cb', blue: '#2a3fa0', deepBlue: '#bcc3cc', navy: '#1b1d24',
+    lilac: '#aab0c2', violet: '#4a5180', plum: '#1b1d24',
+    pink: '#d32f36', blush: '#cdc7d2', coral: '#d7d2c4',
+    red: '#c8281c', rust: '#8f2a1a', orange: '#c8281c', yellow: '#2a3fa0',
+    sand: '#e2ddcf', darkSand: '#b7b1a2', brown: '#1e1d1c', cream: '#efece3',
+    olive: '#3a3d45', bark: '#1e1d1c',
   },
+  // noir: black paper, the world cut from whites and greys, flowers gold and red
+  'collage-noir': {
+    green: '#56534d', darkGreen: '#dcd7ca', lime: '#a29d91', teal: '#7d8b8f',
+    sky: '#1c1c1e', blue: '#8e9aa6', deepBlue: '#232527', navy: '#0e0e10',
+    lilac: '#bab4a7', violet: '#76726a', plum: '#0e0e10',
+    pink: '#d6a838', blush: '#c9a24a', coral: '#262424',
+    red: '#cf3a2a', rust: '#9c2f22', orange: '#d6a838', yellow: '#e6c463',
+    sand: '#6b665c', darkSand: '#4a4640', brown: '#8a8478', cream: '#efe9dc',
+    olive: '#77736a', bark: '#a39d90',
+  },
+  // kraft: a brown paper bag and white paper, black, and one green
+  'collage-kraft': {
+    green: '#b98a57', darkGreen: '#7e5631', lime: '#d6b386', teal: '#2f8a57',
+    sky: '#f1eee7', blue: '#1f1d1b', deepBlue: '#dcd6ca', navy: '#1f1d1b',
+    lilac: '#cfc8bb', violet: '#6e665a', plum: '#1f1d1b',
+    pink: '#2f8a57', blush: '#ece2d8', coral: '#ebe5da',
+    red: '#2f8a57', rust: '#21663f', orange: '#2f8a57', yellow: '#1f1d1b',
+    sand: '#c9a06c', darkSand: '#a8794a', brown: '#1f1d1b', cream: '#f1eee7',
+    olive: '#5a4630', bark: '#1f1d1b',
+  },
+
 };
 
 // ------------------------------------------------------------ colour ------

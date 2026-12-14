@@ -19,7 +19,13 @@
 // sugar paper, a magazine photograph.
 
 import { unchanged, adapt } from '../gl/still.js';
-import { recolourer } from '../flat/swatch.js';
+import { recolourer, SWATCHES } from '../flat/swatch.js';
+
+// which papers it is cut from: ?paper=news, noir or kraft (flat/swatch.js)
+const PAPER = (() => {
+  const asked = 'collage-' + new URLSearchParams(globalThis.location?.search || '').get('paper');
+  return SWATCHES[asked] ? asked : 'collage-news';
+})();
 import { Renderer2D } from '../flat/renderer2d.js';
 import { buildFlatPlant } from '../flat/plant2d.js';
 import { drawPlantLive, outlineOf } from '../flat/paint.js';
@@ -691,7 +697,7 @@ class Sketch extends Renderer2D {
   constructor(canvas) {
     super(canvas);
     // cut from its own papers, not the place's inks (flat/swatch.js)
-    this.recolour = recolourer('collage');
+    this.recolour = recolourer(PAPER);
     this.line = 'rgba(0,0,0,0)';
     // the growing tip is a sprout, two small leaves, and not a bud
     this.plantOpts = { tip: 'sprout' };

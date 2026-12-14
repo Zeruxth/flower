@@ -53,8 +53,9 @@ another texture. The made looks used to wear the place's print inks, the same
 greens and blues as Illustrated; now `src/flat/swatch.js` swaps every ink a
 place or the plant is printed in for the look's own: Crochet's yarns (real
 shades, sampled from a shade card, and never dulled or shifted after), Clay's
-plasticine, and Collage's papers (newsprint, kraft, black, signal red,
-ultramarine, ochre). Coloured Pencil is two pencils, a blue for the world and a
+plasticine, and Collage's papers: three stacks, picked with `?paper=`
+(`news`, the default: newsprint, ultramarine and signal red; `noir`: black,
+bone and ochre; `kraft`: brown kraft, cream, black and green). Coloured Pencil is two pencils, a blue for the world and a
 red for the plant, where it used to share Oil's palette.
 
 ASCII and Crochet are `src/flat/crafted.js`. A look there is a material, not a

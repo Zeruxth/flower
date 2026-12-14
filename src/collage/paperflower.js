@@ -30,22 +30,23 @@ export const FLOWER_KINDS = new Set([
  * cluster: { n, spread: 'ball' | 'dome' | 'column' } of small five-petal stars.
  */
 const RECIPES = {
-  disc: { rings: [{ n: 13, L: 1.0, W: 0.2, shape: 'round' }], centre: { r: 0.3, style: 'fringe' } },
-  cup: { rings: [{ n: 6, L: 1.0, W: 0.62, shape: 'round' }, { n: 5, L: 0.72, W: 0.6, shape: 'round', turn: 0.5 }, { n: 4, L: 0.46, W: 0.62, shape: 'round', turn: 0.3 }], centre: { r: 0.15, style: 'disc' } },
-  globe: { rings: [{ n: 7, L: 1.0, W: 0.55, shape: 'round' }, { n: 6, L: 0.78, W: 0.55, shape: 'round', turn: 0.5 }, { n: 5, L: 0.56, W: 0.58, shape: 'round', turn: 0.4 }, { n: 4, L: 0.34, W: 0.62, shape: 'round', turn: 0.5 }], centre: null },
-  button: { rings: [{ n: 9, L: 1.0, W: 0.42, shape: 'round' }, { n: 8, L: 0.66, W: 0.42, shape: 'round', turn: 0.5 }], centre: { r: 0.3, style: 'disc' } },
-  pom: { rings: [{ n: 11, L: 1.0, W: 0.32, shape: 'round' }, { n: 10, L: 0.8, W: 0.32, shape: 'round', turn: 0.5 }, { n: 8, L: 0.6, W: 0.34, shape: 'round', turn: 0.5 }, { n: 6, L: 0.4, W: 0.38, shape: 'round', turn: 0.5 }], centre: null },
+  // (few petals: a flower of thirty pieces, each laid in turn, wore you out)
+  disc: { rings: [{ n: 8, L: 1.0, W: 0.26, shape: 'round' }], centre: { r: 0.32, style: 'fringe' } },
+  cup: { rings: [{ n: 5, L: 1.0, W: 0.68, shape: 'round' }, { n: 3, L: 0.62, W: 0.7, shape: 'round', turn: 0.5 }], centre: { r: 0.16, style: 'disc' } },
+  globe: { rings: [{ n: 5, L: 1.0, W: 0.66, shape: 'round' }, { n: 4, L: 0.66, W: 0.66, shape: 'round', turn: 0.5 }], centre: null },
+  button: { rings: [{ n: 6, L: 1.0, W: 0.55, shape: 'round' }], centre: { r: 0.36, style: 'disc' } },
+  pom: { rings: [{ n: 6, L: 1.0, W: 0.5, shape: 'round' }, { n: 4, L: 0.6, W: 0.55, shape: 'round', turn: 0.5 }], centre: null },
   bell: { rings: [{ n: 5, L: 1.0, W: 0.78, shape: 'broad' }], centre: { r: 0.22, style: 'fringe' } },
-  trumpet: { rings: [{ n: 5, L: 1.0, W: 0.55, shape: 'point' }, { n: 5, L: 0.55, W: 0.6, shape: 'round', turn: 0.5 }], centre: { r: 0.14, style: 'disc' } },
-  lily: { rings: [{ n: 3, L: 1.0, W: 0.38, shape: 'point' }, { n: 3, L: 0.92, W: 0.36, shape: 'point', turn: 0.5 }], centre: { r: 0.2, style: 'fringe' } },
-  star: { rings: [{ n: 8, L: 1.0, W: 0.24, shape: 'point' }], centre: { r: 0.22, style: 'disc' } },
-  spider: { rings: [{ n: 11, L: 1.0, W: 0.09, shape: 'strip' }], centre: { r: 0.16, style: 'disc' } },
+  trumpet: { rings: [{ n: 5, L: 1.0, W: 0.58, shape: 'point' }], centre: { r: 0.22, style: 'disc' } },
+  lily: { rings: [{ n: 3, L: 1.0, W: 0.4, shape: 'point' }, { n: 3, L: 0.9, W: 0.38, shape: 'point', turn: 0.5 }], centre: { r: 0.18, style: 'fringe' } },
+  star: { rings: [{ n: 6, L: 1.0, W: 0.28, shape: 'point' }], centre: { r: 0.22, style: 'disc' } },
+  spider: { rings: [{ n: 7, L: 1.0, W: 0.11, shape: 'strip' }], centre: { r: 0.18, style: 'disc' } },
   pansy: { rings: [{ n: 5, L: 0.9, W: 0.86, shape: 'broad' }], centre: { r: 0.3, style: 'blotch' } },
-  burr: { rings: [{ n: 16, L: 1.0, W: 0.16, shape: 'point' }], centre: { r: 0.52, style: 'fringe' } },
+  burr: { rings: [{ n: 9, L: 1.0, W: 0.22, shape: 'point' }], centre: { r: 0.55, style: 'fringe' } },
   drumstick: { rings: [], centre: { r: 0.85, style: 'fringe' } },
-  allium: { florets: { n: 10, spread: 'ball' } },
-  umbel: { florets: { n: 7, spread: 'dome' } },
-  spike: { florets: { n: 6, spread: 'column' } },
+  allium: { florets: { n: 4, spread: 'ball' } },
+  umbel: { florets: { n: 3, spread: 'dome' } },
+  spike: { florets: { n: 3, spread: 'column' } },
   pod: { rings: [{ n: 1, L: 1.0, W: 0.5, shape: 'round', from: -0.5 }], centre: null },
   cactus: { rings: [{ n: 3, L: 0.9, W: 0.7, shape: 'round' }], centre: { r: 0.12, style: 'disc' } },
 };
@@ -155,7 +156,7 @@ export function paperFlower(node, shapes) {
   if (recipe.florets) {
     // a cluster: small five-petal stars, each its own piece, packed into the head
     const { n, spread } = recipe.florets;
-    const fr = R * (spread === 'column' ? 0.36 : 0.42);
+    const fr = R * (spread === 'column' ? 0.46 : 0.5);
     for (let k = 0; k < n; k++) {
       let fx, fy;
       if (spread === 'column') {
@@ -171,8 +172,8 @@ export function paperFlower(node, shapes) {
       }
       const ink = tone(petalInk, 0.9 + rng() * 0.2, `f${k}`);
       const fa = rng() * Math.PI * 2;
-      for (let j = 0; j < 5; j++) {
-        pieces.push({ pts: petal(fx, fy, fa + (j / 5) * Math.PI * 2, 0, fr, fr * 0.55, 'point', rng), ink });
+      for (let j = 0; j < 4; j++) {
+        pieces.push({ pts: petal(fx, fy, fa + (j / 4) * Math.PI * 2, 0, fr, fr * 0.7, 'round', rng), ink });
       }
       pieces.push({ pts: centre(fx, fy, fr * 0.22, 'disc', rng), ink: eyeInk, centre: true });
     }
