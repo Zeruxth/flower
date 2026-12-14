@@ -27,7 +27,7 @@
 import { oklab } from '../gl/toon.js';
 
 /** The families every place's inks, and the plant's, fall into. */
-const ANCHORS = {
+export const ANCHORS = {
   green: '#35b24f', darkGreen: '#1f8a3e', lime: '#9fd65a', teal: '#2fb3a8',
   sky: '#6cb0f2', blue: '#3b5fe6', deepBlue: '#2446b8', navy: '#1d2356',
   lilac: '#b9a3f0', violet: '#6a52b8', plum: '#2b1d3a',
@@ -214,6 +214,9 @@ export function recolourer(look, { exact = false } = {}) {
 }
 
 /** The same swap for a colour in sRGB 0..1 (as the clay set and the yarn are made in). */
+/** A family's own colour, linear: an ink that a look will put in that family's colour. */
+export const anchorLinear = (name) => hexSrgb(ANCHORS[name]).map(srgbToLin);
+
 export function srgbRecolourer(look, opts) {
   const f = recolourer(look, opts);
   if (!f) return null;

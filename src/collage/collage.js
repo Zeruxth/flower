@@ -19,7 +19,7 @@
 // sugar paper, a magazine photograph.
 
 import { unchanged, adapt } from '../gl/still.js';
-import { recolourer, SWATCHES } from '../flat/swatch.js';
+import { recolourer, SWATCHES, anchorLinear } from '../flat/swatch.js';
 
 // which papers it is cut from: ?paper=news, noir or kraft (flat/swatch.js)
 const PAPER = (() => {
@@ -147,6 +147,13 @@ function drawFolds(ctx, shapes, px = 1) {
  * comes folded in half and opens out.
  */
 const PIECES = 4;
+/**
+ * Exposures a second. Everything in the collage is shot this way, not only the
+ * plant: the camera's moves, the birds, the waves. Each is moved by hand
+ * between exposures, and a camera that glided smoothly over paper that jumped
+ * gave the trick away.
+ */
+const FPS = 8;
 /** How much of a section's time its stem takes; the flowers have the rest. */
 const STEM_SHARE = 0.6;
 
@@ -160,6 +167,7 @@ uniform sampler2D uWorld;
 uniform sampler2D uPlant;
 uniform sampler2D uNew;    // the piece being laid down now
 uniform float uLift;       // how far off the page it still is, 0..1
+uniform float uExposure;   // this exposure's light, a hair off the last's
 uniform sampler2D uHeads;  // the heads that are opening, drawn flat
 uniform sampler2D uFold;   // how much light each facet of the plant catches
 uniform sampler2D uHeadFold;
@@ -658,7 +666,7 @@ void main() {
   col *= 0.985 + 0.03 * (fbm(p * 0.006) - 0.5);
   col *= 1.03 - 0.03 * uv.x - 0.05 * uv.y;
   col *= 1.0 - 0.16 * pow(clamp(length(uv - 0.5) * 1.25, 0.0, 1.0), 2.6);
-  outColour = vec4(clamp(col, 0.0, 1.0), 1.0);
+  outColour = vec4(clamp(col * uExposure, 0.0, 1.0), 1.0);
 }`;
 
 function program(gl, vs, fs) {
@@ -743,12 +751,12 @@ class Sketch extends Renderer2D {
     let now = null;
     let prev = null;
     let u = 1;
-    // Shot on twos, as cut-out animation is: the picture holds for a twelfth of
-    // a second and then jumps. Smooth motion is what a computer does; paper
-    // moved by hand between exposures moves like this.
+    // Shot an exposure at a time, as cut-out animation is: the picture holds
+    // for an eighth of a second and then jumps. Smooth motion is what a
+    // computer does; paper moved by hand between exposures moves like this.
     this.frameNo = 0;
     if (reveal && reveal.progress < 1) {
-      const held = Math.round((this.growMs || 4400) / 1000 * 12);
+      const held = Math.round((this.growMs || 4400) / 1000 * FPS);
       this.frameNo = Math.floor(reveal.progress * held);
       reveal = { ...reveal, progress: this.frameNo / held };
     }
@@ -1045,10 +1053,35 @@ class Sketch extends Renderer2D {
     if (f === undefined) {
       const shapes = buildFlatPlant({ ...plant, tips: [], sections: [{ ...section, segments: [], nodes: [node] }] }, null, 'all', this.plantOpts);
       f = paperFlower(node, shapes);
+      if (f) this.contrastCentre(f);
       if (this.flowerCache.size > 400) this.flowerCache.clear();
       this.flowerCache.set(key, f);
     }
     return f;
+  }
+
+  /**
+   * A centre cut from the same paper as its flower is not there: in these
+   * papers a red flower's eye and its petals can both come out red. Then the
+   * centre is cut from whichever of the stack's darkest, palest and other
+   * papers stands furthest from the flower.
+   */
+  contrastCentre(pieces) {
+    const head = pieces.find((p) => !p.centre && !p.stalk);
+    if (!head) return;
+    const rgb = (ink) => (this.recolour ? this.recolour(ink.rgb) : ink.rgb);
+    const far = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+    const hc = rgb(head.ink);
+    for (const p of pieces) {
+      if (!p.centre || far(rgb(p.ink), hc) > 0.45) continue;
+      let best = null, bd = -1;
+      for (const name of ['navy', 'cream', 'yellow', 'blue']) {
+        const ink = { rgb: anchorLinear(name), hex: `paper-${name}` };
+        const d = far(rgb(ink), hc);
+        if (d > bd) { bd = d; best = ink; }
+      }
+      p.ink = best;
+    }
   }
 
   /** A canvas of the screen's size, kept by name. */
@@ -1131,10 +1164,25 @@ export class RendererCollage {
   setWorld(...a) { this.sketch.setWorld(...a); }
 
   render(plant, cam, time, sections, reveal = null) {
+    const was = this.canvas.width + 'x' + this.canvas.height;
     this.resize();
+    if (was !== this.canvas.width + 'x' + this.canvas.height) this.stillKey = null;
+    // Between exposures nothing moves: the last one stays on the screen. (A
+    // frame that must be drawn, a capture or a resize, clears stillKey.)
+    const shot = Math.floor(time * FPS / 1000);
+    if (this.stillKey != null && shot === this.shot) { adapt(this, time, false); return; }
+    // (and drawn again within one, it is the same exposure: the camera where it
+    // was when it was taken, and the clock at its start)
+    if (shot !== this.shot || !this.heldCam) this.heldCam = { ...cam };
+    this.shot = shot;
+    cam = this.heldCam;
+    time = (shot * 1000) / FPS;
     const still = unchanged(this, plant, cam, reveal);
     adapt(this, time, !still);
     if (still) return;
+    // and the light is never quite the same twice: each exposure a touch
+    // brighter or darker than the last, as a lamp over an animation table is
+    this.exposure = 1 + (Math.sin(shot * 12.9898) * 43758.5453 % 1) * 0.025;
     this.sketch.render(plant, cam, time, sections, reveal);
     const gl = this.gl;
     gl.viewport(0, 0, this.pw, this.ph);
@@ -1158,6 +1206,7 @@ export class RendererCollage {
     gl.uniform1i(gl.getUniformLocation(this.prog, 'uLayer'), 2);
     gl.uniform1i(gl.getUniformLocation(this.prog, 'uNew'), 3);
     gl.uniform1f(gl.getUniformLocation(this.prog, 'uLift'), this.sketch.lift || 0);
+    gl.uniform1f(gl.getUniformLocation(this.prog, 'uExposure'), this.exposure || 1);
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, this.texHeads);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.sketch.headSheet);

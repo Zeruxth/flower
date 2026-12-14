@@ -36,6 +36,8 @@ const mod = (a, n) => ((a % n) + n) % n;
 
 /** One knitted stitch, in CSS pixels. */
 const STITCH = [6.5, 4.75];
+/** How long a whole new piece takes to knit up over the old one, bottom to top. */
+const KNIT_MS = 900;
 
 /** HSL (degrees, percent, percent) to sRGB 0..1. */
 function rgbOf(h, s, l) {
@@ -143,15 +145,19 @@ const CLOTH_FS = `${COMMON}
 uniform sampler2D uCells;
 uniform sampler2D uPlant;   // the plant, a stitch a texel; clear where it is not
 uniform vec2 uOrigin;   // where cell (0,0) starts, in device pixels from the top left
+uniform sampler2D uCellsOld;   // the piece being knitted over, and where it lay
+uniform sampler2D uPlantOld;
+uniform vec2 uOriginOld;
+uniform float uKnit;    // how many rows of the new piece are done, from the bottom; < 0 all of them
 uniform vec2 uCell;     // a stitch, in device pixels
 uniform vec2 uRes;
 out vec4 outColour;
 ivec2 texel(vec2 who, ivec2 size) {
   return clamp(ivec2(int(who.x), -int(who.y) - 1), ivec2(0), size - 1);
 }
-void main() {
-  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  vec2 q = (px - uOrigin) / uCell;
+/** The cloth at px, knitted from the given stitches laid from origin; ci the stitch it is. */
+vec3 cloth(vec2 px, vec2 origin, sampler2D cells, sampler2D plant, out ivec2 ci) {
+  vec2 q = (px - origin) / uCell;
   vec2 m = vec2(q.x, -q.y * uRow);                  // y up the work, in stitch widths
   // Knitted cloth never lies true: the columns wander and the rows sag a little.
   m += vec2(vnoise(m * 0.11 + 3.0) - 0.5, vnoise(m * 0.09 + 17.0) - 0.5) * 0.55;
@@ -165,14 +171,16 @@ void main() {
 
   // A stitch is one yarn, and the stitch is its V, not a square: so where two
   // colours meet, they meet along the legs.
-  ivec2 size = textureSize(uCells, 0);
-  ivec2 ci = texel(who, size);
-  vec3 dye = toLinear(texelFetch(uCells, ci, 0).rgb);
+  ivec2 size = textureSize(cells, 0);
+  ci = texel(who, size);
+  vec3 dye = toLinear(texelFetch(cells, ci, 0).rgb);
   // (the yarns are the shade card's, as photographed: they are not dulled again)
-  vec4 pl = texelFetch(uPlant, ci, 0);
+  vec4 pl = texelFetch(plant, ci, 0);
   float bulk = step(0.5, pl.a);
   if (bulk > 0.5) {
     dye = toLinear(pl.rgb);
+    // the stitch on the needle: just made, not yet pulled down into the row
+    if (pl.a < 0.95) dye *= 1.22;
   }
   // the dye does not take evenly: it drifts along the yarn, which runs with the row
   dye *= 0.94 + 0.12 * vnoise(vec2(who.x * 0.35 + who.y * 13.7, who.y * 0.5));
@@ -184,13 +192,35 @@ void main() {
   // The plant is the same cloth in another yarn. It sits a hair fuller than
   // the ground, enough to lay a little shade on the stitches down-light of it.
   if (bulk < 0.5) {
-    float a = texelFetch(uPlant, clamp(ci + ivec2(-1, -1), ivec2(0), size - 1), 0).a;
-    float b = texelFetch(uPlant, clamp(ci + ivec2(-1, 0), ivec2(0), size - 1), 0).a;
-    float d2 = texelFetch(uPlant, clamp(ci + ivec2(0, -1), ivec2(0), size - 1), 0).a;
+    float a = texelFetch(plant, clamp(ci + ivec2(-1, -1), ivec2(0), size - 1), 0).a;
+    float b = texelFetch(plant, clamp(ci + ivec2(-1, 0), ivec2(0), size - 1), 0).a;
+    float d2 = texelFetch(plant, clamp(ci + ivec2(0, -1), ivec2(0), size - 1), 0).a;
     c *= 1.0 - 0.16 * max(a, max(b, d2));
   }
   // cloth never lies quite flat
   c *= 0.88 + 0.24 * vnoise(m * 0.05 + 11.0);
+  return c;
+}
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  ivec2 ci;
+  vec3 c = cloth(px, uOrigin, uCells, uPlant, ci);
+  // A new view is a new piece of knitting, worked up from the bottom over the
+  // old one a row at a time, each row along and the next back: what is above
+  // the row on the needles is still the piece before.
+  if (uKnit >= 0.0) {
+    ivec2 size = textureSize(uCells, 0);
+    float row = float(size.y - 1 - ci.y);
+    float along = float(ci.x) / float(size.x);
+    if (mod(row, 2.0) > 0.5) along = 1.0 - along;
+    if (row + along >= uKnit) {
+      ivec2 co;
+      c = cloth(px, uOriginOld, uCellsOld, uPlantOld, co);
+      // and the last row done stands a little proud of what it is knitted onto
+    } else if (row + along > uKnit - 1.0) {
+      c *= 1.12;
+    }
+  }
   vec2 sc = px / uRes - 0.5;
   c *= 1.0 - smoothstep(0.35, 0.95, length(sc * vec2(1.0, 1.15))) * 0.30;
   outColour = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
@@ -237,6 +267,15 @@ export class RendererYarn {
     };
     this.tex = texture();
     this.plantTex = texture();
+    // the piece before, kept while a new one is knitted up over it
+    this.texOld = texture();
+    this.plantTexOld = texture();
+    // Knitting does not glide. When the view has to move, the camera cuts to
+    // where it is going (main.js) and the new view is knitted up over the old,
+    // row by row; and the growth is knitted in after it, stitch by stitch, so
+    // it takes longer than the other looks'.
+    this.cameraCuts = true;
+    this.growMs = 4200;
     this.plantCells = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(8, 8) : document.createElement('canvas');
     this.resize();
   }
@@ -277,9 +316,42 @@ export class RendererYarn {
     const gx = Math.round(mod((v.W / 2 - v.ex * v.zoom) * d, cw));
     const gy = Math.round(mod((v.H / 2 + v.lookY * v.zoom) * d, ch));
     const grid = { cw, ch, gx, gy, cols: Math.ceil(this.pw / cw) + 2, rows: Math.ceil(this.ph / ch) + 2, x0: gx - cw, y0: gy - ch };
-    flat.drawCells(v, time, plant, grid);
 
-    this.drawPlantCells(plant, reveal, v, grid);
+    // Has the view jumped? Then the piece on the needles is a new one, and the
+    // one there now is kept to be knitted over. (Moved by the player's own
+    // hand it is not knitted: it goes where it is put. Nor is a new size.)
+    const size = `${this.pw}x${this.ph}`;
+    const camKey = `${cam.x.toFixed(2)}|${cam.y.toFixed(2)}|${cam.zoom.toFixed(4)}`;
+    if (cam.free || size !== this.sizeKey) this.knitFrom = null;
+    else if (this.camKey !== undefined && camKey !== this.camKey && this.lastGrid) {
+      [this.tex, this.texOld] = [this.texOld, this.tex];
+      [this.plantTex, this.plantTexOld] = [this.plantTexOld, this.plantTex];
+      this.originOld = [this.lastGrid.x0, this.lastGrid.y0];
+      this.knitFrom = time;
+      this.knitEnd = time + KNIT_MS;
+    }
+    this.camKey = camKey;
+    this.sizeKey = size;
+    this.lastGrid = grid;
+    let knit = -1;
+    if (this.knitFrom != null) {
+      knit = ((time - this.knitFrom) / KNIT_MS) * (grid.rows + 1);
+      if (knit >= grid.rows + 1) { knit = -1; this.knitFrom = null; }
+    }
+
+    // How much of the growth is knitted in: evenly, a stitch at a time (the
+    // progress is eased for the other looks; knitting keeps its pace), and
+    // only once the view it is knitted into is done.
+    let q = 1;
+    if (reveal) {
+      const raw = 1 - Math.pow(1 - Math.min(1, Math.max(0, reveal.progress)), 1 / 2.2);
+      const start = time - raw * this.growMs;
+      const from = this.knitEnd && this.knitEnd > start ? this.knitEnd : start;
+      q = Math.min(1, Math.max(0, (time - from) / (start + this.growMs - from)));
+    }
+
+    flat.drawCells(v, time, plant, grid);
+    this.drawPlantCells(plant, reveal, v, grid, q);
 
     gl.viewport(0, 0, this.pw, this.ph);
     gl.disable(gl.DEPTH_TEST);
@@ -292,13 +364,23 @@ export class RendererYarn {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, flat.cells);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.texOld);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.plantTexOld);
     gl.useProgram(this.cloth);
-    gl.uniform1i(gl.getUniformLocation(this.cloth, 'uCells'), 0);
-    gl.uniform1i(gl.getUniformLocation(this.cloth, 'uPlant'), 1);
-    gl.uniform2f(gl.getUniformLocation(this.cloth, 'uOrigin'), grid.x0, grid.y0);
-    gl.uniform2f(gl.getUniformLocation(this.cloth, 'uCell'), cw, ch);
-    gl.uniform2f(gl.getUniformLocation(this.cloth, 'uRes'), this.pw, this.ph);
-    gl.uniform1f(gl.getUniformLocation(this.cloth, 'uRow'), ch / cw);
+    const u = (n) => gl.getUniformLocation(this.cloth, n);
+    gl.uniform1i(u('uCells'), 0);
+    gl.uniform1i(u('uPlant'), 1);
+    gl.uniform1i(u('uCellsOld'), 2);
+    gl.uniform1i(u('uPlantOld'), 3);
+    gl.uniform2f(u('uOrigin'), grid.x0, grid.y0);
+    const oo = this.originOld || [grid.x0, grid.y0];
+    gl.uniform2f(u('uOriginOld'), oo[0], oo[1]);
+    gl.uniform1f(u('uKnit'), knit);
+    gl.uniform2f(u('uCell'), cw, ch);
+    gl.uniform2f(u('uRes'), this.pw, this.ph);
+    gl.uniform1f(u('uRow'), ch / cw);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     const qa = gl.getAttribLocation(this.cloth, 'aPos');
     gl.enableVertexAttribArray(qa);
@@ -308,11 +390,65 @@ export class RendererYarn {
   }
 
   /**
+   * The plant's stitches, with the growth knitted in `q` of the way: the
+   * stitches it changes, taken in the order they are knitted (up the rows from
+   * the bottom, each row along and the next back), and the first q of them
+   * done. The one just made is marked, to be drawn still on the needle.
+   */
+  drawPlantCells(plant, reveal, v, g, q = 1) {
+    if (!reveal || q >= 1) { this.paintPlantCells(plant, reveal, v, g); return; }
+    const out = this.plantCells;
+    const oc = out.getContext('2d', { willReadFrequently: true });
+    const key = [plant.sections.length, reveal.step, g.x0, g.y0, g.cols, g.rows, v.zoom.toFixed(4), v.ex.toFixed(2), v.lookY.toFixed(2)].join('|');
+    if (this.knitKey !== key) {
+      this.knitKey = key;
+      this.paintPlantCells(plant, { ...reveal, progress: 1 }, v, g);
+      const full = oc.getImageData(0, 0, out.width, out.height);
+      this.paintPlantCells(plant, { ...reveal, progress: 0 }, v, g);
+      const base = oc.getImageData(0, 0, out.width, out.height);
+      const order = [];
+      const W = out.width, H = out.height;
+      // Only the new section is knitted in. The rest of the plant changes too
+      // as it grows (an old stem thickens a stitch), and that is simply so.
+      const sec = plant.sections.find((sc) => sc.step === reveal.step);
+      const b = sec && sec.bounds;
+      const d = this.dpr;
+      const X = (x) => ((v.W / 2 + (x - v.ex) * v.zoom) * d - g.x0) / g.cw;
+      const Y = (y) => ((v.H / 2 - (y - v.lookY) * v.zoom) * d - g.y0) / g.ch;
+      const box = b ? [Math.floor(X(b.minX)), Math.ceil(X(b.maxX)), Math.floor(Y(b.maxY)), Math.ceil(Y(b.minY))] : null;
+      for (let i = 0; i < W * H; i++) {
+        const o = i * 4;
+        if (full.data[o + 3] !== base.data[o + 3] || full.data[o] !== base.data[o]
+          || full.data[o + 1] !== base.data[o + 1] || full.data[o + 2] !== base.data[o + 2]) {
+          const x = i % W, y = Math.floor(i / W), row = H - 1 - y;
+          if (box && (x < box[0] || x > box[1] || y < box[2] || y > box[3])) {
+            for (let c = 0; c < 4; c++) base.data[o + c] = full.data[o + c];
+            continue;
+          }
+          order.push([row * W + (row % 2 ? W - 1 - x : x), i]);
+        }
+      }
+      order.sort((a, b) => a[0] - b[0]);
+      this.knitting = { full, base, order: order.map((o) => o[1]), frame: new ImageData(W, H) };
+    }
+    const { full, base, order, frame } = this.knitting;
+    frame.data.set(base.data);
+    const n = Math.floor(order.length * q);
+    for (let j = 0; j < n; j++) {
+      const o = order[j] * 4;
+      frame.data[o] = full.data[o]; frame.data[o + 1] = full.data[o + 1];
+      frame.data[o + 2] = full.data[o + 2]; frame.data[o + 3] = full.data[o + 3];
+    }
+    if (n > 0 && frame.data[order[n - 1] * 4 + 3] > 200) frame.data[order[n - 1] * 4 + 3] = 235;
+    oc.putImageData(frame, 0, 0);
+  }
+
+  /**
    * The plant as stitches: drawn at one texel a stitch, so whatever it covers
    * is whole stitches of the cloth and nothing between. A stem is a few
    * stitches wide, a flower a handful of rounds of them.
    */
-  drawPlantCells(plant, reveal, v, g) {
+  paintPlantCells(plant, reveal, v, g) {
     // Drawn three times the size and then one sample taken per stitch: a
     // stitch is one yarn or another, never a blend of the two beside it.
     const S = 3;

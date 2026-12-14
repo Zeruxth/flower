@@ -1,17 +1,15 @@
 // Paper flowers, for the collage.
 //
-// A flower in a collage is not a drawing of a flower cut out in one piece: it
-// is made the way paper flowers are made. Every petal is cut on its own, with
-// a few straight snips of the scissors, and they are laid down in rings round
-// a centre, the back ring first, each petal over the one before; then the
-// centre, a disc or a fringed strip rolled up, goes on top. No two petals are
-// quite the same length, angle or shade, because they were cut by hand from
-// the same sheet.
+// A flower in a collage is a cut-out: the whole head scissored out of one
+// sheet in a single outline, petals and all, in a few straight snips round
+// each petal, the way Matisse cut his; and its centre a second, smaller piece
+// stuck on top. No two petals are quite the same length, because they were
+// cut by hand.
 //
-// What kind of head it is decides the recipe (a daisy is one ring of long
-// petals, a rose three rings of round ones, an allium a ball of small stars),
-// and the head as the other looks build it decides where it is, how big, and
-// its colours: the petals take its largest ink, the centre its eye's.
+// What kind of head it is decides the cut (a daisy is eight long petals with
+// gaps between them, a rose five round ones, an allium a scalloped ball), and
+// the head as the other looks build it decides where it is, how big, and its
+// colours: the head takes its largest ink, the centre its eye's.
 
 import { outlineOf } from '../flat/paint.js';
 import { makeRng } from '../rng.js';
@@ -24,63 +22,77 @@ export const FLOWER_KINDS = new Set([
 ]);
 
 /**
- * How each kind is made. A ring is { n petals, L length and W width (of the
- * flower's radius), shape, turn (of a petal's spacing, against the ring
- * before) }. centre is { r, style: 'disc' | 'fringe' } or null. florets is a
- * cluster: { n, spread: 'ball' | 'dome' | 'column' } of small five-petal stars.
+ * How each kind is cut. A head is one piece of paper, cut round in one go the
+ * way a cut-out flower is (petals and all, a single outline), and its centre a
+ * second piece stuck on it: n petals round it, of a shape, cut back between
+ * them to `base` of the radius, each taking `fill` of its share of the turn
+ * (less than 1 and there is a gap of bare centre between them). `stretch` is
+ * along the way the head faces and across it. centre is { r, style } or none.
+ *
+ * (It used to be made petal by petal, two rings of them, each a shade off the
+ * next and each with its own cut edge and shadow: a flower of a dozen pieces
+ * was a busy thing and the eye did not rest on it. A cut-out flower is a
+ * silhouette, and reads at a glance.)
  */
 const RECIPES = {
-  // (few petals: a flower of thirty pieces, each laid in turn, wore you out)
-  disc: { rings: [{ n: 8, L: 1.0, W: 0.26, shape: 'round' }], centre: { r: 0.32, style: 'fringe' } },
-  cup: { rings: [{ n: 5, L: 1.0, W: 0.68, shape: 'round' }, { n: 3, L: 0.62, W: 0.7, shape: 'round', turn: 0.5 }], centre: { r: 0.16, style: 'disc' } },
-  globe: { rings: [{ n: 5, L: 1.0, W: 0.66, shape: 'round' }, { n: 4, L: 0.66, W: 0.66, shape: 'round', turn: 0.5 }], centre: null },
-  button: { rings: [{ n: 6, L: 1.0, W: 0.55, shape: 'round' }], centre: { r: 0.36, style: 'disc' } },
-  pom: { rings: [{ n: 6, L: 1.0, W: 0.5, shape: 'round' }, { n: 4, L: 0.6, W: 0.55, shape: 'round', turn: 0.5 }], centre: null },
-  bell: { rings: [{ n: 5, L: 1.0, W: 0.78, shape: 'broad' }], centre: { r: 0.22, style: 'fringe' } },
-  trumpet: { rings: [{ n: 5, L: 1.0, W: 0.58, shape: 'point' }], centre: { r: 0.22, style: 'disc' } },
-  lily: { rings: [{ n: 3, L: 1.0, W: 0.4, shape: 'point' }, { n: 3, L: 0.9, W: 0.38, shape: 'point', turn: 0.5 }], centre: { r: 0.18, style: 'fringe' } },
-  star: { rings: [{ n: 6, L: 1.0, W: 0.28, shape: 'point' }], centre: { r: 0.22, style: 'disc' } },
-  spider: { rings: [{ n: 7, L: 1.0, W: 0.11, shape: 'strip' }], centre: { r: 0.18, style: 'disc' } },
-  pansy: { rings: [{ n: 5, L: 0.9, W: 0.86, shape: 'broad' }], centre: { r: 0.3, style: 'blotch' } },
-  burr: { rings: [{ n: 9, L: 1.0, W: 0.22, shape: 'point' }], centre: { r: 0.55, style: 'fringe' } },
-  drumstick: { rings: [], centre: { r: 0.85, style: 'fringe' } },
-  allium: { florets: { n: 4, spread: 'ball' } },
-  umbel: { florets: { n: 3, spread: 'dome' } },
-  spike: { florets: { n: 3, spread: 'column' } },
-  pod: { rings: [{ n: 1, L: 1.0, W: 0.5, shape: 'round', from: -0.5 }], centre: null },
-  cactus: { rings: [{ n: 3, L: 0.9, W: 0.7, shape: 'round' }], centre: { r: 0.12, style: 'disc' } },
+  disc: { n: 8, shape: 'oblong', base: 0.3, fill: 0.62, centre: { r: 0.3, style: 'disc' } },
+  cup: { n: 5, shape: 'round', base: 0.55, centre: { r: 0.26, style: 'disc' } },
+  globe: { n: 5, shape: 'round', base: 0.62, centre: { r: 0.2, style: 'disc' } },
+  button: { n: 6, shape: 'round', base: 0.62, centre: { r: 0.38, style: 'disc' } },
+  pom: { n: 7, shape: 'round', base: 0.72, centre: null },
+  bell: { n: 3, shape: 'round', base: 0.55, stretch: [1.15, 0.9], centre: { r: 0.2, style: 'disc' } },
+  trumpet: { n: 5, shape: 'point', base: 0.6, centre: { r: 0.24, style: 'disc' } },
+  lily: { n: 6, shape: 'point', base: 0.26, centre: { r: 0.16, style: 'disc' } },
+  star: { n: 5, shape: 'point', base: 0.38, centre: { r: 0.2, style: 'disc' } },
+  spider: { n: 7, shape: 'point', base: 0.2, fill: 0.5, centre: { r: 0.2, style: 'disc' } },
+  pansy: { n: 5, shape: 'round', base: 0.5, centre: { r: 0.3, style: 'disc' } },
+  burr: { n: 12, shape: 'point', base: 0.66, centre: null },
+  drumstick: { n: 10, shape: 'round', base: 0.86, centre: null },
+  allium: { n: 9, shape: 'round', base: 0.8, centre: null },
+  umbel: { n: 7, shape: 'round', base: 0.74, stretch: [0.7, 1.15], centre: null },
+  spike: { n: 6, shape: 'round', base: 0.72, stretch: [1.5, 0.6], centre: null },
+  pod: { n: 10, shape: 'round', base: 0.95, stretch: [1.25, 0.7], centre: null },
+  cactus: { n: 3, shape: 'round', base: 0.5, centre: { r: 0.14, style: 'disc' } },
 };
 
-/** A petal's half-width along it, 0 at its base and 1 at its tip, as a fraction of its width. */
+/** A petal's reach across it, t from -1 to 1 (its two notches) through 0 (its tip): 0 at the notch, 1 at the tip. */
 const PROFILE = {
-  // (an ellipse's end: a round petal's tip is round, it does not come to a point)
-  round: (t) => Math.sqrt(Math.max(0, 1 - ((t - 0.55) / 0.55) ** 2)) * Math.min(1, 0.35 + t * 2),
-  broad: (t) => Math.sqrt(Math.max(0, 1 - ((t - 0.62) / 0.62) ** 2)) * Math.min(1, 0.3 + t * 2.2),
-  point: (t) => Math.pow(Math.sin(Math.PI * Math.pow(t, 0.9)), 0.85),
-  strip: (t) => Math.min(1, t * 5) * (1 - Math.pow(t, 8)) * 0.5,
+  round: (t) => Math.sqrt(Math.max(0, 1 - t * t)),
+  oblong: (t) => (Math.abs(t) < 0.55 ? 1 : Math.sqrt(Math.max(0, 1 - ((Math.abs(t) - 0.55) / 0.45) ** 2))),
+  point: (t) => 1 - Math.abs(t),
 };
+/** How many straight snips go round one petal: a cut-out is scissored, not drawn. */
+const SNIPS = { round: 6, oblong: 6, point: 2 };
 
 /**
- * One petal, as cut: a few straight snips round its outline (the fewer, the
- * plainer the scissors), from `r0` out along angle `a`, `L` long and `W` wide.
+ * The head's outline, cut in one go: round the centre, out along each petal
+ * and in again at the notch between it and the next, in straight snips.
  */
-function petal(cx, cy, a, r0, L, W, shape, rng) {
+function silhouette(cx, cy, R, recipe, facing, a0, rng) {
+  const { n, shape, base, fill = 1, stretch = [1, 1] } = recipe;
   const prof = PROFILE[shape] || PROFILE.round;
-  const ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux;
-  const N = shape === 'strip' ? 4 : shape === 'point' ? 7 : 10;
-  const side = (s) => {
-    const out = [];
-    for (let i = 0; i <= N; i++) {
-      const t = i / N;
-      const h = (W / 2) * prof(t) * (1 + (rng() - 0.5) * 0.14);
-      const d = r0 + L * t;
-      out.push({ x: cx + ux * d + nx * h * s, y: cy + uy * d + ny * h * s });
-    }
-    return out;
+  const snips = SNIPS[shape] || 6;
+  const share = (Math.PI * 2) / n;
+  const ux = Math.cos(facing), uy = Math.sin(facing);
+  const at = (a, r) => {
+    // in the head's own frame (along it and across it), stretched, then back
+    const al = Math.cos(a - facing) * r * stretch[0], ac = Math.sin(a - facing) * r * stretch[1];
+    return { x: cx + ux * al - uy * ac, y: cy + uy * al + ux * ac };
   };
-  const up = side(1), down = side(-1).reverse();
-  // (the base is tucked under the centre: one point there, not two)
-  return [...up.slice(0, -1), ...down.slice(0, -1)];
+  const pts = [];
+  for (let k = 0; k < n; k++) {
+    const mid = a0 + k * share + (rng() - 0.5) * share * 0.08;
+    const reach = 0.92 + rng() * 0.12;
+    const half = (share / 2) * fill;
+    // the gap before this petal, at the base
+    if (fill < 1) pts.push(at(mid - share / 2, R * base));
+    for (let i = 0; i <= snips; i++) {
+      const t = -1 + (2 * i) / snips;
+      const r = R * (base + (reach - base) * prof(t)) * (1 + (rng() - 0.5) * 0.03);
+      pts.push(at(mid + t * half, r));
+    }
+  }
+  return pts;
 }
 
 /** A centre: a disc cut in a dozen snips, or a strip fringed and rolled, its edge in teeth. */
@@ -152,55 +164,8 @@ export function paperFlower(node, shapes) {
   }
   const facing = Math.atan2(dy, dx);
   const a0 = rng() * Math.PI * 2;
-
-  if (recipe.florets) {
-    // a cluster: small five-petal stars, each its own piece, packed into the head
-    const { n, spread } = recipe.florets;
-    const fr = R * (spread === 'column' ? 0.46 : 0.5);
-    for (let k = 0; k < n; k++) {
-      let fx, fy;
-      if (spread === 'column') {
-        const t = n > 1 ? k / (n - 1) : 0.5;
-        const along = (t - 0.5) * R * 1.4;
-        fx = cx + Math.cos(facing) * along + (rng() - 0.5) * R * 0.3;
-        fy = cy + Math.sin(facing) * along + (rng() - 0.5) * R * 0.3;
-      } else {
-        const ang = a0 + k * 2.39996;
-        const rad = R * 0.62 * Math.sqrt((k + 0.5) / n);
-        fx = cx + Math.cos(ang) * rad;
-        fy = cy + Math.sin(ang) * rad * (spread === 'dome' ? 0.7 : 1);
-      }
-      const ink = tone(petalInk, 0.9 + rng() * 0.2, `f${k}`);
-      const fa = rng() * Math.PI * 2;
-      for (let j = 0; j < 4; j++) {
-        pieces.push({ pts: petal(fx, fy, fa + (j / 4) * Math.PI * 2, 0, fr, fr * 0.7, 'round', rng), ink });
-      }
-      pieces.push({ pts: centre(fx, fy, fr * 0.22, 'disc', rng), ink: eyeInk, centre: true });
-    }
-    return pieces;
-  }
-
-  let turn = 0;
-  recipe.rings.forEach((ring, ri) => {
-    turn += ring.turn || 0;
-    for (let k = 0; k < ring.n; k++) {
-      const a = (ring.n === 1 ? facing : a0) + ((k + turn) / ring.n) * Math.PI * 2 + (rng() - 0.5) * 0.16;
-      const L = R * ring.L * (0.92 + rng() * 0.14);
-      const from = (ring.from ?? 0.08) * R;
-      // a shade off each other, and each ring further in a shade deeper, as layered petals are
-      const ink = tone(petalInk, (1 - ri * 0.06) * (0.95 + rng() * 0.1), `r${ri}p${k}`);
-      pieces.push({ pts: petal(cx, cy, a, from, L - from, R * ring.W, ring.shape, rng), ink });
-    }
-  });
-  if (recipe.centre) {
-    const c = recipe.centre;
-    if (c.style === 'blotch') {
-      // a pansy's face: a dark round over the petals, and the eye on it
-      pieces.push({ pts: centre(cx, cy, R * c.r, 'disc', rng), ink: tone(petalInk, 0.55, 'blotch'), centre: true });
-      pieces.push({ pts: centre(cx, cy, R * c.r * 0.4, 'disc', rng), ink: eyeInk, centre: true });
-    } else {
-      pieces.push({ pts: centre(cx, cy, R * c.r, c.style, rng), ink: eyeInk, centre: true });
-    }
-  }
+  // the flower, one piece; then its centre, another, stuck on it
+  pieces.push({ pts: silhouette(cx, cy, R, recipe, facing, a0, rng), ink: petalInk });
+  if (recipe.centre) pieces.push({ pts: centre(cx, cy, R * recipe.centre.r, recipe.centre.style, rng), ink: eyeInk, centre: true });
   return pieces;
 }

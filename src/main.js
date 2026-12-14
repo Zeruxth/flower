@@ -313,6 +313,8 @@ function aimCamera(seconds, onlyIfNeeded = false) {
   const v = cam.glide ? glideAt(cam.glide, performance.now()).v : [0, 0, 0];
   cam.tx = t.x;
   cam.ty = t.y;
+  // (a look that cannot glide, knitting, cuts: it makes the new view itself)
+  if (renderer.cameraCuts) { cam.x = t.x; cam.y = t.y; cam.zoom = cam.tz; cam.glide = null; return; }
   cam.glide = {
     t0: performance.now(), d: seconds * 1000,
     from: [cam.x, cam.y, cam.zoom], v, to: [cam.tx, cam.ty, cam.tz],
