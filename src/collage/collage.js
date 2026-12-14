@@ -141,6 +141,8 @@ function drawFolds(ctx, shapes, px = 1) {
  * comes folded in half and opens out.
  */
 const PIECES = 4;
+/** How much of a section's time its stem takes; the flowers have the rest. */
+const STEM_SHARE = 0.6;
 
 const VS = `#version 300 es
 in vec2 aPos;
@@ -740,14 +742,20 @@ class Sketch extends Renderer2D {
     // moved by hand between exposures moves like this.
     this.frameNo = 0;
     if (reveal && reveal.progress < 1) {
-      const held = Math.round((this.growMs || 3200) / 1000 * 12);
+      const held = Math.round((this.growMs || 4400) / 1000 * 12);
       this.frameNo = Math.floor(reveal.progress * held);
       reveal = { ...reveal, progress: this.frameNo / held };
     }
+    // The stem is laid in the first part of the time, and the rest is the
+    // flowers': a paper flower is put together a petal at a time after the
+    // piece of stem it sits on is down, and needs the time for each petal to
+    // be seen pressed down.
+    const raw = reveal ? reveal.progress : 1;
+    const stemP = Math.min(1, raw / STEM_SHARE);
     if (reveal) {
-      const f = reveal.progress * PIECES;
+      const f = stemP * PIECES;
       const k = Math.min(PIECES, Math.floor(f) + 1);
-      u = reveal.progress >= 1 ? 1 : Math.min(1, (f - (k - 1)) / 0.75);
+      u = stemP >= 1 ? 1 : Math.min(1, (f - (k - 1)) / 0.75);
       now = { ...reveal, progress: k / PIECES };
       prev = { ...reveal, progress: (k - 1) / PIECES };
       this.lift = 1 - u * u * (3 - 2 * u);
@@ -759,17 +767,25 @@ class Sketch extends Renderer2D {
     if (reveal && reveal.progress < 1) {
       const section = plant.sections.find((sc) => sc.step === reveal.step);
       if (section) {
-        const k = reveal.progress * section.steps;
+        const k = stemP * section.steps;
         // how far the stem has really got: the pieces are laid whole, and a
         // head is not put down before the piece of stem it sits on
         const laid = (now ? now.progress : 1) * section.steps;
         const keep = [];
         for (const node of section.nodes) {
           if (node.k > laid + 1e-6) continue;
-          // pasted over a step and a half of the growth, and done by its end
-          const dur = 1.5;
-          const start = Math.min(node.k, section.steps - dur);
-          const open = Math.min(1, Math.max(0, (k - start) / dur));
+          let open;
+          if (FLOWER_KINDS.has(node.kind)) {
+            // from when the piece of stem it sits on is laid, to just before the end
+            const piece = Math.max(1, Math.ceil((node.k / section.steps) * PIECES - 1e-6));
+            const appear = ((piece - 1) / PIECES) * STEM_SHARE;
+            open = Math.min(1, Math.max(0, (raw - appear) / (0.96 - appear)));
+          } else {
+            // pasted over a step and a half of the growth, and done by its end
+            const dur = 1.5;
+            const start = Math.min(node.k, section.steps - dur);
+            open = Math.min(1, Math.max(0, (k - start) / dur));
+          }
           if (open >= 1) keep.push(node);
           else opening.push({ section, node, open });
         }
@@ -871,8 +887,19 @@ class Sketch extends Renderer2D {
     // then the flowers, petal by petal, each petal a piece of its own
     v.at(pc, 0);
     v.at(pi, 0);
-    for (const f of flowers) {
-      const pieces = this.flowerPieces(plant, f.section, f.node);
+    // (and of a flower being put together, the petals already pressed down:
+    // the one in the hand is drawn with the heads, below)
+    const inHand = [];
+    const being = opening.filter((o) => FLOWER_KINDS.has(o.node.kind)).map((o) => {
+      const pieces = this.flowerPieces(plant, o.section, o.node) || [];
+      // laid evenly over the opening, the last a little before it ends
+      const f = Math.min(1, o.open * 1.12) * pieces.length;
+      const laid = Math.min(pieces.length, Math.floor(f));
+      if (laid < pieces.length) inHand.push({ piece: pieces[laid], lift: 1 - (f - laid), seed: o.node.seed + laid });
+      return { pieces: pieces.slice(0, laid) };
+    });
+    for (const f of [...flowers.map((g) => ({ pieces: this.flowerPieces(plant, g.section, g.node) })), ...being]) {
+      const pieces = f.pieces;
       if (!pieces) continue;
       for (const pc0 of pieces) {
         const path = polyPath(pc0.pts);
@@ -940,9 +967,31 @@ class Sketch extends Renderer2D {
     hc.clearRect(0, 0, this.pw, this.ph);
     this.heads = [];
     this.headLift = 0;
+    // A petal in the hand: held over where it goes, a little nearer the eye
+    // (so larger), turned and off to one side, its shadow far off and soft;
+    // then pressed down. Shot on twos, it is seen held for a frame and then
+    // it is down.
+    for (const { piece, lift, seed } of inHand) {
+      let px = 0, py = 0;
+      for (const q of piece.pts) { px += q.x; py += q.y; }
+      px /= piece.pts.length; py /= piece.pts.length;
+      const side = (seed & 1) ? 1 : -1;
+      const k = lift * lift;
+      hc.save();
+      v.at(hc, 0);
+      hc.translate(px - side * k * 10 / s0, py + k * 9 / s0);
+      hc.rotate(side * k * 0.35);
+      hc.scale(1 + 0.12 * k, 1 + 0.12 * k);
+      hc.translate(-px, -py);
+      hc.fillStyle = this.plantColour(piece.ink, 0);
+      hc.fill(polyPath(piece.pts));
+      hc.restore();
+      this.headLift = Math.max(this.headLift, lift);
+    }
     for (const { section, node, open } of opening.slice(0, 4)) {
       const flower = FLOWER_KINDS.has(node.kind);
-      const shapes = flower ? [] : buildFlatPlant({ ...plant, tips: [], sections: [{ ...section, segments: [], nodes: [node] }] }, null, 'all', this.plantOpts);
+      if (flower) continue;
+      const shapes = buildFlatPlant({ ...plant, tips: [], sections: [{ ...section, segments: [], nodes: [node] }] }, null, 'all', this.plantOpts);
       const e = 1 - Math.pow(1 - open, 3);
       const away = 1 - e;
       const side = (node.seed & 1) ? 1 : -1;
@@ -957,16 +1006,7 @@ class Sketch extends Renderer2D {
         c.translate(-cx, -cy);
       };
       place(hc);
-      if (flower) {
-        // a paper flower is put together a petal at a time: the stalk, then
-        // the petals round, then its centre
-        const pieces = this.flowerPieces(plant, section, node) || [];
-        const upTo = Math.ceil(pieces.length * Math.min(1, open * 1.15));
-        for (const pc0 of pieces.slice(0, upTo)) {
-          hc.fillStyle = this.plantColour(pc0.ink, 0);
-          hc.fill(polyPath(pc0.pts));
-        }
-      } else drawPlantLive(hc, shapes, opts);
+      drawPlantLive(hc, shapes, opts);
       this.heads.push({ place, shapes });
       this.headLift = Math.max(this.headLift, away);
     }
@@ -1024,7 +1064,7 @@ export class RendererCollage {
     this.gpuName = 'WebGL 2 (collage)';
     // how long a section takes to arrive: slower than the other looks, so a
     // piece can be seen to be laid and a head to open
-    this.growMs = 3200;
+    this.growMs = 4400;
     this.renderScale = 1;
     const hidden = document.createElement('canvas');
     hidden.className = 'stage';
