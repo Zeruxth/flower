@@ -1,22 +1,26 @@
-// The flowers of the oil look, painted from life.
+// The plant of the oil look, painted from life, in Van Gogh's colours.
 //
-// Every other look draws a head as the growth's outline of it (plant2d.js):
-// right for a print, a stitch or a cut paper, but a picture of a flower, not
-// a flower. The oil look is after Van Gogh's flowers, and those are real
-// ones: lilies with their tepals curling back and their stamens out, tulips
-// in a cup, irises with their falls hanging and their standards up,
-// sunflowers. So in oil the flower heads are left out of the outline and
-// painted here instead, on the same sheet and in the same code (see
-// gradient.js, partCode): which part in red, how light in green, and in blue
-// how far round the wheel from the player's petal colour this flower is.
+// Every other look draws the plant as the growth's outline of it
+// (plant2d.js): right for a print, a stitch or a cut paper, but a picture of
+// a plant, not a plant. The oil look is after Van Gogh's flowers, and those
+// are real ones: lilies with their tepals curling back and their stamens out,
+// tulips in a cup, irises with their falls hanging and their standards up,
+// sunflowers; on stems that curve, among leaves like blades. So in oil the
+// stems, the leaves and the flower heads are left out of the outline and
+// painted here instead, in real colour: his pigments (chrome yellow, cobalt
+// and ultramarine, emerald and viridian, vermilion, geranium lake, ochre,
+// lead white), each part the colour such a part is. The player's palette
+// still has its say: it leans which colour each kind of flower comes in
+// (a yellow tulip or a red one, a white lily or a pink).
 //
-// Each petal is modelled as it is painted: dark in its throat, lighter to
-// its tip, darker down the side that turns away, with its veins in; a lily
-// is spotted and a sunflower's heart is seeded. And each writes, to a second
-// sheet, the way it runs, so the oil's strokes go along a petal the way a
-// painter's do, not across it.
+// Each petal and leaf is modelled as it is painted: dark in its throat or at
+// its base and lighter to its tip, darker down the side that turns from the
+// light, its shadows going blue rather than grey, with its veins in. And
+// each writes, to a second sheet, the way it runs, so the oil's strokes go
+// along a petal or a leaf the way a painter's do, not across it.
 
 import { clamp01 } from '../rng.js';
+import { STEM_DRAWN } from '../gl/scene.js';
 
 /** Which heads are painted here, and as what. Every other kind keeps its outline. */
 export const PAINTED = {
@@ -24,13 +28,104 @@ export const PAINTED = {
   cup: 'tulip', bell: 'tulip', trumpet: 'tulip', button: 'tulip', drumstick: 'tulip',
   pansy: 'iris', spike: 'iris',
   disc: 'sunflower', pom: 'sunflower',
+  leaf: 'blade', heart: 'blade', lobed: 'blade', saw: 'blade', fan: 'blade',
+  strap: 'sword', needle: 'sword',
 };
 export const PAINTED_KINDS = new Set(Object.keys(PAINTED));
 
-// gradient.js's PART_CODE, as bytes
-const PART = { stem: 32, leaf: 96, petal: 159, eye: 223 };
-const code = (part, g, b = 0.5) => `rgb(${PART[part]},${Math.round(clamp01(g) * 255)},${Math.round(clamp01(b) * 255)})`;
-const codeA = (part, g, b, a) => `rgba(${PART[part]},${Math.round(clamp01(g) * 255)},${Math.round(clamp01(b) * 255)},${a})`;
+// ---------------------------------------------------------------- colour --
+
+/** Van Gogh's pigments, as near as a screen has them (sRGB 0..1). */
+export const PIGMENT = {
+  white: [0.96, 0.94, 0.86],        // lead and zinc white
+  chrome: [0.98, 0.80, 0.14],       // chrome yellow
+  chromeDeep: [0.95, 0.56, 0.08],   // chrome yellow, deep / orange
+  ochre: [0.78, 0.58, 0.24],
+  redLead: [0.93, 0.38, 0.14],
+  vermilion: [0.84, 0.17, 0.12],
+  geranium: [0.88, 0.27, 0.45],     // geranium lake
+  ultramarine: [0.18, 0.2, 0.62],
+  cobalt: [0.2, 0.38, 0.78],
+  prussian: [0.07, 0.15, 0.3],
+  viridian: [0.12, 0.47, 0.38],
+  emerald: [0.24, 0.7, 0.44],
+  sap: [0.38, 0.52, 0.18],          // a green mixed from viridian and chrome
+  violet: [0.4, 0.27, 0.62],        // ultramarine and geranium
+  brown: [0.42, 0.26, 0.12],
+};
+const P = PIGMENT;
+const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+/**
+ * A colour at a value: 0.55 is the colour itself; below it the colour goes
+ * down into a blue shadow (as his shadows do, never grey), above it up
+ * towards white.
+ */
+function at(c, g) {
+  if (g < 0.55) {
+    const t = (0.55 - g) / 0.55;
+    const dark = [c[0] * 0.3 + 0.03, c[1] * 0.3 + 0.05, c[2] * 0.3 + 0.17];
+    return mixc(c, dark, Math.min(1, t * 1.05));
+  }
+  return mixc(c, P.white, Math.min(1, ((g - 0.55) / 0.45) * 0.8));
+}
+const css = (c, a = 1) => `rgba(${Math.round(clamp01(c[0]) * 255)},${Math.round(clamp01(c[1]) * 255)},${Math.round(clamp01(c[2]) * 255)},${a})`;
+const paint = (c, g, a = 1) => css(at(c, g), a);
+
+/** The hue (0..1) of a colour. */
+function hueOf(c) {
+  const mx = Math.max(...c), mn = Math.min(...c), d = mx - mn || 1e-6;
+  const h = mx === c[0] ? ((c[1] - c[2]) / d + 6) % 6 : mx === c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4;
+  return h / 6;
+}
+const hueGap = (a, b) => Math.abs((((a - b) % 1) + 1.5) % 1 - 0.5);
+
+/** The colours each kind of flower comes in. */
+const FLOWER_COLOURS = {
+  lily: [P.white, P.geranium, mixc(P.white, P.chrome, 0.35)],
+  tulip: [P.chrome, P.redLead, P.vermilion, P.geranium],
+  iris: [mixc(P.ultramarine, P.violet, 0.4), P.violet, P.cobalt],
+  sunflower: [P.chrome, P.chromeDeep],
+};
+
+/**
+ * Which colour this flower is: mostly the one nearest the player's lean
+ * (`lean`, a hue 0..1), now and then another, so a bunch is not one colour.
+ */
+function flowerColour(kind, lean, seed) {
+  const list = FLOWER_COLOURS[kind];
+  if (hash(seed * 1.7 + 3) < 0.3) return list[Math.floor(hash(seed + 11) * list.length)];
+  // (white has no hue: it is the lily's own, taken unless the lean is clearly pink)
+  let best = list[0], bestGap = Infinity;
+  for (const c of list) {
+    const gap = c === P.white ? 0.12 : hueGap(hueOf(c), lean);
+    if (gap < bestGap) { bestGap = gap; best = c; }
+  }
+  return best;
+}
+
+/**
+ * The real colour of a plant ink, for what the outline still draws (buds,
+ * heads not painted here): a stem sap green, a leaf viridian, a flower's
+ * eye chrome, a petal the pigment nearest its own hue. `rgb` is linear.
+ */
+export function realInk(rgb, part) {
+  const s = rgb.map((q) => Math.pow(Math.max(0, q), 1 / 2.2));
+  const l = 0.299 * s[0] + 0.587 * s[1] + 0.114 * s[2];
+  const g = 0.35 + l * 0.4;
+  if (part === 'stem') return paint(P.sap, g);
+  if (part === 'leaf') return paint(mixc(P.viridian, P.sap, 0.4), g);
+  if (part === 'eye') return paint(P.chrome, g);
+  const h = hueOf(s);
+  let best = P.geranium, bestGap = Infinity;
+  for (const k of ['chrome', 'chromeDeep', 'redLead', 'vermilion', 'geranium', 'violet', 'ultramarine', 'cobalt']) {
+    const gap = hueGap(hueOf(P[k]), h);
+    if (gap < bestGap) { bestGap = gap; best = P[k]; }
+  }
+  return paint(best, g + 0.1);
+}
+
+// ------------------------------------------------------------- geometry --
 
 /** A direction in the world (y up) as the direction map keeps it: the doubled angle on the page (y down). */
 function dirColour(dx, dy) {
@@ -44,17 +139,21 @@ const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k];
 const rotv = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
 const unit = (v) => { const l = Math.hypot(v[0], v[1]) || 1; return [v[0] / l, v[1] / l]; };
+// the light comes from the upper left: in the world (y up), towards -x, +y
+const LIGHT = unit([-0.6, 0.8]);
 
 /**
- * One petal: a centreline from `base` along `dir`, bending to one side by
- * `bend` and curling towards `curlDir` by `curl` (both in lengths), as wide
- * as `width(t)` either side, and filled from `g0` in its throat to `g1` at
- * its tip, darker down one side. `b` is its hue code. Draws to the plant
- * sheet and the direction map.
+ * One petal or leaf: a centreline from `base` along `dir`, bending to one
+ * side by `bend` and curling towards `curlDir` by `curl` (both in lengths),
+ * as wide as `width(t)` either side, painted in `col` from value `g0` at its
+ * base to `g1` at its tip, darker down the side that turns from the light,
+ * with its veins and (`edge`) a line round it. With `fold`, a leaf folded at
+ * its midrib: one half a good deal darker. Draws to the plant sheet and the
+ * direction map; returns its centreline.
  */
 function petal(pc, dc, o) {
   const N = 16;
-  const { base, dir, len } = o;
+  const { base, dir, len, col } = o;
   const side = [-dir[1], dir[0]];
   const curlDir = o.curlDir || side;
   const cl = [];
@@ -82,34 +181,50 @@ function petal(pc, dc, o) {
   for (let i = N; i >= 0; i--) outline.lineTo(right[i][0], right[i][1]);
   outline.closePath();
 
-  // the petal, dark in its throat and light to its tip
+  // dark at its base and light to its tip
   const tip = cl[N];
   const gl = pc.createLinearGradient(base[0], base[1], tip[0], tip[1]);
-  gl.addColorStop(0, code(o.part || 'petal', o.g0, o.b));
-  gl.addColorStop(0.45, code(o.part || 'petal', (o.g0 + o.g1) * 0.5 + 0.08, o.b));
-  gl.addColorStop(1, code(o.part || 'petal', o.g1, o.b));
+  gl.addColorStop(0, paint(col, o.g0));
+  gl.addColorStop(0.45, paint(col, (o.g0 + o.g1) * 0.5 + 0.08));
+  gl.addColorStop(1, paint(col, o.g1));
   pc.fillStyle = gl;
   pc.fill(outline);
 
   pc.save();
   pc.clip(outline);
-  pc.globalCompositeOperation = 'source-atop';
-  // the side that turns from the light (the light is from the upper left)
+  // the side that turns from the light
   const mid = cl[N >> 1];
-  const away = side[0] * -0.6 + side[1] * 0.75 < 0 ? 1 : -1;
+  const away = side[0] * LIGHT[0] + side[1] * LIGHT[1] < 0 ? 1 : -1;
   const w0 = o.width(0.5);
   const gs = pc.createLinearGradient(...add(mid, side, w0 * away), ...add(mid, side, -w0 * away));
-  gs.addColorStop(0, codeA(o.part || 'petal', o.g0 - 0.1, o.b, 0.55));
-  gs.addColorStop(0.55, codeA(o.part || 'petal', o.g0, o.b, 0));
+  gs.addColorStop(0, paint(col, o.g0 - 0.12, 0.6));
+  gs.addColorStop(0.55, paint(col, o.g0, 0));
   pc.fillStyle = gs;
   pc.fill(outline);
+  // a leaf folded at its midrib: the half away from the light in shadow
+  if (o.fold) {
+    const half = new Path2D();
+    const edge = away > 0 ? left : right;
+    half.moveTo(cl[0][0], cl[0][1]);
+    for (let i = 1; i <= N; i++) half.lineTo(cl[i][0], cl[i][1]);
+    for (let i = N; i >= 0; i--) half.lineTo(edge[i][0], edge[i][1]);
+    half.closePath();
+    pc.fillStyle = paint(col, o.g0 - 0.1, 0.55);
+    pc.fill(half);
+    // and the midrib, light
+    pc.beginPath();
+    cl.forEach((p, i) => (i ? pc.lineTo(p[0], p[1]) : pc.moveTo(p[0], p[1])));
+    pc.strokeStyle = paint(col, o.g1 + 0.1, 0.8);
+    pc.lineWidth = len * 0.012;
+    pc.stroke();
+  }
   // its edge, a darker line inside it, so one petal stands off the next
   if (o.edge) {
-    pc.strokeStyle = codeA(o.part || 'petal', o.g0 - 0.12, o.b, 0.85);
+    pc.strokeStyle = paint(col, o.g0 - 0.15, 0.85);
     pc.lineWidth = len * 0.035;
     pc.stroke(outline);
   }
-  // its veins, from the throat outwards
+  // its veins, from the base outwards
   if (o.veins) {
     pc.lineCap = 'round';
     for (let k = -o.veins; k <= o.veins; k++) {
@@ -122,7 +237,7 @@ function petal(pc, dc, o) {
         const q = add(cl[i], [-tg[1], tg[0]], o.width(t) * f * 0.85);
         if (i === 0) pc.moveTo(q[0], q[1]); else pc.lineTo(q[0], q[1]);
       }
-      pc.strokeStyle = codeA(o.part || 'petal', o.veinG ?? o.g0 - 0.15, o.b, 0.7);
+      pc.strokeStyle = paint(o.veinCol || col, o.veinG ?? o.g0 - 0.15, 0.7);
       pc.lineWidth = len * 0.018;
       pc.stroke();
     }
@@ -145,7 +260,41 @@ function petal(pc, dc, o) {
   return cl;
 }
 
-/** A line of the plant (a stalk, a filament), to both sheets. */
+/**
+ * A stem: a line of varying width `w(i)` along pts, modelled round, dark on
+ * the side away from the light, lit along the other, with a thin highlight.
+ */
+function stemLine(pc, dc, pts, w, col) {
+  const passes = [
+    { g: 0.3, k: 1, off: 0 },
+    { g: 0.58, k: 0.6, off: 0.3 },
+    { g: 0.85, k: 0.16, off: 0.55 },
+  ];
+  pc.lineCap = 'round';
+  pc.lineJoin = 'round';
+  for (const pass of passes) {
+    pc.strokeStyle = paint(col, pass.g);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const r = w(i);
+      pc.lineWidth = r * 2 * pass.k;
+      const o = [LIGHT[0] * r * pass.off, LIGHT[1] * r * pass.off];
+      pc.beginPath();
+      pc.moveTo(a[0] + o[0], a[1] + o[1]);
+      pc.lineTo(b[0] + o[0], b[1] + o[1]);
+      pc.stroke();
+    }
+  }
+  if (!dc) return;
+  dc.lineCap = 'round';
+  for (let i = 0; i < pts.length - 1; i++) {
+    dc.strokeStyle = dirColour(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    dc.lineWidth = w(i) * 2.6;
+    dc.beginPath(); dc.moveTo(...pts[i]); dc.lineTo(...pts[i + 1]); dc.stroke();
+  }
+}
+
+/** A thin line (a filament, a stalk), one colour, to both sheets. */
 function strand(pc, dc, pts, w, colour) {
   pc.lineCap = 'round';
   pc.lineJoin = 'round';
@@ -173,6 +322,51 @@ function curve(a, d, len, to, bend, n = 6) {
   return out;
 }
 
+/**
+ * A line as a stem grows it rather than as the growth steps it: resampled
+ * every `step`, then averaged over `reach` either side, again and again, so
+ * a corner becomes a bend and a long straight run a gentle curve; its ends
+ * stay put. Each point is [x, y, ...] and all of it is carried.
+ */
+function relax(pts, step = 3, reach = 7, passes = 3) {
+  if (pts.length < 2) return pts;
+  const out = [pts[0]];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p = pts[i], q = pts[i + 1];
+    const n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / step));
+    for (let k = 1; k <= n; k++) out.push(p.map((v, j) => v + (q[j] - v) * (k / n)));
+  }
+  let a = out;
+  for (let pass = 0; pass < passes; pass++) {
+    const b = a.map((p, i) => {
+      if (i === 0 || i === a.length - 1) return p;
+      const r = Math.min(reach, i, a.length - 1 - i);
+      const s = p.map(() => 0);
+      for (let k = -r; k <= r; k++) a[i + k].forEach((v, j) => { s[j] += v; });
+      return s.map((v) => v / (2 * r + 1));
+    });
+    a = b;
+  }
+  return a;
+}
+
+/** A line cut corner by corner until it is a curve (Chaikin); its ends stay put. */
+function smooth(pts, passes) {
+  let a = pts;
+  for (let n = 0; n < passes && a.length > 2; n++) {
+    const b = [a[0]];
+    for (let i = 0; i < a.length - 1; i++) {
+      const p = a[i], q = a[i + 1];
+      const lerp = (t) => p.map((v, j) => v + (q[j] - v) * t);
+      if (i > 0) b.push(lerp(0.25));
+      if (i < a.length - 2) b.push(lerp(0.75));
+    }
+    b.push(a[a.length - 1]);
+    a = b;
+  }
+  return a;
+}
+
 function ellipse(ctx, c, rx, ry, ang) {
   ctx.beginPath();
   ctx.ellipse(c[0], c[1], Math.max(0.01, rx), Math.max(0.01, ry), ang, 0, Math.PI * 2);
@@ -186,7 +380,7 @@ function ellipse(ctx, c, rx, ry, ang) {
  * stamens and a pistil standing out of the middle.
  */
 function lily(pc, dc, h) {
-  const { c, u, s, size, seed, hue } = h;
+  const { c, u, s, size, seed, col } = h;
   const L = size * 1.05;
   const turn = (hash(seed) - 0.5) * 0.6;
   const order = [];
@@ -203,11 +397,11 @@ function lily(pc, dc, h) {
     const fore = 0.75 + 0.25 * Math.abs(Math.cos(t.phi));
     const back = t.depth < 0;
     const cl = petal(pc, dc, {
-      base: c, dir: t.d, len: L * fore * (0.9 + hash(seed + t.i * 3) * 0.2), seed: seed + t.i,
+      base: c, dir: t.d, len: L * fore * (0.9 + hash(seed + t.i * 3) * 0.2), seed: seed + t.i, col,
       // a tepal curls back and down at its tip
       bend: (hash(seed + t.i * 5) - 0.5) * 0.4, curl: 0.55, curlDir: down, ruffle: 0.06, edge: true,
       width: (q) => L * 0.19 * Math.pow(Math.sin(Math.PI * Math.min(1, q * 1.03)), 0.7) * (1 - q * 0.3) + L * 0.015,
-      g0: back ? 0.4 : 0.6, g1: back ? 0.7 : 0.95, b: hue, veins: 1, veinReach: 0.7, veinG: back ? 0.55 : 0.7,
+      g0: back ? 0.36 : 0.5, g1: back ? 0.68 : 0.92, veins: 1, veinReach: 0.7, veinG: back ? 0.42 : 0.55,
     });
     // spots on the inside, the near tepals only
     if (!back) {
@@ -215,35 +409,33 @@ function lily(pc, dc, h) {
         const q = 0.15 + hash(seed + t.i * 11 + k) * 0.4;
         const p = cl[Math.round(q * 16)];
         const off = (hash(seed + k * 7 + t.i) - 0.5) * L * 0.18;
-        const at = add(p, [-t.d[1], t.d[0]], off);
-        pc.fillStyle = code('petal', 0.28, hue - 0.06);
-        ellipse(pc, at, L * 0.018, L * 0.012, Math.atan2(t.d[1], t.d[0]));
+        pc.fillStyle = paint(col === P.white ? P.vermilion : P.geranium, 0.35);
+        ellipse(pc, add(p, [-t.d[1], t.d[0]], off), L * 0.018, L * 0.012, Math.atan2(t.d[1], t.d[0]));
         pc.fill();
       }
     }
   }
   // the green throat
   const gr = pc.createRadialGradient(c[0], c[1], 0, c[0], c[1], L * 0.22);
-  gr.addColorStop(0, code('leaf', 0.75, 0.5));
-  gr.addColorStop(1, codeA('leaf', 0.8, 0.5, 0));
+  gr.addColorStop(0, paint(mixc(P.emerald, P.chrome, 0.4), 0.55));
+  gr.addColorStop(1, paint(mixc(P.emerald, P.chrome, 0.4), 0.7, 0));
   pc.fillStyle = gr;
   ellipse(pc, c, L * 0.22, L * 0.18, 0);
   pc.fill();
-  // stamens: pale filaments arching out, rust-dark anthers across their tips
+  // stamens: pale filaments arching out, rust anthers across their tips
   for (let k = 0; k < 6; k++) {
     const phi = turn + 0.5 + (k / 6) * Math.PI * 2;
     const d = unit(add([s[0] * Math.cos(phi) * 0.8, s[1] * Math.cos(phi) * 0.8], u, 0.55 + Math.sin(phi) * 0.4));
     const pts = curve(c, d, L * (0.7 + hash(seed + k * 13) * 0.2), down, 0.18);
-    strand(pc, dc, pts, L * 0.018, code('leaf', 0.82, 0.5));
-    const e = pts[pts.length - 1];
-    pc.fillStyle = code('eye', 0.3, 0.35);
-    ellipse(pc, e, L * 0.06, L * 0.022, Math.atan2(d[0], -d[1]));
+    strand(pc, dc, pts, L * 0.018, paint(P.sap, 0.78));
+    pc.fillStyle = paint(P.redLead, 0.3);
+    ellipse(pc, pts[pts.length - 1], L * 0.06, L * 0.022, Math.atan2(d[0], -d[1]));
     pc.fill();
   }
   // and the pistil, the longest, a little club at its end
   const pis = curve(c, u, L * 0.85, s, 0.12);
-  strand(pc, dc, pis, L * 0.024, code('leaf', 0.7, 0.5));
-  pc.fillStyle = code('leaf', 0.55, 0.5);
+  strand(pc, dc, pis, L * 0.024, paint(P.sap, 0.65));
+  pc.fillStyle = paint(P.sap, 0.45);
   ellipse(pc, pis[pis.length - 1], L * 0.035, L * 0.035, 0);
   pc.fill();
 }
@@ -253,7 +445,7 @@ function lily(pc, dc, h) {
  * shape, dark at its base where the cup closes and light at its rim.
  */
 function tulip(pc, dc, h) {
-  const { c, u, s, size, seed, hue } = h;
+  const { c, u, s, size, seed, col } = h;
   const H = size * 1.15;
   const W = size * 0.34;
   const open = 0.2 + hash(seed) * 0.25;
@@ -267,12 +459,12 @@ function tulip(pc, dc, h) {
     const d = rotv(u, -p.ang);
     const base = add(add(c, s, p.off * W * 0.55), u, p.back ? H * 0.02 : -H * 0.04);
     petal(pc, dc, {
-      base, dir: d, len: H * (p.front ? 0.92 : 1) * (0.94 + hash(seed + p.off * 9) * 0.1), seed: seed + p.off * 3,
-      bend: -p.off * 0.06, curl: 0,
+      base, dir: d, len: H * (p.front ? 0.92 : 1) * (0.94 + hash(seed + p.off * 9) * 0.1), seed: seed + p.off * 3, col,
+      bend: -p.off * 0.06, curl: 0, edge: true,
       // an egg: full above its middle, closing to a soft point
       width: (q) => W * Math.pow(Math.sin(Math.PI * Math.min(1, q * 0.98)), 0.55) * (0.62 + 0.45 * q) * (1 - Math.pow(q, 6) * 0.6) + W * 0.05,
-      g0: p.back ? 0.3 : 0.42, g1: p.back ? 0.66 : (p.front ? 0.88 : 0.8), b: hue,
-      veins: 2, veinReach: 0.85, veinG: p.back ? 0.38 : 0.5, edge: true,
+      g0: p.back ? 0.28 : 0.4, g1: p.back ? 0.6 : (p.front ? 0.78 : 0.7),
+      veins: 2, veinReach: 0.85, veinG: p.back ? 0.36 : 0.46,
     });
   }
 }
@@ -283,39 +475,41 @@ function tulip(pc, dc, h) {
  * beard down the middle of each.
  */
 function iris(pc, dc, h) {
-  const { c, u, s, size, seed, hue } = h;
+  const { c, u, size, seed, col } = h;
   const L = size * 1.0;
   const down = [-u[0], -u[1]];
   const fall = (ang, scale) => {
     const d = rotv(u, ang);
     const cl = petal(pc, dc, {
-      base: c, dir: d, len: L * 1.05 * scale, seed: seed + ang, bend: 0, curl: 0.7, curlDir: down,
+      base: c, dir: d, len: L * 1.05 * scale, seed: seed + ang, bend: 0, curl: 0.7, curlDir: down, col,
       width: (q) => L * 0.25 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(q, 0.7) * 0.98)), 0.7) * (0.5 + 0.6 * q) + L * 0.03,
-      g0: 0.2, g1: 0.6, b: hue, veins: 3, veinReach: 0.45, veinG: 0.12, ruffle: 0.08,
+      g0: 0.22, g1: 0.55, veins: 3, veinReach: 0.45, veinG: 0.1, ruffle: 0.08,
+      veinCol: mixc(col, P.white, 0.4),
     });
     // the beard
-    strand(pc, null, cl.slice(1, 8), L * 0.05, code('eye', 0.78, 0.5));
+    strand(pc, null, cl.slice(1, 8), L * 0.05, paint(P.chrome, 0.6));
   };
   const standard = (ang, g1) => petal(pc, dc, {
-    base: add(c, u, L * 0.05), dir: rotv(u, ang), len: L * 0.95, seed: seed + ang * 5,
+    base: add(c, u, L * 0.05), dir: rotv(u, ang), len: L * 0.95, seed: seed + ang * 5, col,
     bend: -ang * 0.4, curl: 0,
     width: (q) => L * 0.2 * Math.pow(Math.sin(Math.PI * Math.min(1, q)), 0.6) * (0.7 + 0.4 * q) + L * 0.02,
-    g0: 0.35, g1, b: hue, veins: 1, veinReach: 0.6, veinG: 0.3, ruffle: 0.12,
+    g0: 0.35, g1, veins: 1, veinReach: 0.6, veinG: 0.28, ruffle: 0.12, edge: true,
   });
-  standard(-0.55, 0.7);
-  standard(0.55, 0.72);
+  standard(-0.55, 0.66);
+  standard(0.55, 0.68);
   fall(-1.55, 0.95);
   fall(1.55, 0.95);
   fall(Math.PI * 0.96, 0.55);   // the one towards us, seen short
-  standard((hash(seed) - 0.5) * 0.15, 0.85);
+  standard((hash(seed) - 0.5) * 0.15, 0.8);
 }
 
 /**
  * A sunflower: a ring of rays round a big seeded heart, seen three-quarters
- * on, the rays at the back darker than those in front.
+ * on, the rays at the back darker than those in front; the heart brown and
+ * green and ochre, as in his.
  */
 function sunflower(pc, dc, h) {
-  const { c, u, s, size, seed, hue } = h;
+  const { c, u, s, size, seed, col } = h;
   const R = size * 0.42;
   const n = 18;
   const rays = [];
@@ -328,18 +522,17 @@ function sunflower(pc, dc, h) {
     const d = unit(add([s[0] * Math.cos(r.phi), s[1] * Math.cos(r.phi)], u, Math.sin(r.phi) * 0.72));
     const back = r.depth > 0.2;
     petal(pc, dc, {
-      base: add(c, d, R * 0.6), dir: d, len: size * 0.62 * (0.85 + hash(seed + r.i * 3) * 0.3), seed: seed + r.i,
-      bend: (hash(seed + r.i * 7) - 0.5) * 0.5, curl: 0.12, curlDir: [-u[0], -u[1]],
+      base: add(c, d, R * 0.6), dir: d, len: size * 0.62 * (0.85 + hash(seed + r.i * 3) * 0.3), seed: seed + r.i, col,
+      bend: (hash(seed + r.i * 7) - 0.5) * 0.5, curl: 0.12, curlDir: [-u[0], -u[1]], edge: true,
       width: (q) => size * 0.075 * Math.pow(Math.sin(Math.PI * Math.min(1, q)), 0.6) + size * 0.01,
-      g0: back ? 0.42 : 0.55, g1: back ? 0.68 : 0.88, b: hue, veins: 0,
+      g0: back ? 0.36 : 0.48, g1: back ? 0.6 : 0.75, veins: 0,
     });
   }
-  // the heart: dark, seeded in a spiral, lighter at its rim
   const ang = Math.atan2(s[1], s[0]);
   const gr = pc.createRadialGradient(c[0], c[1], 0, c[0], c[1], R);
-  gr.addColorStop(0, code('eye', 0.08, 0.5));
-  gr.addColorStop(0.7, code('eye', 0.18, 0.5));
-  gr.addColorStop(1, code('eye', 0.4, 0.5));
+  gr.addColorStop(0, paint(P.sap, 0.35));
+  gr.addColorStop(0.45, paint(P.brown, 0.4));
+  gr.addColorStop(1, paint(P.ochre, 0.45));
   pc.fillStyle = gr;
   ellipse(pc, c, R, R * 0.75, ang);
   pc.fill();
@@ -348,29 +541,70 @@ function sunflower(pc, dc, h) {
     const rr = Math.sqrt(k / 70) * R * 0.92;
     const a = k * golden;
     const p = add(add(c, s, Math.cos(a) * rr), u, Math.sin(a) * rr * 0.75);
-    pc.fillStyle = code('eye', k % 3 ? 0.04 : 0.5, 0.5);
+    pc.fillStyle = k % 3 ? paint(P.brown, 0.2) : paint(P.ochre, 0.65);
     ellipse(pc, p, R * 0.05, R * 0.04, a);
     pc.fill();
   }
 }
 
+/**
+ * A leaf, as his lilies' and tulips' are: a long blade from the stem,
+ * arching, folded at its midrib so one half is in shadow, viridian and
+ * emerald going yellow in the light.
+ */
+function blade(pc, dc, h, wide) {
+  const { size, seed, u, node } = h;
+  const side = hash(seed + 4) < 0.5 ? 1 : -1;
+  const d = rotv(u, side * (0.25 + hash(seed) * 0.35));
+  const L = size * (wide ? 2.0 : 2.7) * (0.85 + hash(seed + 2) * 0.3);
+  const col = [mixc(P.viridian, P.emerald, 0.5), mixc(P.viridian, P.sap, 0.6), mixc(P.emerald, P.sap, 0.4)][Math.floor(hash(seed + 6) * 3)];
+  petal(pc, dc, {
+    base: [node.x, node.y], dir: d, len: L, seed, col,
+    bend: side * (wide ? 0.12 : 0.3), curl: wide ? 0.08 : 0.2, curlDir: [-u[0] * 0.3, -1],
+    width: wide
+      ? (q) => L * 0.15 * Math.pow(Math.sin(Math.PI * Math.min(1, q)), 0.8) * (1.1 - q * 0.4) + L * 0.008
+      : (q) => L * 0.055 * Math.pow(Math.sin(Math.PI * Math.min(1, q * 0.95)), 0.4) * (1.15 - q * 0.6) + L * 0.004,
+    g0: 0.42, g1: 0.78, fold: true, veins: wide ? 2 : 1, veinReach: 0.9, veinG: 0.46,
+  });
+}
+
 const PAINTERS = { lily, tulip, iris, sunflower };
 
 /**
- * Paint every painted head of the plant onto the plant sheet `pc` and the
- * direction map `dc`, in the view `v` (as the sketch draws the plant). A
- * head opens as plant2d's do while its section grows. `scale` is how much
- * bigger than its outline a head is painted.
+ * Paint the plant's stems, leaves and painted heads: the stems and leaves
+ * behind whatever the outline still drew (`under`, a sheet of their own,
+ * laid under the plant sheet), the flowers over it. `pc` is the plant sheet,
+ * `dc` the direction map, `uc` the sheet for underneath; `v` the view (as
+ * the sketch draws the plant). Heads open as plant2d's do while their section
+ * grows. `scale` is how much bigger than its outline a head is painted;
+ * `lean` the player's hue, 0..1.
  */
-export function paintFlowers(pc, dc, plant, v, reveal, scale = 1.5) {
+export function paintPlant(pc, dc, uc, plant, v, reveal, scale = 1.5, lean = 0.1) {
   v.at(pc, 0);
-  if (dc) v.at(dc, 0);
+  v.at(dc, 0);
+  v.at(uc, 0);
+  const flowers = [];
   for (const section of plant.sections || []) {
     const growing = reveal && section.step === reveal.step;
     const kMax = growing ? reveal.progress * section.steps : Infinity;
     if (growing && reveal.progress <= 0) continue;
-    // (each section's flowers a little their own colour, as plant2d's are)
-    const secHue = 0.5 + (hash(section.step * 3.1) - 0.5) * 0.12;
+
+    // the stems: the growth's straight runs drawn as the curves a stem makes,
+    // tapering, sap green, modelled round
+    const stemCol = mixc(P.sap, P.viridian, hash(section.step * 1.3) * 0.5);
+    for (const seg of section.segments) {
+      const raw = growing ? seg.points.filter((p) => p.k <= kMax) : seg.points;
+      if (raw.length < 2) continue;
+      const pts = relax(raw.map((p) => [p.x, p.y, p.w]));
+      const isBranch = (seg.depth || 0) > 0;
+      const wAt = (i) => {
+        const p = pts[i];
+        const t = i / (pts.length - 1);
+        return p[2] * 0.5 * STEM_DRAWN * 2.0 * (1 - t * 0.3) * (isBranch && t < 0.05 ? 1.4 : 1);
+      };
+      stemLine(uc, dc, pts.map((p) => [p[0], p[1]]), wAt, stemCol);
+    }
+
     for (const n of section.nodes || []) {
       const kind = PAINTED[n.kind];
       if (!kind) continue;
@@ -382,13 +616,19 @@ export function paintFlowers(pc, dc, plant, v, reveal, scale = 1.5) {
       const u = [Math.sin(n.angle), Math.cos(n.angle)];
       // (the face turned a little to one side or the other, one way per flower)
       const s = hash(n.seed) < 0.5 ? [-u[1], u[0]] : [u[1], -u[0]];
-      const stalk = curve([n.x, n.y], u, size * 0.45, s, 0.15, 4);
-      strand(pc, dc, stalk, Math.max(size * 0.06, 1), code('stem', 0.45, 0.5));
-      const c = stalk[stalk.length - 1];
-      // the iris is a blue, the rest the player's petal colour, turned by flower
-      const hue = clamp01(secHue + (kind === 'iris' ? 0.2 : 0) + (hash(n.seed + 9) - 0.5) * 0.08);
-      PAINTERS[kind](pc, dc, { c, u, s, size, seed: n.seed % 997, hue });
+      const seed = n.seed % 997;
+      if (kind === 'blade' || kind === 'sword') {
+        blade(uc, dc, { size: n.size * swell * 1.2, seed, u, node: n }, kind === 'blade');
+        continue;
+      }
+      flowers.push({ n, kind, size, u, s, seed });
     }
   }
-  pc.globalCompositeOperation = 'source-over';
+  // the flowers, over everything, each on its short stalk
+  for (const f of flowers) {
+    const stalk = curve([f.n.x, f.n.y], f.u, f.size * 0.45, f.s, 0.15, 4);
+    stemLine(pc, dc, stalk, () => Math.max(f.size * 0.035, 0.8), P.sap);
+    const c = stalk[stalk.length - 1];
+    PAINTERS[f.kind](pc, dc, { c, u: f.u, s: f.s, size: f.size, seed: f.seed, col: flowerColour(f.kind, lean, f.seed) });
+  }
 }

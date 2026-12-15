@@ -248,6 +248,8 @@ export class Sketch extends Renderer2D {
   }
 
   plantColour(ink, over) {
+    // (a look that colours the plant itself: oil, in real colour)
+    if (this.inkHook) return this.inkHook(ink.rgb, partOf(ink.rgb));
     // pixel gothic and iron read only which part each ink is: one pure channel for each
     if (this.mode === 'pixel') return PART_KEY[partOf(ink.rgb)];
     // (iron: the lines green, everything with an area to it red, to be drawn as its outline)

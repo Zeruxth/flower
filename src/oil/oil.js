@@ -24,7 +24,7 @@
 
 import { SketchPass } from '../gl/sketchpass.js';
 import { PALETTE_GLSL } from '../flat/palette.js';
-import { paintFlowers, PAINTED_KINDS } from './flowers.js';
+import { paintPlant, realInk, PAINTED_KINDS } from './flowers.js';
 
 const FS = `#version 300 es
 precision highp float;
@@ -67,6 +67,39 @@ float vnoise(vec2 p) {
 vec3 turn(vec3 c, float dh, float dl, float ds) {
   vec3 h = rgb2hsl(c);
   return hsl2rgb(vec3(fract(h.x + dh), clamp(h.y * ds, 0.0, 0.95), clamp(h.z + dl, 0.03, 0.97)));
+}
+
+/**
+ * Van Gogh's palette as a wheel of hues: vermilion, red lead, chrome yellow
+ * deep and light, a sap green, emerald, viridian, a turquoise of cobalt and
+ * emerald, cobalt, ultramarine, a violet, geranium lake (see flowers.js,
+ * PIGMENT). A hue between two is the mix of them.
+ */
+const vec4 WHEEL[13] = vec4[13](
+  vec4(0.00, 0.84, 0.17, 0.12), vec4(0.05, 0.93, 0.38, 0.14), vec4(0.09, 0.95, 0.56, 0.08),
+  vec4(0.14, 0.98, 0.80, 0.14), vec4(0.22, 0.48, 0.60, 0.16), vec4(0.36, 0.24, 0.70, 0.44),
+  vec4(0.45, 0.12, 0.47, 0.38), vec4(0.52, 0.25, 0.62, 0.68), vec4(0.60, 0.20, 0.38, 0.78),
+  vec4(0.66, 0.18, 0.20, 0.62), vec4(0.76, 0.40, 0.27, 0.62), vec4(0.92, 0.88, 0.27, 0.45),
+  vec4(1.00, 0.84, 0.17, 0.12));
+vec3 pigmentAt(float h) {
+  for (int i = 0; i < 12; i++) {
+    if (h <= WHEEL[i + 1].x) {
+      float t = (h - WHEEL[i].x) / (WHEEL[i + 1].x - WHEEL[i].x);
+      return mix(WHEEL[i].yzw, WHEEL[i + 1].yzw, t);
+    }
+  }
+  return WHEEL[0].yzw;
+}
+/**
+ * A colour of the place in his palette: the world's own hue taken to the
+ * pigment of that hue, at lightness t; a colour with little hue in it (a
+ * cloud, a white wall) stays near white or grey, warmed or cooled by it.
+ */
+vec3 vg(vec3 w, float t) {
+  vec3 hw = rgb2hsl(w);
+  vec3 hp = rgb2hsl(pigmentAt(hw.x));
+  float s = mix(0.12, hp.y * 0.92, smoothstep(0.04, 0.3, hw.y));
+  return hsl2rgb(vec3(hp.x, s, clamp(t, 0.06, 0.93)));
 }
 
 /**
@@ -144,33 +177,16 @@ float formLight(vec2 c) {
   return clamp(0.5 + 0.5 * lit + 0.2 * (thick - 0.5), 0.0, 1.0);
 }
 /**
- * The plant's colour at c: its part's colour, with the drawing's own darks
- * and lights (green), modelled. A flower's colour is turned round the wheel
- * by its blue, and where a petal is painted lightest it goes to the white of
- * a lily, keeping only a breath of its colour.
+ * The plant's colour at c: the sheet carries its real colour, already
+ * modelled (flowers.js); here it is turned as a form to the light, its
+ * shadow side a little cooler and deeper.
  */
 vec3 plantColourAt(vec2 c, vec4 pc) {
-  vec3 code = pc.rgb / pc.a;
-  bool bloom = code.r > 0.5;
-  vec3 base = code.r < 0.25 ? uStem : code.r < 0.5 ? uLeaf : code.r < 0.75 ? uPetal : uEye;
-  vec3 col = bloom ? turn(base, (code.b - 0.5) * 0.6, 0.0, 1.1) : base * (0.86 + 0.28 * code.b);
-  if (bloom) {
-    // a flower stands out from its ground, as his do: never within a third
-    // of the wheel of the place's own colour
-    vec3 hh = rgb2hsl(col);
-    float d = fract(hh.x - uKey.x + 0.5) - 0.5;
-    hh.x = fract(uKey.x + (d < 0.0 ? -1.0 : 1.0) * max(abs(d), 0.33));
-    hh.y = max(hh.y, 0.55);
-    col = hsl2rgb(hh);
-  }
-  // (a petal's shade is deeper and warmer, as a painter mixes it, not greyer)
-  col = bloom ? turn(col, (code.g - 0.55) * 0.08, (code.g - 0.55) * 1.15, 1.0 + (0.55 - code.g) * 0.5)
-    : turn(col, 0.0, (code.g - 0.55) * 0.3, 1.0);
-  col = mix(col, vec3(0.98, 0.96, 0.9), smoothstep(0.78, 0.94, code.g) * 0.85);
+  vec3 col = pc.rgb / max(pc.a, 1e-3);
   float f = formLight(c);
-  vec3 shade = turn(col, 0.05, -0.26, 1.2);
-  vec3 light = turn(col, -0.02, 0.12, 0.95);
-  return mix(shade, light, smoothstep(0.1, 0.9, f));
+  vec3 shade = mix(col, col * vec3(0.55, 0.6, 0.85), 0.6);
+  vec3 light = mix(col, vec3(0.98, 0.96, 0.88), 0.12);
+  return mix(shade, light, smoothstep(0.15, 0.85, f));
 }
 /** Which way a painted flower's strokes run at c, if it has said (else a large number). */
 float paintedAngle(vec2 c) {
@@ -214,7 +230,7 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind, int per) {
       // painted from its heart outwards, a stem and a leaf along their length
       float pa0 = paintedAngle(c);
       ang = pa0 < 100.0 ? pa0 + (r.x - 0.5) * 0.15
-        : plantAngle(c) + ((pc.r / pc.a) > 0.5 ? 1.5708 : 0.0) + (r.x - 0.5) * 0.3;
+        : plantAngle(c) + (r.x - 0.5) * 0.3;
     } else {
       float near = nearness(c);
       sky = near < 0.0005;
@@ -226,17 +242,18 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind, int per) {
       }
       // the darks and lights pulled apart: a painting, not a wash
       float t = clamp((luma(w) - 0.5) * 1.3 + 0.48, 0.0, 0.92);
-      col = inPalette(w, t);
+      col = vg(w, t);
       // broken colour: each stroke its own turn of the area's colour, lighter or darker
-      float dh = (r.x - 0.5) * (sky ? 0.09 : 0.12);
+      float dh = (r.x - 0.5) * (sky ? 0.06 : 0.07);
       float dl = (r.y - 0.5) * (kind == 1 ? 0.2 : 0.12) + (sky ? 0.04 : 0.0);
       col = turn(col, dh, dl, 1.15);
       // a stroke of the complement, now and then, on the ground
-      if (kind == 1 && !sky && r3 < 0.025) col = mix(col, turn(col, 0.5, 0.05, 1.1), 0.7);
+      if (kind == 1 && !sky && r3 < 0.015) col = mix(col, pigmentAt(fract(rgb2hsl(col).x + 0.5)), 0.7);
       // the sky's paint is cut with white
       if (sky && kind == 1 && r3 > 0.3 && r3 < 0.42) col = mix(col, vec3(0.97, 0.95, 0.88), 0.7);
       col2 = turn(col, -dh * 0.8 + 0.03, 0.14, 0.95);
-      ang = worldAngle(c, sky, near) + (r.y - 0.5) * (kind == 1 ? 0.3 : 0.2);
+      // (a dab on the ground goes with the grass, not round the thing it paints)
+      ang = (kind == 1 && !sky ? flowAngle(c, false, near) : worldAngle(c, sky, near)) + (r.y - 0.5) * (kind == 1 ? 0.3 : 0.2);
     }
     vec2 d = vec2(cos(ang), sin(ang));
     vec2 q = b - cb;
@@ -277,7 +294,7 @@ void main() {
   // the canvas, under a dark, warm underpainting that shows between strokes
   float weave = (sin(b.x * 2.4) * sin(b.y * 2.4)) * 0.5 + 0.5;
   vec3 wu = world(p, lod(9.0));
-  vec3 under = turn(inPalette(wu, luma(wu)), 0.03, -0.1, 1.05);
+  vec3 under = turn(vg(wu, luma(wu)), 0.03, -0.12, 1.0);
   vec3 col = under * (0.9 + 0.1 * weave);
   float h = 0.06 * weave;
 
@@ -308,7 +325,10 @@ void main() {
   float edge = smoothstep(0.1, 0.3, soft) * (1.0 - smoothstep(0.3, 0.55, pa));
   float broken = smoothstep(0.3, 0.5, vnoise(b * 0.06));
   if (edge * broken > 0.45) {
-    vec3 line = hsl2rgb(vec3(fract(uKey.x + 0.5 + (vnoise(b * 0.03) - 0.5) * 0.1), 0.75, 0.4));
+    // (vermilion round a light flower, Prussian blue round a dark one)
+    vec4 near = plant(p, lod(3.0));
+    vec3 lineBy = near.rgb / max(near.a, 1e-3);
+    vec3 line = luma(lineBy) > 0.55 ? vec3(0.78, 0.2, 0.12) : vec3(0.08, 0.16, 0.34);
     float k = smoothstep(0.45, 0.75, edge * broken);
     col = mix(col, line, k * 0.8);
     h = max(h, 0.8 * k + 0.4);
@@ -340,14 +360,29 @@ export class RendererOil extends SketchPass {
     // the flowers are painted, not outlined (flowers.js): left out of the
     // outline, painted over the rest, each with the way its strokes run
     this.wantsDir = true;
-    this.sketch.modeOpts.oil = { stemScale: 1.9, headScale: 1.3, skipKinds: PAINTED_KINDS };
+    // (the stems too: painted as curves, not the growth's runs)
+    this.sketch.modeOpts.oil = { stems: false, headScale: 1.3, skipKinds: PAINTED_KINDS };
+    // what the outline still draws (buds, heads not painted) is in real colour
+    this.sketch.inkHook = realInk;
     this.sketch.afterPlant = (pc, v, plant, reveal) => {
-      const dc = this.sketch.sheet('dirSheet').getContext('2d');
-      dc.setTransform(1, 0, 0, 1, 0, 0);
-      dc.clearRect(0, 0, this.sketch.pw, this.sketch.ph);
-      paintFlowers(pc, dc, plant, v, reveal, 1.7);
+      const sheet = (name) => {
+        const c = this.sketch.sheet(name).getContext('2d');
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.clearRect(0, 0, this.sketch.pw, this.sketch.ph);
+        return c;
+      };
+      const dc = sheet('dirSheet');
+      const uc = sheet('underSheet');
+      paintPlant(pc, dc, uc, plant, v, reveal, 2.0, this.palette?.key?.[0] ?? 0.1);
+      // the stems and leaves go under everything else of the plant
+      pc.save();
+      pc.setTransform(1, 0, 0, 1, 0, 0);
+      pc.globalCompositeOperation = 'destination-over';
+      pc.drawImage(uc.canvas, 0, 0);
+      pc.restore();
     };
-    // oils after Van Gogh: saturated, high-keyed, the darks and lights far apart
-    this.paletteLook = { sat: 1.5, light: -0.03, contrast: 1.2 };
+    // The colours are his pigments, not the player's palette; the palette
+    // is kept only for its hue, which leans the colour each flower comes in.
+    this.paletteLook = {};
   }
 }
