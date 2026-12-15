@@ -24,12 +24,14 @@
 
 import { SketchPass } from '../gl/sketchpass.js';
 import { PALETTE_GLSL } from '../flat/palette.js';
+import { paintFlowers, PAINTED_KINDS } from './flowers.js';
 
 const FS = `#version 300 es
 precision highp float;
 uniform sampler2D uWorld;
 uniform sampler2D uPlant;   // premultiplied
 uniform sampler2D uLayer;   // how near each thing in the place is: 0 for the sky
+uniform sampler2D uDir;     // which way a painted flower's strokes run (doubled angle in r, g), where a > 0
 uniform vec2 uRes;
 uniform float uPx;
 uniform vec2 uAnchor;
@@ -141,14 +143,41 @@ float formLight(vec2 c) {
   float thick = plant(c, lod(7.0)).a;
   return clamp(0.5 + 0.5 * lit + 0.2 * (thick - 0.5), 0.0, 1.0);
 }
-/** The plant's colour at c: its part's colour, with the drawing's own darks and lights, modelled. */
+/**
+ * The plant's colour at c: its part's colour, with the drawing's own darks
+ * and lights (green), modelled. A flower's colour is turned round the wheel
+ * by its blue, and where a petal is painted lightest it goes to the white of
+ * a lily, keeping only a breath of its colour.
+ */
 vec3 plantColourAt(vec2 c, vec4 pc) {
   vec3 code = pc.rgb / pc.a;
-  vec3 col = turn(partColour(code), 0.0, (code.g - 0.55) * 0.3, 1.0);
+  bool bloom = code.r > 0.5;
+  vec3 base = code.r < 0.25 ? uStem : code.r < 0.5 ? uLeaf : code.r < 0.75 ? uPetal : uEye;
+  vec3 col = bloom ? turn(base, (code.b - 0.5) * 0.6, 0.0, 1.1) : base * (0.86 + 0.28 * code.b);
+  if (bloom) {
+    // a flower stands out from its ground, as his do: never within a third
+    // of the wheel of the place's own colour
+    vec3 hh = rgb2hsl(col);
+    float d = fract(hh.x - uKey.x + 0.5) - 0.5;
+    hh.x = fract(uKey.x + (d < 0.0 ? -1.0 : 1.0) * max(abs(d), 0.33));
+    hh.y = max(hh.y, 0.55);
+    col = hsl2rgb(hh);
+  }
+  // (a petal's shade is deeper and warmer, as a painter mixes it, not greyer)
+  col = bloom ? turn(col, (code.g - 0.55) * 0.08, (code.g - 0.55) * 1.15, 1.0 + (0.55 - code.g) * 0.5)
+    : turn(col, 0.0, (code.g - 0.55) * 0.3, 1.0);
+  col = mix(col, vec3(0.98, 0.96, 0.9), smoothstep(0.78, 0.94, code.g) * 0.85);
   float f = formLight(c);
-  vec3 shade = turn(col, 0.06, -0.32, 1.25);
-  vec3 light = turn(col, -0.02, 0.18, 0.95);
+  vec3 shade = turn(col, 0.05, -0.26, 1.2);
+  vec3 light = turn(col, -0.02, 0.12, 0.95);
   return mix(shade, light, smoothstep(0.1, 0.9, f));
+}
+/** Which way a painted flower's strokes run at c, if it has said (else a large number). */
+float paintedAngle(vec2 c) {
+  vec4 d = textureLod(uDir, uvAt(c), lod(1.0));
+  if (d.a < 0.5) return 1e3;
+  vec2 q = d.rg / d.a * 2.0 - 1.0;
+  return atan(q.y, q.x) * 0.5;
 }
 
 /**
@@ -177,13 +206,15 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind, int per) {
     bool sky = false;
     if (isPlant) {
       vec4 pc = plant(c, lod(1.5));
-      if (pc.a < 0.45) continue;
+      if (pc.a < 0.5) continue;
       col = plantColourAt(c, pc);
-      col = turn(col, (r.x - 0.5) * 0.06, (r.y - 0.5) * 0.16, 1.1);
-      col2 = turn(col, 0.04, 0.2, 0.85);
-      // a petal is painted from its heart outwards; a stem and a leaf along their length
-      float across0 = plantAngle(c);
-      ang = across0 + ((pc.r / pc.a) > 0.5 ? 1.5708 : 0.0) + (r.x - 0.5) * 0.3;
+      col = turn(col, (r.x - 0.5) * 0.05, (r.y - 0.5) * 0.14, 1.1);
+      col2 = turn(col, 0.04, 0.18, 0.85);
+      // a painted flower's strokes run along its petals; else a petal is
+      // painted from its heart outwards, a stem and a leaf along their length
+      float pa0 = paintedAngle(c);
+      ang = pa0 < 100.0 ? pa0 + (r.x - 0.5) * 0.15
+        : plantAngle(c) + ((pc.r / pc.a) > 0.5 ? 1.5708 : 0.0) + (r.x - 0.5) * 0.3;
     } else {
       float near = nearness(c);
       sky = near < 0.0005;
@@ -263,25 +294,24 @@ void main() {
   col = mix(col, turn(col, 0.06, -0.24, 1.15), smoothstep(0.05, 0.5, shadowOf) * 0.7 * (1.0 - pa));
 
   // the plant, last: on a ground of its own, modelled colour, in its own strokes
-  if (pa > 0.5) { col = turn(plantColourAt(p, pl), 0.0, -0.08, 1.0); h = 0.6; }
-  Stroke sp = strokeAt(b, 7.0, 17.0, 6.5, 2, 1);
+  if (pa > 0.5) { col = turn(plantColourAt(p, pl), 0.0, -0.05, 1.0); h = 0.6; }
+  Stroke sp = strokeAt(b, 6.0, 16.0, 5.0, 2, 1);
   if (sp.seed >= 0.0) {
     vec3 pc = sp.col;
     col = clamp(pc + (pc - vec3(luma(pc))) * 0.25, 0.0, 1.0);
     h = sp.h + 0.5;
   }
 
-  // the contour: a broken line of dark paint drawn round the plant, in a
-  // colour that stands against it
-  float soft = plant(p, lod(4.0)).a;
-  float edge = smoothstep(0.05, 0.18, soft) * (1.0 - smoothstep(0.35, 0.6, pa));
-  float broken = smoothstep(0.15, 0.35, vnoise(b * 0.07));
-  if (edge * broken > 0.4) {
-    vec3 line = hsl2rgb(vec3(fract(uKey.x + 0.55), 0.7, 0.2));
-    line = turn(line, (vnoise(b * 0.05) - 0.5) * 0.08, 0.0, 1.0);
-    float k = smoothstep(0.4, 0.7, edge * broken);
-    col = mix(col, line, k * 0.9);
-    h = max(h, 0.9 * k + 0.4);
+  // the contour: a thin, broken line of strong colour drawn round the
+  // plant, as the red round the white lilies and the orange round the tulips
+  float soft = plant(p, lod(2.5)).a;
+  float edge = smoothstep(0.1, 0.3, soft) * (1.0 - smoothstep(0.3, 0.55, pa));
+  float broken = smoothstep(0.3, 0.5, vnoise(b * 0.06));
+  if (edge * broken > 0.45) {
+    vec3 line = hsl2rgb(vec3(fract(uKey.x + 0.5 + (vnoise(b * 0.03) - 0.5) * 0.1), 0.75, 0.4));
+    float k = smoothstep(0.45, 0.75, edge * broken);
+    col = mix(col, line, k * 0.8);
+    h = max(h, 0.8 * k + 0.4);
   }
 
   // the light, from the upper left, across the paint's relief
@@ -307,6 +337,16 @@ export class RendererOil extends SketchPass {
   constructor(canvas) {
     super(canvas, FS, 'oil', 'oil');
     this.wantsLayer = true;
+    // the flowers are painted, not outlined (flowers.js): left out of the
+    // outline, painted over the rest, each with the way its strokes run
+    this.wantsDir = true;
+    this.sketch.modeOpts.oil = { stemScale: 1.9, headScale: 1.3, skipKinds: PAINTED_KINDS };
+    this.sketch.afterPlant = (pc, v, plant, reveal) => {
+      const dc = this.sketch.sheet('dirSheet').getContext('2d');
+      dc.setTransform(1, 0, 0, 1, 0, 0);
+      dc.clearRect(0, 0, this.sketch.pw, this.sketch.ph);
+      paintFlowers(pc, dc, plant, v, reveal, 1.7);
+    };
     // oils after Van Gogh: saturated, high-keyed, the darks and lights far apart
     this.paletteLook = { sat: 1.5, light: -0.03, contrast: 1.2 };
   }

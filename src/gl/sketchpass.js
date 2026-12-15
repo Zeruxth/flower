@@ -73,6 +73,8 @@ export class SketchPass {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // the direction map: which way a look's strokes run, where it has said (see oil/flowers.js)
+    this.texDir = tex();
     this.resize();
   }
 
@@ -141,12 +143,14 @@ export class SketchPass {
     up(0, this.texWorld, this.hidden, false);
     up(1, this.texPlant, this.sketch.plantSheet, true);
     if (this.wantsLayer && this.sketch.layerSheet) up(2, this.texLayer, this.sketch.layerSheet, false, false);
+    if (this.wantsDir && this.sketch.dirSheet) up(3, this.texDir, this.sketch.dirSheet, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.useProgram(this.prog);
     const U = (n) => gl.getUniformLocation(this.prog, n);
     gl.uniform1i(U('uWorld'), 0);
     gl.uniform1i(U('uPlant'), 1);
     gl.uniform1i(U('uLayer'), 2);
+    gl.uniform1i(U('uDir'), 3);
     gl.uniform2f(U('uRes'), this.pw, this.ph);
     gl.uniform1f(U('uPx'), this.dpr);
     // The paper, the wall, the canvas stay where the screen is: the camera

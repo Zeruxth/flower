@@ -244,7 +244,7 @@ export class Sketch extends Renderer2D {
     this.line = 'rgba(0,0,0,0)';
     this.mode = 0;
     // (behind frosted glass a thin stem blurs away to nothing: in aura it is drawn thick)
-    this.modeOpts = { 1: { headScale: 1.8, stemScale: 3.0 }, iron: { stemScale: 1.0, headScale: 1.1, tip: 'thorn', forge: 'sigil' }, oil: { stemScale: 1.9, headScale: 1.75 } };
+    this.modeOpts = { 1: { headScale: 1.8, stemScale: 3.0 }, iron: { stemScale: 1.0, headScale: 1.1, tip: 'thorn', forge: 'sigil' }, oil: { stemScale: 1.9, headScale: 1.3 } };
   }
 
   plantColour(ink, over) {
@@ -334,6 +334,8 @@ export class Sketch extends Renderer2D {
       }
     } else {
       this.drawPlant(pc, v);
+      // (a look that paints some of the plant itself does it here, over the rest)
+      this.afterPlant?.(pc, v, plant, reveal);
       // iron is a sigil: the plant again, mirrored about its root
       if (this.mode === 'iron' && plant?.sections?.length) {
         const rootX = plant.sections[0].segments?.[0]?.points?.[0]?.x ?? 0;
