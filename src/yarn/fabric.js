@@ -155,9 +155,9 @@ out vec4 outColour;
 ivec2 texel(vec2 who, ivec2 size) {
   return clamp(ivec2(int(who.x), -int(who.y) - 1), ivec2(0), size - 1);
 }
-/** The cloth at px, knitted from the given stitches laid from origin; ci the stitch it is. */
-vec3 cloth(vec2 px, vec2 origin, sampler2D cells, sampler2D plant, out ivec2 ci) {
-  vec2 q = (px - origin) / uCell;
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec2 q = (px - uOrigin) / uCell;
   vec2 m = vec2(q.x, -q.y * uRow);                  // y up the work, in stitch widths
   // Knitted cloth never lies true: the columns wander and the rows sag a little.
   m += vec2(vnoise(m * 0.11 + 3.0) - 0.5, vnoise(m * 0.09 + 17.0) - 0.5) * 0.55;
@@ -171,11 +171,28 @@ vec3 cloth(vec2 px, vec2 origin, sampler2D cells, sampler2D plant, out ivec2 ci)
 
   // A stitch is one yarn, and the stitch is its V, not a square: so where two
   // colours meet, they meet along the legs.
-  ivec2 size = textureSize(cells, 0);
-  ci = texel(who, size);
-  vec3 dye = toLinear(texelFetch(cells, ci, 0).rgb);
+  ivec2 size = textureSize(uCells, 0);
+  ivec2 ci = texel(who, size);
+  vec3 dye = toLinear(texelFetch(uCells, ci, 0).rgb);
+  vec4 pl = texelFetch(uPlant, ci, 0);
+  // A new view is a new picture knitted into the same cloth, worked up from
+  // the bottom a row at a time, each row along and the next back: the stitches
+  // above the row on the needles still carry the picture before. (They are the
+  // same stitches: it is only the colour that is not yet changed.)
+  bool before = false;
+  float row = float(size.y - 1 - ci.y);
+  float along = float(ci.x) / float(size.x);
+  if (mod(row, 2.0) > 0.5) along = 1.0 - along;
+  if (uKnit >= 0.0 && row + along >= uKnit) {
+    before = true;
+    ivec2 so = textureSize(uCellsOld, 0);
+    vec2 at = uOrigin + (vec2(ci) + 0.5) * uCell;
+    ivec2 co = clamp(ivec2(floor((at - uOriginOld) / uCell)), ivec2(0), so - 1);
+    dye = toLinear(texelFetch(uCellsOld, co, 0).rgb);
+    pl = texelFetch(uPlantOld, co, 0);
+    ci = co;
+  }
   // (the yarns are the shade card's, as photographed: they are not dulled again)
-  vec4 pl = texelFetch(plant, ci, 0);
   float bulk = step(0.5, pl.a);
   if (bulk > 0.5) {
     dye = toLinear(pl.rgb);
@@ -192,35 +209,17 @@ vec3 cloth(vec2 px, vec2 origin, sampler2D cells, sampler2D plant, out ivec2 ci)
   // The plant is the same cloth in another yarn. It sits a hair fuller than
   // the ground, enough to lay a little shade on the stitches down-light of it.
   if (bulk < 0.5) {
-    float a = texelFetch(plant, clamp(ci + ivec2(-1, -1), ivec2(0), size - 1), 0).a;
-    float b = texelFetch(plant, clamp(ci + ivec2(-1, 0), ivec2(0), size - 1), 0).a;
-    float d2 = texelFetch(plant, clamp(ci + ivec2(0, -1), ivec2(0), size - 1), 0).a;
+    ivec2 ps = before ? textureSize(uPlantOld, 0) : size;
+    float a = before ? texelFetch(uPlantOld, clamp(ci + ivec2(-1, -1), ivec2(0), ps - 1), 0).a
+                     : texelFetch(uPlant, clamp(ci + ivec2(-1, -1), ivec2(0), ps - 1), 0).a;
+    float b = before ? texelFetch(uPlantOld, clamp(ci + ivec2(-1, 0), ivec2(0), ps - 1), 0).a
+                     : texelFetch(uPlant, clamp(ci + ivec2(-1, 0), ivec2(0), ps - 1), 0).a;
+    float d2 = before ? texelFetch(uPlantOld, clamp(ci + ivec2(0, -1), ivec2(0), ps - 1), 0).a
+                      : texelFetch(uPlant, clamp(ci + ivec2(0, -1), ivec2(0), ps - 1), 0).a;
     c *= 1.0 - 0.16 * max(a, max(b, d2));
   }
   // cloth never lies quite flat
   c *= 0.88 + 0.24 * vnoise(m * 0.05 + 11.0);
-  return c;
-}
-void main() {
-  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  ivec2 ci;
-  vec3 c = cloth(px, uOrigin, uCells, uPlant, ci);
-  // A new view is a new piece of knitting, worked up from the bottom over the
-  // old one a row at a time, each row along and the next back: what is above
-  // the row on the needles is still the piece before.
-  if (uKnit >= 0.0) {
-    ivec2 size = textureSize(uCells, 0);
-    float row = float(size.y - 1 - ci.y);
-    float along = float(ci.x) / float(size.x);
-    if (mod(row, 2.0) > 0.5) along = 1.0 - along;
-    if (row + along >= uKnit) {
-      ivec2 co;
-      c = cloth(px, uOriginOld, uCellsOld, uPlantOld, co);
-      // and the last row done stands a little proud of what it is knitted onto
-    } else if (row + along > uKnit - 1.0) {
-      c *= 1.12;
-    }
-  }
   vec2 sc = px / uRes - 0.5;
   c *= 1.0 - smoothstep(0.35, 0.95, length(sc * vec2(1.0, 1.15))) * 0.30;
   outColour = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
@@ -313,8 +312,13 @@ export class RendererYarn {
     const cw = Math.max(3, Math.round(STITCH[0] * d));
     const ch = Math.max(3, Math.round(STITCH[1] * d));
     // the knitting is fixed to the ground, so it does not swim under the plant
-    const gx = Math.round(mod((v.W / 2 - v.ex * v.zoom) * d, cw));
-    const gy = Math.round(mod((v.H / 2 + v.lookY * v.zoom) * d, ch));
+    // (under the player's hand. When the camera cuts, the cloth stays where it
+    // is, stitch for stitch, and only the picture in it changes: a cloth that
+    // shifted half a stitch at every cut shimmered all over for a frame)
+    let gx = Math.round(mod((v.W / 2 - v.ex * v.zoom) * d, cw));
+    let gy = Math.round(mod((v.H / 2 + v.lookY * v.zoom) * d, ch));
+    if (cam.free || !this.weave || this.weave[2] !== cw || this.weave[3] !== ch) this.weave = [gx, gy, cw, ch];
+    else [gx, gy] = this.weave;
     const grid = { cw, ch, gx, gy, cols: Math.ceil(this.pw / cw) + 2, rows: Math.ceil(this.ph / ch) + 2, x0: gx - cw, y0: gy - ch };
 
     // Has the view jumped? Then the piece on the needles is a new one, and the

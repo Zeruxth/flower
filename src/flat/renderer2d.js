@@ -471,14 +471,16 @@ export class Renderer2D {
     const sky = n < 0.45 ? mix(day, dusk, n / 0.45) : mix(dusk, night, Math.min(1, (n - 0.45) / 0.4));
     v.screen(ctx);
     ctx.fillStyle = css(sky);
-    ctx.fillRect(0, 0, v.W, v.H);
+    // (past the screen's edge too: a look laid out in cells starts a cell
+    // before it, and a cell there with no sky in it came out black)
+    ctx.fillRect(-v.W, -v.H, v.W * 3, v.H * 3);
     for (const it of w.items) if (it.sky) it.draw(ctx, v);
     const place = w.place;
     const horizon = v.H / 2 - v.tilt;
     if (place.underwater !== undefined || place.cave) return;
     // below the horizon, beyond any land that is built: the far land, one ink
     ctx.fillStyle = w.colour(w.farInk);
-    ctx.fillRect(0, horizon + 0.02 * v.F, v.W, v.H);
+    ctx.fillRect(-v.W, horizon + 0.02 * v.F, v.W * 3, v.H * 2);
 
     // Sparkles by day and stars by night: four-pointed, scattered by direction,
     // so they hold still however the camera moves.
