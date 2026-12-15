@@ -125,14 +125,51 @@ float plantAngle(vec2 c) {
  */
 struct Stroke { vec3 col; float h; float seed; };
 
-Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind) {
+/**
+ * The plant as a form, lit from the upper left: where its edge faces the
+ * light it is light, where it turns away it is in shadow, and the shadow is
+ * a colour (cooler, deeper), not grey. 0 is shadow, 1 light.
+ */
+float formLight(vec2 c) {
+  float l = lod(5.0);
+  float e = 4.0;
+  // (the blurred alpha rises into the plant: at its upper-left edge it rises
+  // down and to the right, and that edge faces the light)
+  float gx = plant(c + vec2(e, 0.0), l).a - plant(c - vec2(e, 0.0), l).a;
+  float gy = plant(c + vec2(0.0, e), l).a - plant(c - vec2(0.0, e), l).a;
+  float lit = clamp((gx * 0.75 + gy * 0.65) * 1.8, -1.0, 1.0);
+  float thick = plant(c, lod(7.0)).a;
+  return clamp(0.5 + 0.5 * lit + 0.2 * (thick - 0.5), 0.0, 1.0);
+}
+/** The plant's colour at c: its part's colour, with the drawing's own darks and lights, modelled. */
+vec3 plantColourAt(vec2 c, vec4 pc) {
+  vec3 code = pc.rgb / pc.a;
+  vec3 col = turn(partColour(code), 0.0, (code.g - 0.55) * 0.3, 1.0);
+  float f = formLight(c);
+  vec3 shade = turn(col, 0.06, -0.32, 1.25);
+  vec3 light = turn(col, -0.02, 0.18, 0.95);
+  return mix(shade, light, smoothstep(0.1, 0.9, f));
+}
+
+/**
+ * The topmost stroke over b (a point on the canvas, p - uAnchor), from a
+ * jittered grid of them, per to a cell: its colour, its paint height at b,
+ * and its place in the pile (seed, -1 for none). kind 0 is the first coat,
+ * laid over everything; 1 the second, broken-colour strokes over it,
+ * everywhere in a scatter and wherever there is detail to paint; 2 the
+ * plant. (A stroke may be up to three cells long: the 3x3 of cells round b
+ * is all that is looked at.)
+ */
+Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind, int per) {
   bool isPlant = kind == 2;
   Stroke best = Stroke(vec3(0.0), 0.0, -1.0);
   vec2 g = floor(b / cellPx);
-  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) for (int k = 0; k < 2; k++) {
+    if (k >= per) break;
     vec2 cell = g + vec2(float(i), float(j));
-    vec2 r = hash22(cell + float(kind) * 91.0);
-    float r3 = hash21(cell + float(kind) * 13.0 + 2.9);
+    vec2 key = cell + float(k) * vec2(57.3, 31.9);
+    vec2 r = hash22(key + float(kind) * 91.0);
+    float r3 = hash21(key + float(kind) * 13.0 + 2.9);
     vec2 cb = (cell + r) * cellPx;     // on the canvas
     vec2 c = cb + uAnchor;             // on the page
     float ang;
@@ -141,10 +178,12 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind) {
     if (isPlant) {
       vec4 pc = plant(c, lod(1.5));
       if (pc.a < 0.45) continue;
-      col = partColour(pc.rgb / pc.a);
-      col = turn(col, (r.x - 0.5) * 0.07, (r.y - 0.5) * 0.24, 1.15);
-      col2 = turn(col, 0.05, 0.22, 0.85);
-      ang = plantAngle(c) + (r.x - 0.5) * 0.35;
+      col = plantColourAt(c, pc);
+      col = turn(col, (r.x - 0.5) * 0.06, (r.y - 0.5) * 0.16, 1.1);
+      col2 = turn(col, 0.04, 0.2, 0.85);
+      // a petal is painted from its heart outwards; a stem and a leaf along their length
+      float across0 = plantAngle(c);
+      ang = across0 + ((pc.r / pc.a) > 0.5 ? 1.5708 : 0.0) + (r.x - 0.5) * 0.3;
     } else {
       float near = nearness(c);
       sky = near < 0.0005;
@@ -152,20 +191,21 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind) {
       if (kind == 1) {
         // a scatter of strokes everywhere, and every one where there is detail
         bool detail = length(w - world(c, lod(5.0))) > 0.12;
-        if (!detail && r3 > 0.45) continue;
+        if (!detail && r3 > 0.5) continue;
       }
-      float t = luma(w);
+      // the darks and lights pulled apart: a painting, not a wash
+      float t = clamp((luma(w) - 0.5) * 1.3 + 0.48, 0.0, 0.92);
       col = inPalette(w, t);
       // broken colour: each stroke its own turn of the area's colour, lighter or darker
-      float dh = (r.x - 0.5) * (sky ? 0.10 : 0.13);
-      float dl = (r.y - 0.5) * (kind == 1 ? 0.22 : 0.12) + (sky ? 0.04 : 0.0);
+      float dh = (r.x - 0.5) * (sky ? 0.09 : 0.12);
+      float dl = (r.y - 0.5) * (kind == 1 ? 0.2 : 0.12) + (sky ? 0.04 : 0.0);
       col = turn(col, dh, dl, 1.15);
       // a stroke of the complement, now and then, on the ground
       if (kind == 1 && !sky && r3 < 0.025) col = mix(col, turn(col, 0.5, 0.05, 1.1), 0.7);
       // the sky's paint is cut with white
       if (sky && kind == 1 && r3 > 0.3 && r3 < 0.42) col = mix(col, vec3(0.97, 0.95, 0.88), 0.7);
       col2 = turn(col, -dh * 0.8 + 0.03, 0.14, 0.95);
-      ang = worldAngle(c, sky, near) + (r.y - 0.5) * (kind == 1 ? 0.35 : 0.25);
+      ang = worldAngle(c, sky, near) + (r.y - 0.5) * (kind == 1 ? 0.3 : 0.2);
     }
     vec2 d = vec2(cos(ang), sin(ang));
     vec2 q = b - cb;
@@ -173,26 +213,26 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind) {
     float across = dot(q, vec2(-d.y, d.x));
     float L = len * (0.8 + 0.4 * r.y), W = wid * (0.8 + 0.4 * r.x);
     // a curved stroke: its middle bends, and neighbours bend alike
-    float bend = ((vnoise(cb * 0.015 + float(kind)) - 0.5) * 1.4 + (r.x - 0.5) * 0.5) * (isPlant ? 0.3 : 1.0);
+    float bend = ((vnoise(cb * 0.012 + float(kind)) - 0.5) * 1.2 + (r.x - 0.5) * 0.4) * (isPlant ? 0.3 : 1.0);
     across -= bend * along * along / L;
     // a comma: blunt and full where it lands, tapering where it lifts
     float u = along / L + 0.5;                       // 0 where it lands, 1 where it lifts
-    float halfW = W * 0.5 * mix(1.0, 0.3, smoothstep(0.35, 1.0, u)) * (0.9 + 0.2 * vnoise(vec2(along * 0.3, r.x * 50.0)));
+    float halfW = W * 0.5 * mix(1.0, 0.3, smoothstep(0.4, 1.0, u)) * (0.9 + 0.2 * vnoise(vec2(along * 0.2, r.x * 50.0)));
     float inW = smoothstep(halfW, halfW - 1.0, abs(across));
-    float inL = smoothstep(0.0, 0.06, u) * smoothstep(1.0, 0.92 - 0.12 * vnoise(vec2(across * 0.7, r.y * 40.0)), u);
+    float inL = smoothstep(0.0, 0.05, u) * smoothstep(1.0, 0.93 - 0.1 * vnoise(vec2(across * 0.7, r.y * 40.0)), u);
     float on = inW * inL;
     if (on < 0.5) continue;
-    float z = hash21(cell + 3.7 + float(kind));
+    float z = hash21(key + 3.7 + float(kind));
     if (best.seed >= 0.0 && z < best.seed) continue;
-    // its height: deep furrows of the bristles along it, the paint pushed up
-    // at its two sides, and piled where it landed
+    // its height: furrows of the bristles along it, the paint pushed up at
+    // its two sides, and piled where it landed
     float side = abs(across) / max(halfW, 0.5);
-    float furrow = 0.5 + 0.5 * sin(across * 0.95 + r.x * 20.0 + vnoise(vec2(along * 0.05, across * 0.3)) * 2.5);
+    float furrow = 0.5 + 0.5 * sin(across * 0.95 + r.x * 20.0 + vnoise(vec2(along * 0.04, across * 0.3)) * 2.5);
     float ridge = smoothstep(0.55, 0.95, side);
-    float pile = (1.0 - smoothstep(0.0, 0.3, u)) * (1.0 - side);
+    float pile = (1.0 - smoothstep(0.0, 0.25, u)) * (1.0 - side);
     float h = 0.5 + furrow * 0.3 + ridge * 0.3 + pile * 0.45;
     // a loaded brush: a streak of its second colour running its length
-    float streak = smoothstep(0.55, 0.75, vnoise(vec2(across * 0.55 + r.y * 30.0, along * 0.04)));
+    float streak = smoothstep(0.55, 0.75, vnoise(vec2(across * 0.55 + r.y * 30.0, along * 0.03)));
     vec3 c2 = mix(col, col2, streak * 0.85);
     best = Stroke(c2, h * on, z);
   }
@@ -206,23 +246,28 @@ void main() {
   // the canvas, under a dark, warm underpainting that shows between strokes
   float weave = (sin(b.x * 2.4) * sin(b.y * 2.4)) * 0.5 + 0.5;
   vec3 wu = world(p, lod(9.0));
-  vec3 under = turn(inPalette(wu, luma(wu)), 0.04, -0.14, 1.0);
+  vec3 under = turn(inPalette(wu, luma(wu)), 0.03, -0.1, 1.05);
   vec3 col = under * (0.9 + 0.1 * weave);
   float h = 0.06 * weave;
 
-  Stroke s = strokeAt(b, 17.0, 42.0, 17.0, 0);
+  // long strokes, two to a cell, then the broken colour over them
+  Stroke s = strokeAt(b, 22.0, 56.0, 14.0, 0, 2);
   if (s.seed >= 0.0) { col = s.col; h = s.h; }
-  Stroke s2 = strokeAt(b + 4.0, 11.0, 27.0, 10.0, 1);
+  Stroke s2 = strokeAt(b + 5.0, 14.0, 36.0, 8.5, 1, 1);
   if (s2.seed >= 0.0) { col = s2.col; h = s2.h + 0.2; }
 
-  // the plant, last: on a ground of its own colour, in its own strokes
+  // the plant's shadow on the ground, away from the light: a deeper, cooler colour
   vec4 pl = plant(p, lod(1.0));
   float pa = pl.a;
-  if (pa > 0.5) { col = turn(partColour(pl.rgb / pl.a), 0.0, -0.12, 1.0); h = 0.6; }
-  Stroke sp = strokeAt(b, 6.0, 15.0, 6.5, 2);
+  float shadowOf = plant(p - vec2(9.0, 12.0), lod(6.0)).a;
+  col = mix(col, turn(col, 0.06, -0.24, 1.15), smoothstep(0.05, 0.5, shadowOf) * 0.7 * (1.0 - pa));
+
+  // the plant, last: on a ground of its own, modelled colour, in its own strokes
+  if (pa > 0.5) { col = turn(plantColourAt(p, pl), 0.0, -0.08, 1.0); h = 0.6; }
+  Stroke sp = strokeAt(b, 7.0, 17.0, 6.5, 2, 1);
   if (sp.seed >= 0.0) {
     vec3 pc = sp.col;
-    col = clamp(pc + (pc - vec3(luma(pc))) * 0.3, 0.0, 1.0);
+    col = clamp(pc + (pc - vec3(luma(pc))) * 0.25, 0.0, 1.0);
     h = sp.h + 0.5;
   }
 
@@ -232,10 +277,10 @@ void main() {
   float edge = smoothstep(0.05, 0.18, soft) * (1.0 - smoothstep(0.35, 0.6, pa));
   float broken = smoothstep(0.15, 0.35, vnoise(b * 0.07));
   if (edge * broken > 0.4) {
-    vec3 line = hsl2rgb(vec3(fract(uKey.x + 0.55), 0.7, 0.24));
+    vec3 line = hsl2rgb(vec3(fract(uKey.x + 0.55), 0.7, 0.2));
     line = turn(line, (vnoise(b * 0.05) - 0.5) * 0.08, 0.0, 1.0);
     float k = smoothstep(0.4, 0.7, edge * broken);
-    col = mix(col, line, k * 0.92);
+    col = mix(col, line, k * 0.9);
     h = max(h, 0.9 * k + 0.4);
   }
 
@@ -244,13 +289,18 @@ void main() {
   vec3 n = normalize(vec3(-gh * 1.8, 1.0));
   vec3 Ld = normalize(vec3(-0.55, 0.65, 0.75));
   float diff = dot(n, Ld);
-  col *= 0.78 + 0.34 * diff;
+  col *= 0.8 + 0.3 * diff;
   float spec = pow(clamp(dot(n, normalize(Ld + vec3(0.0, 0.0, 1.0))), 0.0, 1.0), 28.0);
   col += spec * 0.12 * smoothstep(0.3, 0.6, h);
 
-  // fresh paint, not old varnish: kept bright, barely warmed
-  col = pow(clamp(col, 0.0, 1.0), vec3(1.02)) * vec3(1.01, 1.0, 0.98);
-  outColour = vec4(clamp(col, 0.0, 1.0), 1.0);
+  // fresh paint: the darks deep and the lights clear, the colour kept vivid
+  // (on lightness alone, so a light stays a colour and does not go to white)
+  col = clamp(col, 0.0, 1.0);
+  float L0 = max(luma(col), 1e-3);
+  float L1 = smoothstep(0.0, 1.08, L0) * 0.97;
+  col = clamp(col * (L1 / L0), 0.0, 1.0);
+  col = clamp(col + (col - vec3(luma(col))) * 0.18, 0.0, 1.0);
+  outColour = vec4(col, 1.0);
 }`;
 
 export class RendererOil extends SketchPass {
@@ -258,6 +308,6 @@ export class RendererOil extends SketchPass {
     super(canvas, FS, 'oil', 'oil');
     this.wantsLayer = true;
     // oils after Van Gogh: saturated, high-keyed, the darks and lights far apart
-    this.paletteLook = { sat: 1.45, light: 0.04, contrast: 1.1 };
+    this.paletteLook = { sat: 1.5, light: -0.03, contrast: 1.2 };
   }
 }
