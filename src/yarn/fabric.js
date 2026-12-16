@@ -253,6 +253,17 @@ export class RendererYarn {
     const off = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(8, 8) : document.createElement('canvas');
     this.flat = new RendererCrafted(off, { width: 800, height: 600, dpr: 1 });
     this.flat.recolour = YARN_LIN;
+    // A cloth has no depth: when the view rises, everything knitted into it
+    // rises together (far hills and near ground alike), so that letting it
+    // down a row moves every stitch of it a row and changes none. The eye
+    // stays where it was at the floor, and the camera's travel is done to the
+    // picture, as the collage's is.
+    const lensOf = this.flat.lens.bind(this.flat);
+    this.flat.lens = (c) => {
+      const real = lensOf(c);
+      const ref = lensOf({ x: c.x, y: -1e9, zoom: 1 });
+      return { F: ref.F * real.zoom, zoom: real.zoom, dist: ref.dist, ex: real.ex, ey: ref.ey, lookY: real.lookY, tilt: real.tilt - (real.ey - ref.ey) * real.zoom };
+    };
     this.cloth = program(gl, QUAD_VS, CLOTH_FS);
     this.quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
@@ -306,35 +317,64 @@ export class RendererYarn {
     this.resize();
     const flat = this.flat;
     flat.ensureWorld();
-    const v = flat.view(cam, time);
     const d = this.dpr;
     const gl = this.gl;
     const cw = Math.max(3, Math.round(STITCH[0] * d));
     const ch = Math.max(3, Math.round(STITCH[1] * d));
-    // the knitting is fixed to the ground, so it does not swim under the plant
-    // (under the player's hand. When the camera cuts, the cloth stays where it
-    // is, stitch for stitch, and only the picture in it changes: a cloth that
-    // shifted half a stitch at every cut shimmered all over for a frame)
+    const size = `${this.pw}x${this.ph}`;
+
+    // Where the picture is. Knitting does not glide or zoom: when the view has
+    // to rise or move over, the cloth is let down off the needles a whole row
+    // at a time (or along a whole column), as a scarf comes off them, so the
+    // plant keeps its very stitches and only moves; and when it must take in
+    // more (a new zoom), a new picture is knitted up over the old. Under the
+    // player's own hand it goes where it is put.
+    const z = Math.max(0.05, cam.zoom);
+    let shown = { x: cam.x, y: cam.y, zoom: cam.zoom };
+    let fresh = false;
+    if (cam.free || !this.shown || size !== this.sizeKey) {
+      this.scroll = null;
+      this.knitFrom = null;
+    } else if (Math.abs(cam.zoom - this.shown.zoom) > 1e-4) {
+      this.scroll = null;
+      fresh = true;
+    } else {
+      const sc = this.scroll;
+      if (!sc || sc.tx !== cam.x || sc.ty !== cam.y) {
+        const from = this.shown;
+        // a row and a column, in the camera's units
+        const row = ch / (z * d);
+        const l0 = flat.lens({ x: 0, y: from.y, zoom: z }), l1 = flat.lens({ x: 1000, y: from.y, zoom: z });
+        const col = cw / (z * d * Math.max(1e-6, (l1.ex - l0.ex) / 1000));
+        const R = Math.round((cam.y - from.y) / row), C = Math.round((cam.x - from.x) / col);
+        const dur = Math.min(1100, Math.max(300, Math.max(Math.abs(R), Math.abs(C)) * 22));
+        this.scroll = { tx: cam.x, ty: cam.y, from, R, C, row, col, t0: time, dur };
+        if (R || C) this.knitEnd = time + dur;
+      }
+      const s = this.scroll;
+      const k = Math.min(1, (time - s.t0) / s.dur);
+      shown = { x: s.from.x + Math.round(k * s.C) * s.col, y: s.from.y + Math.round(k * s.R) * s.row, zoom: s.from.zoom };
+    }
+    this.shown = shown;
+    const v = flat.view(shown, time);
+
+    // The cloth is fixed to the picture: let down by whole rows, the stitches
+    // go with it. (Only under the player's hand is it laid out again.)
     let gx = Math.round(mod((v.W / 2 - v.ex * v.zoom) * d, cw));
     let gy = Math.round(mod((v.H / 2 + v.lookY * v.zoom) * d, ch));
     if (cam.free || !this.weave || this.weave[2] !== cw || this.weave[3] !== ch) this.weave = [gx, gy, cw, ch];
     else [gx, gy] = this.weave;
     const grid = { cw, ch, gx, gy, cols: Math.ceil(this.pw / cw) + 2, rows: Math.ceil(this.ph / ch) + 2, x0: gx - cw, y0: gy - ch };
 
-    // Has the view jumped? Then the piece on the needles is a new one, and the
-    // one there now is kept to be knitted over. (Moved by the player's own
-    // hand it is not knitted: it goes where it is put. Nor is a new size.)
-    const size = `${this.pw}x${this.ph}`;
-    const camKey = `${cam.x.toFixed(2)}|${cam.y.toFixed(2)}|${cam.zoom.toFixed(4)}`;
-    if (cam.free || size !== this.sizeKey) this.knitFrom = null;
-    else if (this.camKey !== undefined && camKey !== this.camKey && this.lastGrid) {
+    // A new zoom: the piece on the needles is a new one, and the one there now
+    // is kept to be knitted over.
+    if (fresh && this.lastGrid) {
       [this.tex, this.texOld] = [this.texOld, this.tex];
       [this.plantTex, this.plantTexOld] = [this.plantTexOld, this.plantTex];
       this.originOld = [this.lastGrid.x0, this.lastGrid.y0];
       this.knitFrom = time;
       this.knitEnd = time + KNIT_MS;
     }
-    this.camKey = camKey;
     this.sizeKey = size;
     this.lastGrid = grid;
     let knit = -1;

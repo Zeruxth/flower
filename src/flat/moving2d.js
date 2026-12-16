@@ -155,6 +155,10 @@ function birds(world) {
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           ctx.lineWidth = Math.max(LINE_PX, 0.32 * size * s);
+          // (in stitches a pen-stroke bird is a black stitch, and a flock of
+          // them a swarm: there they are worked in a shade of the sky)
+          const was = ctx.globalAlpha;
+          if (v.calm) ctx.globalAlpha = was * 0.4;
           ctx.stroke();
           ctx.beginPath();
           const r = Math.max(0.8, 0.42 * size * s);
@@ -164,6 +168,7 @@ function birds(world) {
           }
           ctx.fillStyle = v.line;
           ctx.fill();
+          ctx.globalAlpha = was;
         },
       });
     }
