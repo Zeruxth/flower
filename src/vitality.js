@@ -24,7 +24,7 @@ export const TUNING = {
   // it reaches full weight at twice the value. Set from the distributions
   // printed by `node tools/tune.js`, not by feel.
   K_OVERLOAD: 6.2,     // mass carried per unit of base strength
-  K_TOPPLE: 6.8,       // centre of mass offset per unit of base width
+  K_TOPPLE: 5.5,       // centre of mass offset per unit of base width (lower since growth climbs: a lean is rarer, and still costs)
   K_CHURN: 0.50,       // volatility above which constant reversal costs something
   ENABLED: true,       // tools/tune.js turns this off to see structure alone
 };

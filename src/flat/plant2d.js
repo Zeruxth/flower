@@ -75,7 +75,9 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
   // `opts.stemScale` draws every stem that much thicker; `opts.forge` adds what
   // a smith adds to a bar: a collar at each joint and a scroll where a branch
   // leaves (with `tip: 'finial'`, a spear point on each growing tip).
-  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false, tip = 'bud', headScale = 1, stemScale = 1, forge = false } = opts;
+  // (`opts.stemRgb` prints every stem in one colour, for a look that tells
+  // the parts apart by colour and must not take a red stem for a petal)
+  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false, tip = 'bud', headScale = 1, stemScale = 1, forge = false, stemRgb = null } = opts;
   const shapes = new Shapes(pick);
   shapes.whole = whole;
   const flowerHue = flowerHueFor(plant);
@@ -92,7 +94,7 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     const rng = makeRng(1013 + section.step * 7919);
     const col = stemColour(section, rng);
     // (a sigil's lines are all one ink, a dark brown a look can tell from any petal or leaf)
-    const rgb = forge === 'sigil' ? [0.34, 0.2, 0.1] : hslToRgb(col.h, col.s, col.l);
+    const rgb = forge === 'sigil' ? [0.34, 0.2, 0.1] : stemRgb || hslToRgb(col.h, col.s, col.l);
     const salt = section.step * 3.7;
     // a drawn idiom is a picture, and a picture has a clean edge
     const relief = matId >= 40 ? null : reliefFor(section.materialId, salt);
@@ -100,7 +102,7 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
 
     // ---- stems ----
     for (const seg of section.segments) {
-      const pts = growing ? seg.points.filter((p) => p.k <= kMax) : seg.points;
+      const pts = growing ? tipAt(seg.points, kMax) : seg.points;
       if (pts.length < 2) continue;
       // (a sigil's lines bend in long curves, as poured metal runs, not in corners)
       const shape = (q) => (forge === 'sigil' ? chaikin(q, 4) : roundCorners(q, 0.55));
@@ -226,6 +228,26 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     }
   }
   return shapes.sorted();
+}
+
+/**
+ * A growing stem's points as far as it has got, the last of them partway
+ * along the step it is taking: a stem that grew a whole step at a time
+ * jumped forward by a step's length each time, where it should run.
+ */
+function tipAt(points, kMax) {
+  const out = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (p.k <= kMax) { out.push(p); continue; }
+    const q = out[out.length - 1];
+    if (q && p.k > q.k) {
+      const f = (kMax - q.k) / (p.k - q.k);
+      if (f > 0.001) out.push({ ...p, x: q.x + (p.x - q.x) * f, y: q.y + (p.y - q.y) * f, w: q.w + (p.w - q.w) * f, k: kMax });
+    }
+    break;
+  }
+  return out;
 }
 
 /**

@@ -769,8 +769,15 @@ check('nothing grows through the floor, and reaching it ends the life', () => {
   let below = null;
   let keptAsking = null;
   for (let s = 0; s < 90; s++) {
-    // pushed down hard, which is the only way to get there
-    const e = playGame('gr' + s, 'grg' + s, (p) => (p.options ? { index: 0 } : { t: 0.05 }), 26);
+    // A healthy plant climbs and never comes back down, so only one that
+    // cannot carry itself gets there: held weak from the start, before it is
+    // too tall to come down before it dies.
+    const e = new Engine('gr' + s, 'grg' + s);
+    e.start();
+    for (let i = 0; i < 26 && !e.finished && e.prompt; i++) {
+      e.vit.vitality = 0.12;
+      e.answer(e.prompt.options ? { index: 0 } : { t: 0.05 });
+    }
     for (const sec of e.plant.sections) {
       for (const seg of sec.segments) {
         for (const p of seg.points) {

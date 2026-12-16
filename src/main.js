@@ -592,6 +592,8 @@ window.flower = {
   get canvas() { const c = renderer?.canvas || canvas; return [c.width, c.height]; },
   get look() { return look.id; },
   setLook: (id) => useLook(id),
+  /** Answer the prompt on the screen, as a tap would (for recordings and checks). */
+  answer: (response) => handleAnswer(response),
   get cam() { return { x: cam.x, y: cam.y, zoom: cam.zoom, free: cam.free }; },
   get growing() { return growing ? progress : null; },
   get glError() {
@@ -658,8 +660,8 @@ function draw(now) {
     const growMs = renderer?.growMs || GROW_MS;
     const since = now - growing.start;
     progress = clamp(since / growMs, 0, 1);
-    // ease out, so a section arrives rather than stops
-    progress = 1 - Math.pow(1 - progress, 2.2);
+    // ease out, so a section arrives rather than stops (or as the look eases it)
+    progress = renderer?.growEase ? renderer.growEase(progress) : 1 - Math.pow(1 - progress, 2.2);
     // the heads' own clock: with the stem while it grows, then on for as long
     // as the last of them takes to open, after the stem has stopped (bloom.js)
     bloom = since < growMs ? progress

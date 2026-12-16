@@ -92,13 +92,21 @@ function chooseDirection(tip, params, rng, target, occupied, stepLen, tidy = tru
   const back = tip.prevDir === undefined ? -1 : (tip.prevDir + 4) % 8;
   const turn = rng.weighted(TURNS, (t) => {
     const nd = ((tip.dir + t) % 8 + 8) % 8;
-    if (nd === back) return 1e-9;
-    if (occupied && cellTaken(occupied, tip, nd, stepLen, tidy, parts)) return 1e-9;
+    if (nd === back) return 1e-30;
+    if (occupied && cellTaken(occupied, tip, nd, stepLen, tidy, parts)) return 1e-30;
     let w = Math.exp(-Math.abs(t) * params.inertia);
     w *= Math.exp(-dirGap(nd, target) * params.steerW);
     if (t !== 0 && Math.sign(t) === tip.torqueSign) w *= 1 + params.winding * 5;
     if (params.droop > 0.02) w *= 1 + params.droop * downness(nd) * 2.4;
-    return Math.max(1e-4, w);
+    // A plant grows up. A healthy one all but never points a run at the floor,
+    // and prefers climbing to going level: sideways and downward runs made a
+    // plant that wandered across the screen instead of rising. Only a plant
+    // that is not carrying itself (droop) lets that go.
+    if (params.climb) w *= Math.exp(params.climb * (DIRS[nd].y - 1));
+    // (a floor, so there is always a choice; it was 1e-4, which sat above most
+    // of the weights once a tip was turned the wrong way, made every choice a
+    // coin toss and let a stem pointing at the floor keep going there)
+    return Math.max(1e-20, w);
   });
   return ((tip.dir + turn) % 8 + 8) % 8;
 }
@@ -472,10 +480,14 @@ export function growthParams(values, derived, vitality, struct = null) {
     winding: I * (1 - R) * 0.40,
     // sideways lean away from vertical. Never negative: low openness means
     // "does not spread", not "spreads the other way".
-    lateral: Math.max(0, (O - 0.30) * 2.8 - A * 0.9),
+    // At most half a right angle: a plant leans as it climbs, it does not
+    // set off level across the screen.
+    lateral: Math.min(Math.PI / 4, Math.max(0, (O - 0.30) * 2.8 - A * 0.9)),
     // how much a tip is drawn back over the body of the plant
     homing: clamp01(A * 1.6 - O * 0.7),
     droop: clamp01((1 - health) * 1.3 + (1 - S) * 0.25 - 0.14),
+    // how hard growth prefers up to level and level to down (see chooseDirection)
+    climb: 2.6 * clamp01(health * 1.25 - 0.15) * (1 - clamp01((1 - health) * 1.3 - 0.2)),
     // One stem, never a fork.
     //
     // Branches took their turns one at a time, but a turn could still hand
@@ -777,6 +789,9 @@ export function growSection(plant, params, rng, meta) {
     // Apply any once-per-section direction events at the start of the section.
     if (params.kink > 0 && rng.chance(params.kink * 0.8)) {
       tip.dir = ((tip.dir + rng.sign() * rng.int(1, 3)) % 8 + 8) % 8;
+      // a plant that is carrying itself kinks across, not down: a kink that
+      // would point it below level is turned to the same angle above it
+      if (params.climb > 0.5 && DIRS[tip.dir].y < 0) tip.dir = (12 - tip.dir) % 8;
       tip.runLeft = 0;
     }
     if (rng.chance(params.returnChance) && plant.sections.length > 2) {
@@ -830,7 +845,7 @@ export function growSection(plant, params, rng, meta) {
         targetAngle = params.lateral * tip.side;
         // fixation: a long-held extreme locks growth into one direction
         if (params.fixation > 0.1) {
-          targetAngle = lerp(targetAngle, params.lateral * tip.side * 1.7, params.fixation);
+          targetAngle = lerp(targetAngle, Math.min(Math.PI / 4, params.lateral * 1.7) * tip.side, params.fixation);
         }
         // homing leans growth back over the axis it came from
         if (params.homing > 0.05) {
@@ -838,6 +853,13 @@ export function growSection(plant, params, rng, meta) {
           targetAngle += angNorm(toAxis - targetAngle) * params.homing * 0.7;
         }
       }
+      // (never aiming below level: a return to older growth comes back across, not down)
+      targetAngle = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, angNorm(targetAngle)));
+      // A failing plant is the one that comes down: as its health goes, what
+      // it aims for bends over towards the floor on the side it leans to.
+      // (A healthy one never does: that is the whole of its shape, rising.)
+      const failing = clamp01((0.5 - params.health) / 0.3);
+      if (failing > 0) targetAngle = lerp(targetAngle, (tip.side || 1) * Math.PI * 0.95, failing);
       const target = dirOfAngle(targetAngle);
 
       // ---- turn, but only at the end of a run ----

@@ -3,8 +3,10 @@
 // Drawn from the flat picture (the illustrated look's, out of sight, without
 // its lines), which says which thing is where in one flat colour a thing: no
 // edges at all, the world dissolved into fields of colour, the plant a glowing
-// stroke through them. (There were five soft looks; grain, airbrush, glass and
-// light are gone. The flat picture they were drawn from, Sketch, stays: aura,
+// stroke through them. Its colours are dyed by the answers, up its height
+// (dyeStops): it can turn from one colour to another partway up, slowly or
+// all at once. (There were five soft looks; grain, airbrush, glass and light
+// are gone. The flat picture they were drawn from, Sketch, stays: aura,
 // pixel gothic and the looks on SketchPass all draw on it.)
 //
 // Like the collage, the picture is one board: every layer moves together.
@@ -14,6 +16,93 @@ import { Renderer2D } from '../flat/renderer2d.js';
 import { css } from '../flat/ink.js';
 
 const toLin = (c) => c.map((q) => Math.pow(q, 2.2));
+/** Milliseconds between frames at rest, when only the light is moving. */
+const SHADE_MS = 33;
+/** How frosted the glass is, 0 to 1. (globalThis.__auraSoft, to compare.) */
+const AURA_SOFT = () => Math.min(1, Math.max(0, globalThis.__auraSoft ?? 1));
+/** And how far into a dream past that: wider still, lighter, airier. (globalThis.__auraDream) */
+const AURA_DREAM = () => Math.min(1.5, Math.max(0, globalThis.__auraDream ?? DREAM));
+const DREAM = 0.7;
+
+const VALUE_KEYS = ['expansion', 'stability', 'openness', 'attachment', 'intensity', 'order'];
+// which way each value turns the dye (radians a unit): no one value is one colour
+const DYE_TURN = { expansion: 1.1, stability: -1.6, openness: 2.2, attachment: 0.9, intensity: 2.6, order: -1.3 };
+
+/**
+ * The plant's dye, up its height. Each answer leaves the hue where its values
+ * put it, so a run of small answers moves it slowly, and the change is drawn
+ * wide, a long blend up the stem. An answer that moves a lot turns it further,
+ * past a threshold by a quarter of the wheel at once, and the change is drawn
+ * narrow: the plant is one colour below and another above.
+ * Returns stops: [y where it starts, hue, width], bottom to top.
+ */
+export function dyeStops(plant) {
+  const out = [];
+  let hue = 0, y = -Infinity, prev = null, kick = 0;
+  for (const sec of plant?.sections || []) {
+    const v = sec.values;
+    const p0 = sec.segments?.[0]?.points?.[0];
+    if (!v || !p0) continue;
+    let target = 0;
+    for (const k of VALUE_KEYS) target += (v[k] ?? 0.5) * DYE_TURN[k];
+    let shift = 0, signed = 0;
+    if (prev) for (const k of VALUE_KEYS) {
+      const d = (v[k] ?? 0.5) - (prev[k] ?? 0.5);
+      shift += Math.abs(d);
+      signed += d * DYE_TURN[k];
+    }
+    // (a big answer is a jump of its own, kept: the plant does not drift back)
+    const sudden = Math.min(1, Math.max(0, (shift - 0.2) / 0.08));
+    if (sudden > 0) kick += Math.sign(signed || 1) * sudden * Math.PI * 0.5;
+    hue = target + kick;
+    y = Math.max(y, p0.y);
+    const width = 700 + (40 - 700) * Math.min(1, Math.max(0, (shift - 0.08) / 0.18));
+    out.push([y, hue, width]);
+    prev = v;
+  }
+  // the first answer's colour is where it starts: the turns are from there
+  const base = out.length ? out[0][1] : 0;
+  // and from a turn, a place on the palette: stems and flowers each turned to
+  // that place's pair (unwrapped, so one stop to the next goes the short way)
+  let pc = 0, pw = 0;
+  return out.map((d, i) => {
+    const [cool, warm] = paletteTurn(d[1] - base);
+    if (i > 0) { pc += wrapPi(cool - pc); pw += wrapPi(warm - pw); } else { pc = cool; pw = warm; }
+    return [d[0], pc, pw, d[2]];
+  });
+}
+
+/**
+ * Where a dye can take the plant: pairs of a stem colour and a flower colour,
+ * light and clear, in an order where each blends into the next through a
+ * colour as clean as either. No olive, no khaki: the yellow-greens are not on
+ * it, and a turn walks along it and back (sRGB).
+ */
+const PALETTE = [
+  [[0.52, 0.90, 0.80], [1.00, 0.62, 0.58]],   // mint, coral
+  [[0.50, 0.78, 0.97], [1.00, 0.74, 0.54]],   // sky, peach
+  [[0.55, 0.66, 0.96], [1.00, 0.66, 0.58]],   // periwinkle, the coral it starts as
+  [[0.76, 0.62, 0.98], [1.00, 0.62, 0.80]],   // lilac, pink
+  [[0.94, 0.60, 0.88], [1.00, 0.78, 0.52]],   // orchid, apricot
+  [[0.98, 0.62, 0.72], [1.00, 0.88, 0.62]],   // rose, butter
+];
+const PALETTE_START = 2;
+/** The shader's hue: the angle in the colour's chroma plane (YIQ). */
+const hueOf = (c) => Math.atan2(0.211 * c[0] - 0.523 * c[1] + 0.312 * c[2], 0.596 * c[0] - 0.274 * c[1] - 0.322 * c[2]);
+const wrapPi = (a) => { const t = (a + Math.PI) % (2 * Math.PI); return (t < 0 ? t + 2 * Math.PI : t) - Math.PI; };
+/** A turn (radians of the old wheel) as how far to turn the stems and the flowers. */
+function paletteTurn(turn) {
+  const n = PALETTE.length - 1;
+  // a place and a half along the palette a radian, walking to its end and back
+  let x = PALETTE_START + turn * 1.6;
+  x = ((x % (2 * n)) + 2 * n) % (2 * n);
+  if (x > n) x = 2 * n - x;
+  const i = Math.min(n - 1, Math.floor(x)), f = x - i;
+  const mixc = (a, b) => a.map((q, k) => q + (b[k] - q) * f);
+  const stem = mixc(PALETTE[i][0], PALETTE[i + 1][0]), head = mixc(PALETTE[i][1], PALETTE[i + 1][1]);
+  const [s0, h0] = PALETTE[PALETTE_START];
+  return [wrapPi(hueOf(stem) - hueOf(s0)), wrapPi(hueOf(head) - hueOf(h0))];
+}
 const BLUE = toLin([0.55, 0.66, 0.96]);   // a stem, seen through frosted glass
 // (and the stems of other sections, so one plant is not one blue all the way up)
 const STEMS = [BLUE, toLin([0.70, 0.60, 0.94]), toLin([0.48, 0.72, 0.90]), toLin([0.62, 0.58, 0.86])];
@@ -53,8 +142,7 @@ function auraColour(c) {
     return STEMS[k];
   }
   // a petal, or a flower's eye: all of a head is one warm wash, its hue kept
-  // a little, pulled to peach and coral, so a head is a blob of warm light
-  // rather than a drawing of a flower
+  // a little, pulled to peach and coral
   if (part === 'eye') return mix(PEACH, toLin([1.0, 0.5, 0.36]), 0.5);
   // (its own hue mostly kept, so one plant's flowers are not another's)
   return mix(c.map((q) => Math.min(1, q * 1.3)), PEACH, 0.3);
@@ -87,6 +175,15 @@ uniform sampler2D uPlant;   // premultiplied
 uniform vec2 uRes;
 uniform float uPx;
 uniform float uDrift;   // how far the plant has come: the light's colours turn with it
+uniform float uTime;    // seconds: the light moves on its own, slowly
+uniform vec2 uAnchor;   // where the world's origin is on the screen, so grain and light ride with the picture
+uniform float uScale;   // pixels to a world unit in the plant's plane
+uniform float uSoft;    // how far behind the glass: 1 is the whole frosted blur
+uniform float uDream;   // and past it: the blur wider, the colours lifted into the light
+// The plant's dye, up its height: one stop an answer (world y where it
+// starts, the hue it turns the plant to, how wide the change is drawn).
+uniform vec4 uDye[32];   // (y, the stems' turn, the flowers' turn, width)
+uniform int uDyes;
 out vec4 outColour;
 
 float hash21(vec2 p) {
@@ -117,9 +214,31 @@ vec3 hueTurn(vec3 c, float a) {
   return clamp(fromY * y, 0.0, 1.0);
 }
 vec3 sat(vec3 c, float k) { return mix(vec3(luma(c)), c, k); }
+/** How far a colour is in the olive, khaki, yellow-green band (by its YIQ hue). */
+float khaki(vec3 c) {
+  float i = dot(c, vec3(0.596, -0.274, -0.322)), q = dot(c, vec3(0.211, -0.523, 0.312));
+  float a = degrees(atan(q, i));
+  float chroma = length(vec2(i, q));
+  return smoothstep(-128.0, -108.0, a) * smoothstep(-28.0, -48.0, a) * smoothstep(0.02, 0.08, chroma);
+}
 
 
 vec3 plantColour(vec4 pc) { return pc.rgb / max(pc.a, 1e-3); }
+
+/** The turn of the plant's colours at a height: what the answers have dyed it. */
+vec2 dyeAt(float y, float soft) {
+  if (uDyes == 0) return vec2(0.0);
+  vec2 h = uDye[0].yz;
+  for (int i = 1; i < 32; i++) {
+    if (i >= uDyes) break;
+    vec4 d = uDye[i];
+    // (never sharper than the blur it is seen through: a sudden change is a
+    // change within one breath of colour, not a line ruled across the glass)
+    float wd = max(d.w, soft);
+    h += (d.yz - uDye[i - 1].yz) * smoothstep(d.x - wd * 0.5, d.x + wd * 0.5, y);
+  }
+  return h;
+}
 
 /**
  * A round blur of the plant, about as wide as a mip level of that lod: a ring
@@ -142,7 +261,10 @@ vec4 softPlant(vec2 p, float lod) {
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
   vec2 uv = p * uPx / uRes;
-  float grain = hash21(floor(p * uPx) + 0.5) - 0.5;
+  // (the picture's own place, not the screen's: grain and light move with it)
+  vec2 q = p - uAnchor;
+  float grain = hash21(floor(q * uPx) + 0.5) - 0.5;
+  float t = uTime;
   vec3 col;
 
   // ---- aura: a plant behind frosted glass ----
@@ -151,7 +273,8 @@ void main() {
   // rather than one, richer at its heart and paler and shifted at its edge,
   // and all of it bleeding out past its shape into a soft coloured haze.
   vec3 cream = vec3(1.0, 0.972, 0.925);
-  float n1 = vnoise(p * 0.0022 + 5.0), n2 = vnoise(p * 0.0017 + 11.0);
+  float n1 = vnoise(q * 0.0022 + vec2(5.0 + t * 0.020, t * 0.013));
+  float n2 = vnoise(q * 0.0017 + vec2(11.0 - t * 0.015, t * 0.011));
   // The light's own colours turn as the plant climbs: the patches drift
   // through peach and lavender into mint and sky, coral and violet, so the
   // picture is never the same two colours for long.
@@ -159,32 +282,46 @@ void main() {
   vec3 bg = cream;
   bg = mix(bg, hueTurn(vec3(1.0, 0.86, 0.78), dr * 1.3), 0.60 * smoothstep(0.3, 0.8, n1));
   bg = mix(bg, hueTurn(vec3(0.86, 0.86, 1.0), dr * 1.3 + 0.6), 0.65 * smoothstep(0.35, 0.85, n2));
-  float n3 = vnoise(p * 0.0013 + 23.0);
+  float n3 = vnoise(q * 0.0013 + vec2(23.0, 23.0 - t * 0.012));
   bg = mix(bg, hueTurn(vec3(0.84, 0.96, 0.90), dr * 1.3 + 2.1), 0.45 * smoothstep(0.45, 0.9, n3));
   // and the world is there, behind the glass: its own colours as broad
   // soft fields, lightened, the hills and the ground still where they are
   // (less the colour of the whole place: a forest is green from edge to
   // edge, and the glass would be green with it, the plant lost in it)
-  vec3 w = world(p, 5.2);
+  vec3 w = world(p, 5.2 + uDream * 1.6 + log2(max(uPx, 1.0)));
   vec3 whole = world(p, 12.0);
   w = clamp(w + (vec3(0.86) - whole) * 0.55, 0.0, 1.0);
   vec3 wf = mix(hueTurn(sat(w, 1.3), dr * 0.6), cream, 0.42);
   col = mix(bg, wf, 0.42 + 0.18 * uv.y);
+  // (a green place behind cream glass comes out khaki: it goes to the light instead)
+  col = mix(col, cream * (0.9 + 0.1 * luma(col)), khaki(col) * 0.8);
 
-  float far = vnoise(p * 0.0045 + 3.0);
-  float lb = 3.2 + far * 1.8;
+  // Pressed against frosted glass: every shape soft, its colour spread
+  // past it. (uSoft at 0 is the glass wiped clear, the plant's edges kept.)
+  float far = vnoise(q * 0.0045 + 3.0);
+  // (in levels of the sheet, which has uPx pixels to a CSS pixel: the blur
+  // is as wide on a retina screen as on any other, not half as wide)
+  float lb = mix(1.4 + far * 0.6, 3.2 + far * 1.8, uSoft) + uDream * 1.3 + log2(max(uPx, 1.0));
   vec4 a1 = softPlant(p, lb);
   vec4 a2 = softPlant(p, lb + 1.2);
   vec4 a3 = softPlant(p, lb + 2.4);
-  vec4 diff = a1 * 0.55 + a2 * 0.35 + a3 * 0.25;
-  float cover = clamp(diff.a * 1.45, 0.0, 1.0);
+  float dr1 = min(uDream, 1.0);
+  // a flower is kept a little clearer than the stem it is on, so it is still
+  // a flower: its own colour taken mostly from the finer levels
+  vec3 t2 = a2.rgb / max(a2.a, 1e-3);
+  float head = smoothstep(-0.05, 0.35, t2.r - t2.b);
+  vec4 stemD = a1 * mix(mix(0.80, 0.55, uSoft), 0.25, dr1) + a2 * mix(0.30, 0.45, uSoft) + a3 * mix(0.25 * uSoft, 0.55, dr1);
+  vec4 headD = a1 * mix(0.80, 0.22, uSoft) + a2 * mix(0.35, 0.45, uSoft) + a3 * 0.52 * uSoft;
+  vec4 diff = mix(stemD, headD, head);
+  float cover = clamp(diff.a * mix(1.25, 1.45, uSoft) * (1.0 + 0.35 * uDream), 0.0, 1.0);
   vec3 tint = diff.rgb / max(diff.a, 1e-3);
 
   // where in its shape this is, top to bottom, from the coverage above and
   // below: near a top edge there is more of it below than above
-  float rr = exp2(lb) / uPx * 1.1;
-  float aU = softPlant(p - vec2(0.0, rr), lb + 0.4).a;
-  float aD = softPlant(p + vec2(0.0, rr), lb + 0.4).a;
+  float lg = mix(lb + 2.2, lb + 0.4, uSoft);
+  float rr = exp2(lg) / uPx * 1.1;
+  float aU = softPlant(p - vec2(0.0, rr), lg).a;
+  float aD = softPlant(p + vec2(0.0, rr), lg).a;
   float top = clamp((aD - aU) * 2.2, -1.0, 1.0);
 
   // warm or cool, and a gradient of each: a head runs from a sunny peach at
@@ -203,17 +340,37 @@ void main() {
   // richer at the heart, paler at the rim: the glass scatters more of the
   // light the further it has to go
   body = mix(mix(body, vec3(1.0, 0.96, 0.94), 0.35), sat(body, 1.3), smoothstep(0.25, 0.95, cover));
+  // and the dye the answers have put into it, at this height: the plant can
+  // go from one colour to another partway up, slowly or all at once
+  float wy = (uAnchor.y - p.y) / max(uScale, 1e-4);
+  vec2 dye = dyeAt(wy, exp2(lb + 1.5) / uPx / max(uScale, 1e-4));
+  // (all of a flower takes the flowers' turn, its cooler heart too: the
+  // stems' turn on it made a green heart in an orange flower;
+  // and where the stems' turn would come out khaki, the flowers' turn instead)
+  vec3 bodyC = hueTurn(body, dye.x), bodyW = hueTurn(body, dye.y);
+  body = mix(bodyC, bodyW, max(max(warm, head), khaki(bodyC)));
+  body = mix(body, bodyW, khaki(body) * (1.0 - khaki(bodyW)));
+  // Air: no colour is let go dark. Lifted towards the light the way a pastel
+  // is, its hue kept, so an olive or a brown comes out a soft sage or a peach.
+  // Only the dark ones: a light colour keeps all of its colour.
+  float dark = smoothstep(0.78, 0.40, luma(body)) * uDream;
+  body = mix(body, sat(vec3(1.0) - (vec3(1.0) - body) * 0.45, 1.15), dark);
 
-  // the bleed: a wide haze past each shape, in a colour of its own
-  vec4 halo = softPlant(p, lb + 3.4);
+  // the glow: a soft haze just past each shape, in a colour of its own,
+  // breathing slowly (a glow, not a second, bigger copy of the plant)
+  vec4 halo = softPlant(p, lb + mix(3.0, 3.4, uSoft) - uDream * 0.6);
   vec3 hTint = halo.rgb / max(halo.a, 1e-3);
   float hw = smoothstep(-0.05, 0.35, hTint.r - hTint.b);
-  vec3 haze = mix(vec3(0.80, 0.74, 1.0), vec3(1.0, 0.76, 0.80), hw);
-  col = mix(col, haze, clamp(halo.a * 1.8, 0.0, 1.0) * 0.55);
+  vec2 hd = dyeAt(wy, exp2(lb + 4.0) / uPx / max(uScale, 1e-4));
+  vec3 haze = mix(hueTurn(vec3(0.80, 0.74, 1.0), hd.x), hueTurn(vec3(1.0, 0.76, 0.80), hd.y), hw);
+  haze = mix(haze, vec3(1.0) - (vec3(1.0) - haze) * 0.6, smoothstep(0.8, 0.45, luma(haze)) * uDream);
+  float breath = 0.85 + 0.15 * sin(t * 0.9 + q.y * 0.004);
+  col = mix(col, haze, clamp(halo.a * mix(1.6, 1.8, uSoft), 0.0, 1.0) * mix(0.38, 0.55, uSoft) * breath);
 
-  col = mix(col, body, cover * 0.92);
+  // (and the plant is not quite solid: the light comes through it)
+  col = mix(col, body, cover * mix(0.92, 0.86, uDream));
   col = mix(col, cream, 0.08 * (1.0 - uv.y));
-  float g2 = hash21(floor(p * uPx) + 17.3) - 0.5;
+  float g2 = hash21(floor(q * uPx) + 17.3) - 0.5;
   col += (grain + g2) * 0.045;
   outColour = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
@@ -243,8 +400,9 @@ export class Sketch extends Renderer2D {
     super(canvas);
     this.line = 'rgba(0,0,0,0)';
     this.mode = 0;
-    // (behind frosted glass a thin stem blurs away to nothing: in aura it is drawn thick)
-    this.modeOpts = { 1: { headScale: 1.8, stemScale: 3.0 }, iron: { stemScale: 1.0, headScale: 1.1, tip: 'thorn', forge: 'sigil' }, oil: { stemScale: 1.9, headScale: 1.3 } };
+    // (behind the glass a thin stem blurs away to nothing: drawn thicker the softer the glass)
+    // (and every stem one ink: its own colour could be read as a petal's)
+    this.modeOpts = { 1: { headScale: 1.15 + 0.65 * AURA_SOFT(), stemScale: 1.6 + 1.4 * AURA_SOFT() + 0.6 * AURA_DREAM(), stemRgb: [0.34, 0.2, 0.1] }, iron: { stemScale: 1.0, headScale: 1.1, tip: 'thorn', forge: 'sigil' }, oil: { stemScale: 1.9, headScale: 1.3 } };
   }
 
   plantColour(ink, over) {
@@ -282,6 +440,7 @@ export class Sketch extends Renderer2D {
     const s0 = v.s(0);
     // where the world's origin is on the screen: the board's texture is pinned there
     this.anchor = [v.X(0, s0), v.Y(0, s0)];
+    this.scale0 = s0;
     const moving = this.moving.at(time * 0.001, plant, v);
     const ctx = this.ctx;
     this.drawSky(ctx, v);
@@ -322,10 +481,9 @@ export class Sketch extends Renderer2D {
     pc.setTransform(1, 0, 0, 1, 0, 0);
     pc.clearRect(0, 0, this.pw, this.ph);
     if (this.mode === 1) {
-      // Pressed against frosted glass a thing is broad and soft: a stem is a
-      // column of colour, a head a blob. So the plant is spread before the
-      // glass blurs it: drawn again round a ring, thicker than it is.
-      const r = 9 * this.dpr;
+      // Pressed against frosted glass a thing is broad and soft. So the plant
+      // is spread before the glass blurs it: drawn again round a ring.
+      const r = (1.5 + 7.5 * AURA_SOFT() + 4 * AURA_DREAM()) * this.dpr;
       const n = 10;
       for (let k = 0; k <= n; k++) {
         const a = (k / n) * Math.PI * 2;
@@ -364,6 +522,10 @@ export class RendererGradient {
     this.gl = gl;
     this.gpuName = 'WebGL 2 (gradient)';
     this.renderScale = 1;
+    // Growth here is slow and has no corners: a section unfolds over four and
+    // a half seconds, easing in and out, and the camera glides with it.
+    this.growMs = 4500;
+    this.growEase = (t) => 0.5 - 0.5 * Math.cos(Math.PI * t);
     // (the Sketch's mode for aura: 1, a number from when there were five soft looks)
     this.mode = 1;
     const hidden = document.createElement('canvas');
@@ -422,8 +584,15 @@ export class RendererGradient {
   render(plant, cam, time, sections, reveal = null) {
     this.resize();
     const still = unchanged(this, plant, cam, reveal);
-    adapt(this, time, !still);
-    if (still) return;
+    // At rest the sheets are not drawn again, but the light still moves: the
+    // shader alone runs, at about thirty frames a second.
+    const now = performance.now();
+    const shade = !still || this.shadedAt === undefined || now - this.shadedAt > SHADE_MS;
+    adapt(this, time, shade);
+    if (!shade) return;
+    this.shadedAt = now;
+    this.time = time;
+    if (still && this.uploaded) { this.shade(); return; }
     this.sketch.mode = this.mode;
     this.sketch.render(plant, cam, time, sections, reveal);
     const gl = this.gl;
@@ -441,16 +610,52 @@ export class RendererGradient {
     up(0, this.texWorld, this.hidden, false, true);
     up(1, this.texPlant, this.sketch.plantSheet, true, true);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    this.uploaded = true;
+    // how far it has come: by height, and by how many answers
+    const drift = (plant?.bounds ? Math.max(0, plant.bounds.maxY) / 2600 : 0) + (plant?.sections?.length || 0) * 0.05;
+    this.drift = this.drift === undefined ? drift : this.drift + (drift - this.drift) * 0.04;
+    const n = plant?.sections?.length ?? 0;
+    if (this.dyeFor !== plant || this.dyeN !== n) {
+      this.dyeFor = plant; this.dyeN = n;
+      this.dyeAll = dyeStops(plant).slice(-32);
+    }
+    // the colour a new answer brings comes in as the section grows, not
+    // before it: the newest stop goes from the last one's colour to its own
+    const stops = this.dyeAll || [];
+    this.dyes = new Float32Array(128);
+    stops.forEach((d, i) => this.dyes.set(d, i * 4));
+    if (reveal && stops.length > 1 && plant.sections[plant.sections.length - 1]?.step === reveal.step) {
+      const i = stops.length - 1, f = reveal.progress;
+      this.dyes[i * 4 + 1] = stops[i - 1][1] + (stops[i][1] - stops[i - 1][1]) * f;
+      this.dyes[i * 4 + 2] = stops[i - 1][2] + (stops[i][2] - stops[i - 1][2]) * f;
+    }
+    this.dyeCount = stops.length;
+    this.shade();
+  }
+
+  /** The shader pass alone, over the sheets as last uploaded. */
+  shade() {
+    const gl = this.gl;
+    gl.viewport(0, 0, this.pw, this.ph);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.texWorld);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.texPlant);
     gl.useProgram(this.prog);
     const U = (n) => gl.getUniformLocation(this.prog, n);
     gl.uniform1i(U('uWorld'), 0);
     gl.uniform1i(U('uPlant'), 1);
     gl.uniform2f(U('uRes'), this.pw, this.ph);
     gl.uniform1f(U('uPx'), this.dpr);
-    // how far it has come: by height, and by how many answers
-    const drift = (plant?.bounds ? Math.max(0, plant.bounds.maxY) / 2600 : 0) + (plant?.sections?.length || 0) * 0.05;
-    this.drift = this.drift === undefined ? drift : this.drift + (drift - this.drift) * 0.04;
-    gl.uniform1f(U('uDrift'), this.drift);
+    gl.uniform1f(U('uDrift'), this.drift ?? 0);
+    gl.uniform1f(U('uTime'), (this.time ?? 0) * 0.001);
+    const an = this.sketch.anchor || [0, 0];
+    gl.uniform2f(U('uAnchor'), an[0], an[1]);
+    gl.uniform1f(U('uScale'), this.sketch.scale0 || 1);
+    gl.uniform1f(U('uSoft'), AURA_SOFT());
+    gl.uniform1f(U('uDream'), AURA_DREAM());
+    gl.uniform4fv(U('uDye'), this.dyes || new Float32Array(128));
+    gl.uniform1i(U('uDyes'), this.dyeCount || 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     const a = gl.getAttribLocation(this.prog, 'aPos');
     gl.enableVertexAttribArray(a);
