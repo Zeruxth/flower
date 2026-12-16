@@ -1,9 +1,10 @@
-// Aura: the whole scene in gradients, a plant seen through frosted glass.
+// Aura: the whole scene in gradients, the plant glowing in soft light.
 //
 // Drawn from the flat picture (the illustrated look's, out of sight, without
-// its lines), which says which thing is where in one flat colour a thing: no
-// edges at all, the world dissolved into fields of colour, the plant a glowing
-// stroke through them. (There were five soft looks; grain, airbrush, glass and
+// its lines), which says which thing is where in one flat colour a thing: the
+// world dissolved into fields of colour, the plant through them still a plant,
+// its stem a stem and its flowers flowers, only their edges soft and a glow
+// round them. (It was blurred much further once, and read as blobs.) (There were five soft looks; grain, airbrush, glass and
 // light are gone. The flat picture they were drawn from, Sketch, stays: aura,
 // pixel gothic and the looks on SketchPass all draw on it.)
 //
@@ -14,6 +15,8 @@ import { Renderer2D } from '../flat/renderer2d.js';
 import { css } from '../flat/ink.js';
 
 const toLin = (c) => c.map((q) => Math.pow(q, 2.2));
+/** Milliseconds between frames at rest, when only the light is moving. */
+const SHADE_MS = 33;
 const BLUE = toLin([0.55, 0.66, 0.96]);   // a stem, seen through frosted glass
 // (and the stems of other sections, so one plant is not one blue all the way up)
 const STEMS = [BLUE, toLin([0.70, 0.60, 0.94]), toLin([0.48, 0.72, 0.90]), toLin([0.62, 0.58, 0.86])];
@@ -53,8 +56,7 @@ function auraColour(c) {
     return STEMS[k];
   }
   // a petal, or a flower's eye: all of a head is one warm wash, its hue kept
-  // a little, pulled to peach and coral, so a head is a blob of warm light
-  // rather than a drawing of a flower
+  // a little, pulled to peach and coral
   if (part === 'eye') return mix(PEACH, toLin([1.0, 0.5, 0.36]), 0.5);
   // (its own hue mostly kept, so one plant's flowers are not another's)
   return mix(c.map((q) => Math.min(1, q * 1.3)), PEACH, 0.3);
@@ -87,6 +89,8 @@ uniform sampler2D uPlant;   // premultiplied
 uniform vec2 uRes;
 uniform float uPx;
 uniform float uDrift;   // how far the plant has come: the light's colours turn with it
+uniform float uTime;    // seconds: the light moves on its own, slowly
+uniform vec2 uAnchor;   // where the world's origin is on the screen, so grain and light ride with the picture
 out vec4 outColour;
 
 float hash21(vec2 p) {
@@ -142,7 +146,10 @@ vec4 softPlant(vec2 p, float lod) {
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
   vec2 uv = p * uPx / uRes;
-  float grain = hash21(floor(p * uPx) + 0.5) - 0.5;
+  // (the picture's own place, not the screen's: grain and light move with it)
+  vec2 q = p - uAnchor;
+  float grain = hash21(floor(q * uPx) + 0.5) - 0.5;
+  float t = uTime;
   vec3 col;
 
   // ---- aura: a plant behind frosted glass ----
@@ -151,7 +158,8 @@ void main() {
   // rather than one, richer at its heart and paler and shifted at its edge,
   // and all of it bleeding out past its shape into a soft coloured haze.
   vec3 cream = vec3(1.0, 0.972, 0.925);
-  float n1 = vnoise(p * 0.0022 + 5.0), n2 = vnoise(p * 0.0017 + 11.0);
+  float n1 = vnoise(q * 0.0022 + vec2(5.0 + t * 0.020, t * 0.013));
+  float n2 = vnoise(q * 0.0017 + vec2(11.0 - t * 0.015, t * 0.011));
   // The light's own colours turn as the plant climbs: the patches drift
   // through peach and lavender into mint and sky, coral and violet, so the
   // picture is never the same two colours for long.
@@ -159,7 +167,7 @@ void main() {
   vec3 bg = cream;
   bg = mix(bg, hueTurn(vec3(1.0, 0.86, 0.78), dr * 1.3), 0.60 * smoothstep(0.3, 0.8, n1));
   bg = mix(bg, hueTurn(vec3(0.86, 0.86, 1.0), dr * 1.3 + 0.6), 0.65 * smoothstep(0.35, 0.85, n2));
-  float n3 = vnoise(p * 0.0013 + 23.0);
+  float n3 = vnoise(q * 0.0013 + vec2(23.0, 23.0 - t * 0.012));
   bg = mix(bg, hueTurn(vec3(0.84, 0.96, 0.90), dr * 1.3 + 2.1), 0.45 * smoothstep(0.45, 0.9, n3));
   // and the world is there, behind the glass: its own colours as broad
   // soft fields, lightened, the hills and the ground still where they are
@@ -171,20 +179,23 @@ void main() {
   vec3 wf = mix(hueTurn(sat(w, 1.3), dr * 0.6), cream, 0.42);
   col = mix(bg, wf, 0.42 + 0.18 * uv.y);
 
-  float far = vnoise(p * 0.0045 + 3.0);
-  float lb = 3.2 + far * 1.8;
+  // The plant stays a plant: its shape is held, only its edge goes soft.
+  // (It used to be blurred by a hundred pixels and more, and anything short
+  // of a tall plant melted into one blob of colour.)
+  float far = vnoise(q * 0.0045 + 3.0);
+  float lb = 1.4 + far * 0.6;
   vec4 a1 = softPlant(p, lb);
-  vec4 a2 = softPlant(p, lb + 1.2);
-  vec4 a3 = softPlant(p, lb + 2.4);
-  vec4 diff = a1 * 0.55 + a2 * 0.35 + a3 * 0.25;
-  float cover = clamp(diff.a * 1.45, 0.0, 1.0);
+  vec4 a2 = softPlant(p, lb + 1.3);
+  vec4 diff = a1 * 0.80 + a2 * 0.30;
+  float cover = clamp(diff.a * 1.25, 0.0, 1.0);
   vec3 tint = diff.rgb / max(diff.a, 1e-3);
 
   // where in its shape this is, top to bottom, from the coverage above and
   // below: near a top edge there is more of it below than above
-  float rr = exp2(lb) / uPx * 1.1;
-  float aU = softPlant(p - vec2(0.0, rr), lb + 0.4).a;
-  float aD = softPlant(p + vec2(0.0, rr), lb + 0.4).a;
+  float lg = lb + 2.2;
+  float rr = exp2(lg) / uPx * 1.1;
+  float aU = softPlant(p - vec2(0.0, rr), lg).a;
+  float aD = softPlant(p + vec2(0.0, rr), lg).a;
   float top = clamp((aD - aU) * 2.2, -1.0, 1.0);
 
   // warm or cool, and a gradient of each: a head runs from a sunny peach at
@@ -204,16 +215,18 @@ void main() {
   // light the further it has to go
   body = mix(mix(body, vec3(1.0, 0.96, 0.94), 0.35), sat(body, 1.3), smoothstep(0.25, 0.95, cover));
 
-  // the bleed: a wide haze past each shape, in a colour of its own
-  vec4 halo = softPlant(p, lb + 3.4);
+  // the glow: a soft haze just past each shape, in a colour of its own,
+  // breathing slowly (a glow, not a second, bigger copy of the plant)
+  vec4 halo = softPlant(p, lb + 3.0);
   vec3 hTint = halo.rgb / max(halo.a, 1e-3);
   float hw = smoothstep(-0.05, 0.35, hTint.r - hTint.b);
   vec3 haze = mix(vec3(0.80, 0.74, 1.0), vec3(1.0, 0.76, 0.80), hw);
-  col = mix(col, haze, clamp(halo.a * 1.8, 0.0, 1.0) * 0.55);
+  float breath = 0.85 + 0.15 * sin(t * 0.9 + q.y * 0.004);
+  col = mix(col, haze, clamp(halo.a * 1.6, 0.0, 1.0) * 0.38 * breath);
 
   col = mix(col, body, cover * 0.92);
   col = mix(col, cream, 0.08 * (1.0 - uv.y));
-  float g2 = hash21(floor(p * uPx) + 17.3) - 0.5;
+  float g2 = hash21(floor(q * uPx) + 17.3) - 0.5;
   col += (grain + g2) * 0.045;
   outColour = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
@@ -244,7 +257,7 @@ export class Sketch extends Renderer2D {
     this.line = 'rgba(0,0,0,0)';
     this.mode = 0;
     // (behind frosted glass a thin stem blurs away to nothing: in aura it is drawn thick)
-    this.modeOpts = { 1: { headScale: 1.8, stemScale: 3.0 }, iron: { stemScale: 1.0, headScale: 1.1, tip: 'thorn', forge: 'sigil' }, oil: { stemScale: 1.9, headScale: 1.3 } };
+    this.modeOpts = { 1: { headScale: 1.15, stemScale: 1.6 }, iron: { stemScale: 1.0, headScale: 1.1, tip: 'thorn', forge: 'sigil' }, oil: { stemScale: 1.9, headScale: 1.3 } };
   }
 
   plantColour(ink, over) {
@@ -322,11 +335,10 @@ export class Sketch extends Renderer2D {
     pc.setTransform(1, 0, 0, 1, 0, 0);
     pc.clearRect(0, 0, this.pw, this.ph);
     if (this.mode === 1) {
-      // Pressed against frosted glass a thing is broad and soft: a stem is a
-      // column of colour, a head a blob. So the plant is spread before the
-      // glass blurs it: drawn again round a ring, thicker than it is.
-      const r = 9 * this.dpr;
-      const n = 10;
+      // Drawn again round a small ring, a little thicker than it is, so the
+      // soft edge has something to soften: a stem stays a stem, not a column.
+      const r = 1.5 * this.dpr;
+      const n = 6;
       for (let k = 0; k <= n; k++) {
         const a = (k / n) * Math.PI * 2;
         const dx = k === n ? 0 : Math.cos(a) * r, dy = k === n ? 0 : Math.sin(a) * r;
@@ -422,8 +434,15 @@ export class RendererGradient {
   render(plant, cam, time, sections, reveal = null) {
     this.resize();
     const still = unchanged(this, plant, cam, reveal);
-    adapt(this, time, !still);
-    if (still) return;
+    // At rest the sheets are not drawn again, but the light still moves: the
+    // shader alone runs, at about thirty frames a second.
+    const now = performance.now();
+    const shade = !still || this.shadedAt === undefined || now - this.shadedAt > SHADE_MS;
+    adapt(this, time, shade);
+    if (!shade) return;
+    this.shadedAt = now;
+    this.time = time;
+    if (still && this.uploaded) { this.shade(); return; }
     this.sketch.mode = this.mode;
     this.sketch.render(plant, cam, time, sections, reveal);
     const gl = this.gl;
@@ -441,16 +460,31 @@ export class RendererGradient {
     up(0, this.texWorld, this.hidden, false, true);
     up(1, this.texPlant, this.sketch.plantSheet, true, true);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    this.uploaded = true;
+    // how far it has come: by height, and by how many answers
+    const drift = (plant?.bounds ? Math.max(0, plant.bounds.maxY) / 2600 : 0) + (plant?.sections?.length || 0) * 0.05;
+    this.drift = this.drift === undefined ? drift : this.drift + (drift - this.drift) * 0.04;
+    this.shade();
+  }
+
+  /** The shader pass alone, over the sheets as last uploaded. */
+  shade() {
+    const gl = this.gl;
+    gl.viewport(0, 0, this.pw, this.ph);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.texWorld);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.texPlant);
     gl.useProgram(this.prog);
     const U = (n) => gl.getUniformLocation(this.prog, n);
     gl.uniform1i(U('uWorld'), 0);
     gl.uniform1i(U('uPlant'), 1);
     gl.uniform2f(U('uRes'), this.pw, this.ph);
     gl.uniform1f(U('uPx'), this.dpr);
-    // how far it has come: by height, and by how many answers
-    const drift = (plant?.bounds ? Math.max(0, plant.bounds.maxY) / 2600 : 0) + (plant?.sections?.length || 0) * 0.05;
-    this.drift = this.drift === undefined ? drift : this.drift + (drift - this.drift) * 0.04;
-    gl.uniform1f(U('uDrift'), this.drift);
+    gl.uniform1f(U('uDrift'), this.drift ?? 0);
+    gl.uniform1f(U('uTime'), (this.time ?? 0) * 0.001);
+    const an = this.sketch.anchor || [0, 0];
+    gl.uniform2f(U('uAnchor'), an[0], an[1]);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     const a = gl.getAttribLocation(this.prog, 'aPos');
     gl.enableVertexAttribArray(a);

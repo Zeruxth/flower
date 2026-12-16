@@ -19,7 +19,8 @@ it was grown. At the end the player learns which cultivar they grew.
   The wording is "informed by", never a diagnosis. That matters most for players
   who bring grief into it.
 - **The game is endless.** It ends in one of three ways:
-  `natural` (the plant dies), `grounded` (it grows back down to the floor), or
+  `natural` (the plant dies), `grounded` (a failing plant bends back down to the
+  floor; a healthy one only climbs), or
   `voluntary` (the player ends it, allowed from step 4). Nothing can assume a
   fixed length.
 - **The game offers an interpretation; it does not impose one.** At the end the
