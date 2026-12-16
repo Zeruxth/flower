@@ -111,6 +111,30 @@ float vnoise(vec2 p) {
   return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
 }
 
+/**
+ * The canvas under the paint: a plain weave of linen, its threads by turns
+ * over and under each other, each thicker and thinner along its length (the
+ * slubs of a hand-spun thread), a little dark between them. 0 in the gaps,
+ * 1 on top of a thread where it crosses over. q is in a canvas's own
+ * lengths, so the weave stays with what is painted on it.
+ */
+float canvasWeave(vec2 q) {
+  q /= 3.0;
+  // (its threads not quite straight)
+  q += (vec2(vnoise(q * 0.07), vnoise(q * 0.07 + 19.0)) - 0.5) * 0.9;
+  vec2 cell = floor(q), f = fract(q);
+  // (each thread its own thickness, varying slowly along it)
+  float tx = 0.62 + 0.3 * vnoise(vec2(cell.y * 3.7, q.x * 0.22));
+  float ty = 0.62 + 0.3 * vnoise(vec2(cell.x * 2.9 + 40.0, q.y * 0.22));
+  float ax = abs(f.y - 0.5) * 2.0 / tx, ay = abs(f.x - 0.5) * 2.0 / ty;
+  float px = sqrt(max(0.0, 1.0 - ax * ax)), py = sqrt(max(0.0, 1.0 - ay * ay));
+  // which thread is on top here, and the other dipping under it
+  bool xOver = mod(cell.x + cell.y, 2.0) < 1.0;
+  float hx = px * (xOver ? 0.75 + 0.25 * sin(3.14159 * f.x) : 0.45);
+  float hy = py * (xOver ? 0.45 : 0.75 + 0.25 * sin(3.14159 * f.y));
+  return max(hx, hy);
+}
+
 /** A colour turned round the wheel by dh, its lightness moved by dl and its saturation scaled. */
 vec3 turn(vec3 c, float dh, float dl, float ds) {
   vec3 h = rgb2hsl(c);
@@ -401,7 +425,7 @@ void main() {
   // the ground of it all: the place's own colour, a little deeper, which
   // shows where no stroke lands (not a dark one: it broke the sky into
   // speckle, louder than the flower)
-  float weave = (sin(bw.x * 2.4) * sin(bw.y * 2.4)) * 0.5 + 0.5;
+  float weave = canvasWeave(bw);
   vec3 wu = world(p, lod(5.0));
   vec3 under = turn(vg(wu, clamp((luma(wu) - 0.5) * 1.3 + 0.48, 0.0, 0.92)), 0.0, -0.06, 1.0);
   vec3 col = under * (0.95 + 0.05 * weave);
@@ -451,6 +475,16 @@ void main() {
     if (sp.seed >= 0.0 && (inside || sp.seed > 0.5)) { col = sp.col; h = sp.h + 0.2; }
     if (inside) h *= 0.7;
   }
+
+  // the canvas, through the paint: plain in the thin of it and between the
+  // strokes, the threads catching the light and the paint lying in the
+  // gaps between them; under thick paint hardly at all
+  vec2 cq = inside ? bp : bw;
+  // (faded out where its threads are too fine for the screen, or they beat)
+  float wv = mix(0.6, canvasWeave(cq), 1.0 - smoothstep(0.3, 0.5, fwidth(cq.x) / 3.0));
+  float thin = 1.0 - 0.75 * smoothstep(0.25, 0.75, h);
+  col *= 1.0 - 0.1 * thin * (1.0 - wv);
+  h += 0.07 * thin * wv;
 
   // the contour round what the outline still draws: a line of strong, dark
   // colour, as he drew round irises and vases after the Japanese prints;

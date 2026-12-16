@@ -38,6 +38,7 @@ export const PAINTED = {
   disc: 'sunflower', pom: 'sunflower',
   leaf: 'blade', heart: 'blade', lobed: 'blade', saw: 'blade', fan: 'blade',
   strap: 'sword', needle: 'sword',
+  globe: 'rose', allium: 'lilac', umbel: 'oleander', burr: 'cornflower', pod: 'gladiolus', cactus: 'poppy',
 };
 export const PAINTED_KINDS = new Set(Object.keys(PAINTED));
 
@@ -110,6 +111,12 @@ const FLOWER_COLOURS = {
   tulip: [P.chrome, P.redLead, P.vermilion, P.geranium],
   iris: [mixc(P.cobalt, P.violet, 0.35), P.violet, P.cobalt],
   sunflower: [P.chrome, mixc(P.chrome, P.chromeDeep, 0.35)],
+  rose: [mixc(P.white, P.geranium, 0.35), mixc(P.white, P.geranium, 0.6), mixc(P.white, P.vermilion, 0.3), mixc(P.white, P.chrome, 0.3)],
+  lilac: [mixc(P.violet, P.white, 0.45), mixc(mixc(P.violet, P.geranium, 0.35), P.white, 0.4), mixc(P.white, P.violet, 0.2)],
+  oleander: [mixc(P.geranium, P.white, 0.4), mixc(mixc(P.redLead, P.geranium, 0.45), P.white, 0.4), mixc(P.geranium, P.white, 0.15)],
+  cornflower: [mixc(P.cobalt, P.ultramarine, 0.3), P.cobalt, mixc(P.cobalt, P.violet, 0.4)],
+  gladiolus: [P.vermilion, mixc(P.geranium, P.white, 0.2), mixc(P.redLead, P.white, 0.25)],
+  poppy: [P.vermilion, mixc(P.vermilion, P.redLead, 0.4), mixc(P.geranium, P.vermilion, 0.35)],
 };
 
 /**
@@ -815,7 +822,294 @@ function blade(pc, dc, h, wide) {
   });
 }
 
-const PAINTERS = { lily, tulip, iris, sunflower };
+// The heads painted after the first four, each after one of his (the lilac
+// bush, the oleanders, the cornflowers and poppies, the gladioli, the field
+// with poppies, the roses), in the same strokes: planes laid along the part.
+
+/** A point on a disc seen three-quarters on: `a` round it, `r` out, its height squashed by `sq`. */
+const onFace = (c, s, u, a, r, sq = 0.8) => add(add(c, s, Math.cos(a) * r), u, Math.sin(a) * r * sq);
+/** The way round such a disc at `a`. */
+const roundAt = (s, u, a, sq = 0.8) => unit(add([-s[0] * Math.sin(a), -s[1] * Math.sin(a)], u, Math.cos(a) * sq));
+const across = (d) => [-d[1], d[0]];
+/** A short stroke centred on p along d (a comma, with `bend`). */
+function dab(pc, p, d, L, w, c1, c2, seed, bend = 0) {
+  brush(pc, curve(add(p, d, -L / 2), d, L, across(d), bend, 4), () => w, c1, c2, seed);
+}
+/** A plane of one colour under the strokes of a head, marked running along `dir`. */
+function ground(pc, dc, c, rx, ry, s, colour, dir) {
+  const ang = Math.atan2(s[1], s[0]);
+  pc.fillStyle = colour;
+  ellipse(pc, c, rx, ry, ang);
+  pc.fill();
+  if (dc) { dc.fillStyle = dirColour(dir[0], dir[1]); ellipse(dc, c, rx, ry, ang); dc.fill(); }
+}
+const lightOn = (d) => d[0] * LIGHT[0] + d[1] * LIGHT[1];
+
+/**
+ * A rose, as in his pink roses: a cup of short broad petals round a deep
+ * heart, the rims of the inner ones curved strokes spiralling in, lit at the
+ * upper left.
+ */
+function rose(pc, dc, h) {
+  const { c, u, s, size, seed, col } = h;
+  const R = size * 0.55;
+  const sq = 0.72;
+  const deep = mixc(col, P.geranium, 0.45);
+  const outer = Array.from({ length: 7 }, (_, i) => ({ i, a: (i / 7) * Math.PI * 2 + (hash(seed + i * 2.3) - 0.5) * 0.5 }));
+  outer.sort((x, y) => Math.sin(y.a) - Math.sin(x.a));
+  for (const { a, i } of outer) {
+    const q = (k) => hash(seed + i * 2.3 + k * 1.7);
+    const behind = Math.sin(a) > 0;
+    petal(pc, dc, {
+      base: onFace(c, s, u, a, R * 0.18, sq), dir: unit(add([s[0] * Math.cos(a), s[1] * Math.cos(a)], u, Math.sin(a) * sq)),
+      len: R * (0.78 + q(2) * 0.25) * (behind ? 1 : 0.88), seed: seed + i * 7, col: q(4) < 0.3 ? kin(col, seed + i) : col,
+      bend: (q(3) - 0.5) * 0.35, ruffle: 0.1,
+      width: (t) => R * 0.36 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.96)), 0.5) * (0.6 + 0.55 * t) + R * 0.04,
+      g0: behind ? 0.42 : 0.5, g1: behind ? 0.7 : 0.86, lanes: 2, rows: 1, veins: 0,
+    });
+  }
+  const cc = add(c, u, R * 0.05);
+  ground(pc, dc, cc, R * 0.5, R * 0.5 * sq, s, paint(deep, 0.36), s);
+  // the rims, from the outer in, each an arc round a little way, the next
+  // starting on past it, so they wind in
+  let a = hash(seed + 5) * Math.PI * 2;
+  const K = 9;
+  for (let k = 0; k < K; k++) {
+    const f = 1 - k / K;
+    const r = R * (0.1 + 0.42 * f);
+    const span = 1.2 + hash(seed + k * 3.1) * 1.3;
+    const arc = Array.from({ length: 9 }, (_, i) => onFace(cc, s, u, a + (i / 8) * span, r, sq));
+    const m = a + span / 2;
+    const lit = lightOn(unit(add([s[0] * Math.cos(m), s[1] * Math.cos(m)], u, Math.sin(m))));
+    const g = 0.46 + 0.24 * f + 0.14 * lit + (hash(seed + k) - 0.5) * 0.1;
+    const pc2 = mixc(col, deep, (1 - f) * 0.8);
+    brush(pc, arc, () => R * (0.045 + 0.05 * f), vary(at(pc2, g), seed + k), at(pc2, g + 0.15), seed + k * 13);
+    a += span * 0.7 + 0.7;
+  }
+  dab(pc, cc, roundAt(s, u, a, sq), R * 0.2, R * 0.035, at(deep, 0.24), at(deep, 0.32), seed + 77, 0.6);
+  // the light on the rims, upper left
+  for (let k = 0; k < 3; k++) {
+    const q = 2.0 + k * 0.45 + (hash(seed + k * 9) - 0.5) * 0.3;
+    dab(pc, onFace(cc, s, u, q, R * (0.36 + k * 0.06), sq), roundAt(s, u, q, sq), R * 0.26, R * 0.035,
+      at(mixc(col, P.white, 0.6), 0.86), at(P.white, 0.8), seed + k * 31, 0.25);
+  }
+}
+
+/**
+ * Lilac, as in his lilac bush: a cone of small flowers, painted as a mass of
+ * short dabs every way, violet and white and a little cobalt, deep on its
+ * shadow side and white where the light catches it.
+ */
+function lilac(pc, dc, h) {
+  const { c, u, s, size, seed, col } = h;
+  const H = size * 1.7, W = size * 0.5;
+  const ax = rotv(u, (hash(seed) - 0.5) * 0.35);
+  const bend = (hash(seed + 1) - 0.5) * 0.3;
+  const axis = (t) => add(add(c, ax, t * H - H * 0.06), s, bend * t * t * H);
+  const half = (t) => W * (t < 0.2 ? 0.7 + 1.5 * t : 1 - ((t - 0.2) / 0.8) * 0.85);
+  const shade = mixc(col, P.violet, 0.55);
+  // its ground, in lumps
+  for (let k = 0; k < 14; k++) {
+    const t = hash(seed + k * 1.9) * 0.85;
+    const p = add(axis(t), s, (hash(seed + k * 2.7) - 0.5) * half(t));
+    ground(pc, dc, p, half(t) * 0.5, half(t) * 0.55, s, paint(mixc(shade, col, 0.4), 0.46), ax);
+  }
+  const lightSide = lightOn(s) > 0 ? 1 : -1;
+  const dabs = [];
+  for (let k = 0; k < 150; k++) {
+    const r = (q) => hash(seed * 1.3 + k * 3.7 + q * 1.1);
+    const t = Math.pow(r(1), 0.85) * 0.96;
+    const x = (r(2) * 2 - 1);
+    const p = add(axis(t), s, x * half(t) * 0.95);
+    const lit = 0.65 * x * lightSide + (t - 0.4) * 0.5 + (r(3) - 0.5) * 0.5;
+    const out = unit(add([s[0] * x, s[1] * x], ax, 0.5 + r(4)));
+    const d = rotv(out, (r(5) - 0.5) * 1.6);
+    const [pcol, g] = lit > 0.45 ? [r(6) < 0.5 ? P.white : mixc(col, P.white, 0.5), 0.8]
+      : lit < -0.2 ? [r(6) < 0.6 ? shade : mixc(P.cobalt, P.violet, 0.4), 0.48]
+        : [r(6) < 0.25 ? mixc(col, P.cobalt, 0.3) : col, 0.64];
+    dabs.push({ p, d, g: g + (r(7) - 0.5) * 0.1, pcol, L: size * (0.14 + r(8) * 0.1) * (1 - t * 0.4), k, bend: (r(9) - 0.5) * 0.8 });
+  }
+  dabs.sort((a, b) => a.g - b.g);
+  for (const q of dabs) dab(pc, q.p, q.d, q.L, size * 0.05 * (q.L / (size * 0.19)), vary(at(q.pcol, q.g), seed + q.k), at(q.pcol, q.g + 0.15), seed + q.k * 7, q.bend);
+}
+
+/**
+ * Oleander, as in his: a cluster of small five-petalled flowers, pink and
+ * salmon and white, twisted like pinwheels, among long narrow dark leaves.
+ */
+function oleander(pc, dc, h) {
+  const { c, u, s, size, seed, col } = h;
+  const leafCol = mixc(P.viridian, P.prussian, 0.25);
+  const base = add(c, u, -size * 0.15);
+  const third = hash(seed + 3) < 0.5 ? -1 : 1;
+  [-1.75 - hash(seed + 1) * 0.4, 1.75 + hash(seed + 2) * 0.4, third * (0.8 + hash(seed + 4) * 0.4)].forEach((ang, i) => {
+    const L = size * (1.1 + hash(seed + i * 5) * 0.35);
+    petal(pc, dc, {
+      base, dir: rotv(u, ang), len: L, seed: seed + i * 11, col: leafCol,
+      bend: (hash(seed + i * 7) - 0.5) * 0.25, curl: 0.12, curlDir: [-u[0], -u[1]],
+      width: (t) => L * 0.065 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.95)), 0.5) * (1.1 - 0.6 * t) + L * 0.005,
+      g0: 0.34, g1: 0.62, fold: true, lanes: 2, rows: 1, edge: true, line: P.prussian, lineW: 0.016,
+    });
+  });
+  const n = 5;
+  const heads = Array.from({ length: n }, (_, j) => {
+    const a = (j / n) * Math.PI * 2 + hash(seed + j * 1.3) * 0.8;
+    const r = size * 0.34 * Math.sqrt(0.3 + hash(seed + j * 2.1) * 0.7);
+    return { j, a, p: add(add(c, s, Math.cos(a) * r), u, Math.sin(a) * r * 0.7 + size * 0.12) };
+  });
+  heads.sort((x, y) => Math.sin(y.a) - Math.sin(x.a));
+  const twist = hash(seed + 9) < 0.5 ? 1 : -1;
+  for (const { j, p } of heads) {
+    const f = size * (0.3 + hash(seed + j * 4.4) * 0.08);
+    const rot = hash(seed + j * 5.5) * Math.PI * 2;
+    const own = hash(seed + j * 6.6) < 0.35 ? kin(col, seed + j) : col;
+    for (let k = 0; k < 5; k++) {
+      const phi = rot + (k / 5) * Math.PI * 2;
+      const d = unit(add([s[0] * Math.cos(phi), s[1] * Math.cos(phi)], u, Math.sin(phi) * 0.85));
+      petal(pc, dc, {
+        base: add(p, d, f * 0.06), dir: d, len: f * (0.9 + hash(seed + j * 3 + k) * 0.2), seed: seed + j * 13 + k, col: own,
+        bend: twist * 0.35,
+        width: (t) => f * 0.34 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.97)), 0.55) * (0.5 + 0.6 * t) + f * 0.03,
+        g0: 0.5, g1: 0.86, lanes: 2, rows: 1, veins: 0,
+      });
+    }
+    // its eye: a few touches of a deeper pink, and one of white
+    for (let k = 0; k < 3; k++) {
+      const d = rotv(u, rot + k * 2.1);
+      dab(pc, add(p, d, f * 0.14), d, f * 0.3, f * 0.045, at(mixc(own, P.geranium, 0.6), 0.36), at(P.geranium, 0.44), seed + j * 17 + k);
+    }
+    dab(pc, p, s, f * 0.14, f * 0.05, at(P.white, 0.82), at(P.white, 0.9), seed + j * 19);
+  }
+  // and a bud or two at its edge
+  for (let k = 0; k < 2; k++) {
+    const a = hash(seed + k * 8.8) * Math.PI;
+    const d = unit(add([s[0] * Math.cos(a), s[1] * Math.cos(a)], u, Math.sin(a)));
+    dab(pc, add(add(c, d, size * 0.55), u, size * 0.1), d, size * 0.22, size * 0.045, at(col, 0.5), at(col, 0.66), seed + k * 23, 0.2);
+  }
+}
+
+/**
+ * A cornflower, as in his vase of cornflowers and poppies: a ragged blue head,
+ * its florets funnels flaring out of a scaled green cup, each ending in
+ * a few flicks of paint; deep violet in the middle.
+ */
+function cornflower(pc, dc, h) {
+  const { c, u, s, size, seed, col } = h;
+  const R = size * 0.55;
+  // the cup
+  const cb = add(c, u, -R * 0.32);
+  ground(pc, dc, cb, R * 0.27, R * 0.36, s, paint(mixc(P.sap, P.ochre, 0.3), 0.42), u);
+  for (let k = 0; k < 7; k++) {
+    const p = add(add(cb, s, (hash(seed + k * 2.2) - 0.5) * R * 0.4), u, (hash(seed + k * 3.3) - 0.6) * R * 0.5);
+    dab(pc, p, rotv(s, (hash(seed + k) - 0.5) * 0.8), R * 0.14, R * 0.028, at(mixc(P.brown, P.sap, 0.4), 0.3), at(P.ochre, 0.5), seed + k * 5, 0.5);
+  }
+  dab(pc, add(add(cb, s, -lightOn(s) * R * 0.12), u, R * 0.05), u, R * 0.3, R * 0.04, at(mixc(P.sap, P.chrome, 0.3), 0.66), at(P.chrome, 0.66), seed + 51);
+  const deep = mixc(col, P.violet, 0.5);
+  const floret = (ang, len, k) => {
+    const q = (j) => hash(seed + k * 4.7 + j * 1.3);
+    const d = rotv(u, ang);
+    const b = add(c, d, R * 0.08);
+    const L = R * len * (0.8 + q(1) * 0.35);
+    const body = curve(b, d, L * 0.72, across(d), (q(2) - 0.5) * 0.3, 5);
+    const lit = lightOn(d) * 0.6 + (q(3) - 0.5) * 0.4;
+    const own = q(4) < 0.35 ? kin(col, seed + k) : col;
+    const g = 0.48 + 0.16 * lit;
+    brush(pc, body, (t) => R * (0.04 + 0.07 * t), vary(at(own, g), seed + k), at(own, g + 0.14), seed + k * 3);
+    const e = body[body.length - 1];
+    const ed = unit([e[0] - body[3][0], e[1] - body[3][1]]);
+    for (let j = 0; j < 4; j++) {
+      const fd = rotv(ed, (j - 1.5) * 0.42 + (q(5 + j) - 0.5) * 0.2);
+      brush(pc, curve(add(e, fd, -R * 0.04), fd, R * (0.2 + q(9 + j) * 0.12), across(fd), (q(13 + j) - 0.5) * 0.5, 3),
+        () => R * 0.028, at(own, g + 0.12), at(own, g + 0.25), seed + k * 7 + j);
+    }
+  };
+  const n = 12;
+  for (let k = 0; k < n; k++) floret(-1.55 + (k / (n - 1)) * 3.1 + (hash(seed + k * 1.7) - 0.5) * 0.2, 0.85, k);
+  for (let k = 0; k < 7; k++) {
+    const d = rotv(u, (hash(seed + k * 6.1) - 0.5) * 2.4);
+    dab(pc, add(add(c, d, R * 0.15), u, R * 0.05), d, R * 0.2, R * 0.04, at(deep, 0.3), at(deep, 0.4), seed + k * 29, 0.3);
+  }
+  for (let k = 0; k < 4; k++) floret((hash(seed + k * 9.1) - 0.5) * 1.6, 0.5, n + k);
+}
+
+/**
+ * A gladiolus, as in his vases of them: a spike of funnel flowers opening up
+ * it, by turns to one side and the other, the biggest at its foot, buds at
+ * its tip.
+ */
+function gladiolus(pc, dc, h) {
+  const { c, u, s, size, seed, col } = h;
+  const H = size * 2.3;
+  const bend = (hash(seed + 1) - 0.5) * 0.3;
+  const axis = (t) => add(add(c, u, t * H), s, bend * t * t * H);
+  const line = Array.from({ length: 13 }, (_, i) => axis(i / 12));
+  stemLine(pc, dc, line, (i) => size * 0.04 * (1 - (i / 12) * 0.5), P.sap, seed);
+  const down = [-u[0], -u[1]];
+  const n = 7;
+  for (let i = n - 1; i >= 0; i--) {
+    const p = axis(0.02 + (i / n) * 0.92);
+    const side = i % 2 ? 1 : -1;
+    const q = (k) => hash(seed + i * 3.3 + k * 1.1);
+    const b = size * 0.62 * (1 - (i / n) * 0.6);
+    if (i >= n - 2) {
+      const d = unit(add(u, s, side * 0.35));
+      petal(pc, dc, {
+        base: p, dir: d, len: b * 1.1, seed: seed + i * 7, col: mixc(col, P.sap, i === n - 1 ? 0.6 : 0.3),
+        width: (t) => b * 0.16 * Math.pow(Math.sin(Math.PI * Math.min(1, t)), 0.7) * (1 - 0.5 * t) + b * 0.02,
+        g0: 0.4, g1: 0.7, lanes: 2, rows: 1, veins: 0,
+      });
+      continue;
+    }
+    const o = unit(add([s[0] * side, s[1] * side], u, 0.5));
+    const own = q(9) < 0.3 ? kin(col, seed + i) : col;
+    // two petals behind, up and down it; three in front
+    for (const [ang, len, g0, g1, k] of [[-0.95, 1, 0.34, 0.64, 0], [0.95, 1, 0.34, 0.64, 1], [0, 1.05, 0.4, 0.72, 2], [-0.45, 0.88, 0.48, 0.84, 3], [0.45, 0.88, 0.48, 0.84, 4]]) {
+      petal(pc, dc, {
+        base: add(p, o, b * 0.08), dir: rotv(o, ang), len: b * len * (0.9 + q(k) * 0.2), seed: seed + i * 17 + k, col: own,
+        bend: ang * 0.15, curl: 0.12, curlDir: down, ruffle: 0.14,
+        width: (t) => b * 0.28 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.97)), 0.6) * (0.45 + 0.65 * t) + b * 0.03,
+        g0, g1, lanes: 2, rows: 1, veins: 0, edge: true, lineW: 0.018,
+      });
+    }
+    dab(pc, add(p, o, b * 0.28), o, b * 0.32, b * 0.055, at(mixc(own, P.white, 0.55), 0.8), at(P.white, 0.8), seed + i * 23);
+  }
+}
+
+/**
+ * A poppy, as in his field of them and his vase: four broad crumpled petals
+ * in vermilion, a black blotch at the foot of each, a grey-green knob in the
+ * middle ringed with dark stamens.
+ */
+function poppy(pc, dc, h) {
+  const { c, u, size, seed, col } = h;
+  const L = size * 0.8;
+  const blot = mixc(P.prussian, P.brown, 0.4);
+  const pet = (ang, len, g0, g1, k) => petal(pc, dc, {
+    base: c, dir: rotv(u, ang), len: L * len * (0.92 + hash(seed + k) * 0.16), seed: seed + k * 5,
+    col: hash(seed + k * 2) < 0.35 ? kin(col, seed + k) : col,
+    bend: (hash(seed + k * 3) - 0.5) * 0.25, ruffle: 0.2,
+    width: (t) => L * 0.46 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 0.96)), 0.45) * (0.5 + 0.6 * t) + L * 0.04,
+    g0, g1, lanes: 3, rows: 2, veins: 0, edge: true, lineW: 0.018,
+  });
+  pet(-0.55, 1, 0.3, 0.62, 1);
+  pet(0.55, 1, 0.32, 0.64, 2);
+  for (let k = 0; k < 6; k++) {
+    const d = rotv(u, -1.0 + k * 0.4);
+    dab(pc, add(c, d, L * 0.14), d, L * 0.22, L * 0.05, at(blot, 0.36), at(blot, 0.44), seed + k * 3);
+  }
+  const knob = add(c, u, L * 0.1);
+  for (let k = 0; k < 14; k++) {
+    const a = (k / 14) * Math.PI * 2;
+    const p = add(add(knob, rotv(u, Math.PI / 2), Math.cos(a) * L * 0.17), u, Math.sin(a) * L * 0.12);
+    dab(pc, p, rotv(u, a), L * 0.08, L * 0.025, at(blot, 0.3), at(P.violet, 0.3), seed + k * 7);
+  }
+  ground(pc, dc, knob, L * 0.11, L * 0.08, rotv(u, -Math.PI / 2), paint(mixc(P.sap, P.white, 0.3), 0.45), u);
+  dab(pc, add(knob, u, L * 0.04), rotv(u, -Math.PI / 2), L * 0.16, L * 0.025, at(P.violet, 0.36), at(P.violet, 0.5), seed + 41);
+  pet(-1.45, 0.9, 0.4, 0.74, 3);
+  pet(1.45, 0.9, 0.42, 0.76, 4);
+}
+
+const PAINTERS = { lily, tulip, iris, sunflower, rose, lilac, oleander, cornflower, gladiolus, poppy };
 
 /**
  * Paint the plant's stems, leaves and painted heads: the stems and leaves
