@@ -19,7 +19,7 @@ export function unchanged(r, plant, cam, reveal) {
   const s = r.sketch;
   const key = [
     r.pw, r.ph, Math.round(cam.x * 4), Math.round(cam.y * 4), Math.round(cam.zoom * 2000),
-    plant?.sections?.length, reveal ? `${reveal.step}:${reveal.progress.toFixed(4)}` : '-',
+    plant?.sections?.length, reveal ? `${reveal.step}:${reveal.progress.toFixed(4)}:${(reveal.bloom ?? 0).toFixed(4)}` : '-',
     s?.worldKind, Math.round((s?.nightness ?? 0) * 200), r.mode ?? '',
   ].join('|');
   const now = performance.now();

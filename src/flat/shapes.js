@@ -203,6 +203,27 @@ export class Shapes {
     }
   }
 
+  /**
+   * Move every shape made since `from` through `f(x, y)` -> [x, y, scale]:
+   * a head opening (bloom.js). Radii and widths take the scale where they are.
+   */
+  warpSince(from, f) {
+    for (let k = from; k < this.list.length; k++) {
+      const s = this.list[k];
+      if (s.type === 'disc') {
+        const [x, y, sc] = f(s.x, s.y);
+        s.x = x; s.y = y; s.r *= sc;
+        if (s.rim) s.rim = s.rim.map((q) => q * sc);
+      } else {
+        for (const p of s.pts) {
+          const [x, y, sc] = f(p.x, p.y);
+          p.x = x; p.y = y;
+          if (p.l !== undefined) { p.l *= sc; p.r *= sc; }
+        }
+      }
+    }
+  }
+
   /** In the order to draw them: furthest back first, and at one depth, as made. */
   sorted() {
     return this.list.slice().sort((a, b) => a.z - b.z || a.i - b.i);

@@ -15,6 +15,7 @@
 // one letter, or one stitch, in one colour. The plant is made directly from
 // its sections, over that.
 
+import { openOf } from '../bloom.js';
 import { Renderer2D } from './renderer2d.js';
 import { stemColour, flowerHueFor, bloomColour, PIGMENT } from '../gl/scene.js';
 import { makeRng } from '../rng.js';
@@ -111,7 +112,7 @@ export class RendererCrafted extends Renderer2D {
     if (!this.low || this.low.width !== lw || this.low.height !== lh) this.low = canvasOf(lw, lh);
     if (!this.cells || this.cells.width !== g.cols || this.cells.height !== g.rows) this.cells = canvasOf(g.cols, g.rows);
     const lc = this.low.getContext('2d', { alpha: false });
-    const lv = { ...v, dpr: k, ox: g.x0 / this.dpr * k, oy: g.y0 / this.dpr * k, time };
+    const lv = { ...v, dpr: k, ox: g.x0 / this.dpr * k, oy: g.y0 / this.dpr * k, time, calm: true };
     const moving = this.moving.at(time * 0.001, plant, lv);
     lc.setTransform(1, 0, 0, 1, 0, 0);
     this.drawSky(lc, lv);
@@ -285,7 +286,7 @@ export class RendererCrafted extends Renderer2D {
       }
       const pig = PIGMENT[section.materialId] || PIGMENT.botanical;
       for (const node of section.nodes) {
-        const open = growing ? clamp((kMax - Math.max(0, node.k - 2.2)) / 2.2, 0, 1) : 1;
+        const open = openOf(section, node, reveal);
         if (open <= 0) continue;
         const c = bloomColour(col, node, flowerHue, pig);
         const p = P(node);

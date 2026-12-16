@@ -9,6 +9,7 @@
 import { makeRng, clamp, clamp01, lerp, noise2 } from '../rng.js';
 import { MATERIAL_BY_ID, MATERIALS, nodeOutlines, stemProfile, roundCorners } from '../materials.js';
 import { ENV_BY_ID, ENVIRONMENTS } from '../environment.js';
+import { openOf, warpVerts } from '../bloom.js';
 import { FLOATS_PER_VERTEX, MeshBuilder, tube, sphere, shard, blade, sheet, sweep, depthAt, setDetail, setRound, sphereAt } from './meshes.js';
 
 const cross3 = (a, b) => {
@@ -463,12 +464,14 @@ export function buildPlant(plant, reveal = null, opts = {}) {
   setDetail(R ? 2.2 : 1);
   try {
     FORGE = opts.iron ? new Set((plant.tips || []).filter((t) => t.alive !== false).map((t) => t.id)) : null;
+    LOUD = !!opts.loud;
     const built = buildPlantIn(plant, reveal, R, mb, flowerHue);
     if (opts.iron) forgeIn(built.data);
     return built;
   } finally {
     setDetail(1);
     FORGE = null;
+    LOUD = false;
   }
 }
 
@@ -479,6 +482,13 @@ export function buildPlant(plant, reveal = null, opts = {}) {
  */
 /** While the iron plant is being built: the growing tips' ids, which get a spear point. */
 let FORGE = null;
+/**
+ * Flowers in a printer's inks rather than a garden's: for a look that takes the
+ * picture apart into a few drums (riso), a pastel petal is paper with a speck
+ * of ink on it, and a flower comes out as a white hole in the print. Loud, every
+ * head is a full colour, and a petal does not pale to white at its base.
+ */
+let LOUD = false;
 const IRON_ALBEDO = [0.075, 0.072, 0.072];
 
 /** A bar's width, one for the whole member: a forged bar does not swell or taper. */
@@ -767,7 +777,15 @@ function buildPlantIn(plant, reveal, R, mb, flowerHue) {
 
     // ---- blooms ----
     const bcolBase = col;
+    // each head built whole, then closed back into the bud it is at this
+    // moment (bloom.js): at the top of the next time round, and after the last
+    let pendingOpen = null;
+    const flushOpen = () => {
+      if (pendingOpen) warpVerts(mb.verts, pendingOpen.v0, mb.vertexCount, FLOATS_PER_VERTEX, pendingOpen.node, pendingOpen.open);
+      pendingOpen = null;
+    };
     for (const node of section.nodes) {
+      flushOpen();
       // Blooms open, they do not appear.
       //
       // A node was drawn at full size the instant the stem reached it, so a
@@ -781,17 +799,20 @@ function buildPlantIn(plant, reveal, R, mb, flowerHue) {
       // terminal bloom — whose step *is* the last one — never began opening at
       // all within its section's reveal, and arrived whole at the end: exactly
       // the pop this is here to remove, moved later.
-      const OPEN_OVER = 2.2;   // steps of stem it takes to come out
-      const open = growing
-        ? clamp01((kMax - Math.max(0, node.k - OPEN_OVER)) / OPEN_OVER)
-        : 1;
+      // Built whole now, and closed back into its bud afterwards (bloom.js):
+      // scaling it up from nothing read as a finished flower zooming in.
+      const open = openOf(section, node, reveal);
       if (open <= 0) continue;
-      // eased so it starts quickly and settles, rather than growing linearly
-      const swell = open * open * (3 - 2 * open);
-      const n = swell < 1 ? { ...node, size: node.size * swell } : node;
+      if (open < 1) pendingOpen = { v0: mb.vertexCount, node, open };
+      const n = node;
 
       const B = bloomColour(bcolBase, n, flowerHue,
         PIGMENT[section.materialId] || PIGMENT.botanical);
+      if (LOUD) {
+        // (a leaf too: a pale one is a white hole, the same as a pale petal)
+        B.s = Math.max(B.s, n.kind === 'leaf' ? 62 : 82);
+        B.l = clamp(B.l, 44, n.kind === 'leaf' ? 54 : 58);
+      }
       const brgb = hslToRgb(B.h, B.s, B.l);
       const z = depthAt(n.x, n.y, salt);
       const parts = nodeOutlines(n.kind, n.size, makeRng(n.seed));
@@ -818,7 +839,7 @@ function buildPlantIn(plant, reveal, R, mb, flowerHue) {
         Math.min(1, brgb[1] * 1.20 + 0.06),
         Math.min(1, brgb[2] * 0.92 + 0.03),
       ];
-      const petalBase = [
+      const petalBase = LOUD ? brgb.map((q) => Math.min(1, q * 0.92 + 0.05)) : [
         Math.min(1, brgb[0] * 0.70 + 0.34),
         Math.min(1, brgb[1] * 0.74 + 0.32),
         Math.min(1, brgb[2] * 0.62 + 0.18),
@@ -1453,6 +1474,7 @@ function buildPlantIn(plant, reveal, R, mb, flowerHue) {
           hslToRgb(col.h, col.s * 0.9, col.l * 0.8), bloomSurf);
       }
     }
+    flushOpen();
   }
 
   return mb.build();

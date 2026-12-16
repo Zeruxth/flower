@@ -14,6 +14,7 @@
 
 import { makeRng, clamp, clamp01, noise2 } from '../rng.js';
 import { nodeOutlines, stemProfile, roundCorners } from '../materials.js';
+import { openOf, bloomWarp } from '../bloom.js';
 import {
   MAT_ID, STEM_DRAWN, PART_CLEAR, PIGMENT, hslToRgb, reliefFor, stemColour, flowerHueFor,
   bloomColour, eyeColour,
@@ -215,15 +216,16 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     let pendingPart = null;
     const carry = () => { if (pendingPart) carryClear(shapes, pendingPart); pendingPart = null; };
     for (const node of section.nodes) {
-      carry();
-      const OPEN_OVER = 2.2;
-      const open = growing ? clamp01((kMax - Math.max(0, node.k - OPEN_OVER)) / OPEN_OVER) : 1;
+      // built whole, then closed back into the bud it is at this moment (bloom.js)
+      const open = openOf(section, node, reveal);
       if (open <= 0) continue;
-      const swell = open * open * (3 - 2 * open);
-      const n = swell < 1 || headScale !== 1 ? { ...node, size: node.size * swell * headScale } : node;
+      const n = headScale !== 1 ? { ...node, size: node.size * headScale } : node;
+      const from = shapes.count;
       buildNode(shapes, n, { col, rgb, pat, flowerHue, pig, matId, setPending: (p) => { pendingPart = p; } });
+      carry();
+      const warp = bloomWarp(n, open, shapes.outlineSince(from));
+      if (warp) shapes.warpSince(from, warp);
     }
-    carry();
   }
   return shapes.sorted();
 }

@@ -6,8 +6,11 @@ import { UI } from './ui.js';
 import { clamp, lerp } from './rng.js';
 import { PLACES } from './gl/scene.js';
 import { LOOKS, LOOK_BY_ID, LOOK_KEY, wordsOf } from './looks.js';
+import { OPEN_SPAN } from './bloom.js';
 
 const GROW_MS = 1600;
+// and after the stem has stopped, how long the last flower takes to open
+const OPEN_MS = 1100;
 const GROWTH_LINE = 0.30;   // where down the screen the newest growth sits
 const AWAY_THRESHOLD = 260; // how far you can drift before "now" is offered
 
@@ -302,6 +305,11 @@ function snapCameraToNow(instant) {
  */
 function aimCamera(seconds, onlyIfNeeded = false) {
   if (!renderer) return;
+  // A look that cuts makes every move a new picture (knitting re-knits the
+  // plant in new stitches, and it reads as a plant changing shape), so it moves
+  // only when it has to: when the newest growth is cut off by the panel or the
+  // edge of the screen.
+  if (onlyIfNeeded && renderer.cameraCuts && recentInView()) return;
   const z0 = cam.tz;
   const t = nowTarget();
   if (onlyIfNeeded) {
@@ -313,10 +321,29 @@ function aimCamera(seconds, onlyIfNeeded = false) {
   const v = cam.glide ? glideAt(cam.glide, performance.now()).v : [0, 0, 0];
   cam.tx = t.x;
   cam.ty = t.y;
+  // (a look that cannot glide, knitting, cuts: it makes the new view itself)
+  if (renderer.cameraCuts) { cam.x = t.x; cam.y = t.y; cam.zoom = cam.tz; cam.glide = null; return; }
   cam.glide = {
     t0: performance.now(), d: seconds * 1000,
     from: [cam.x, cam.y, cam.zoom], v, to: [cam.tx, cam.ty, cam.tz],
   };
+}
+
+/** Is the newest growth (the last few sections) all on screen and clear of the prompt panel? */
+function recentInView() {
+  const secs = engine.plant.sections;
+  const recent = secs.slice(Math.max(0, secs.length - 3));
+  if (!recent.length) return true;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const sc of recent) {
+    x0 = Math.min(x0, sc.bounds.minX); x1 = Math.max(x1, sc.bounds.maxX);
+    y0 = Math.min(y0, sc.bounds.minY); y1 = Math.max(y1, sc.bounds.maxY);
+  }
+  const at = { x: cam.tx, y: cam.ty, zoom: cam.tz };
+  const a = renderer.project(at, x0, y1);
+  const b = renderer.project(at, x1, y0);
+  const floor = (ui.panelTop ?? renderer.h * 0.72) - 8;
+  return a.y >= 8 && b.y <= floor && a.x >= 8 && b.x <= renderer.w - 8;
 }
 
 /** Where a glide is at `now`, and how fast it is going (per millisecond): a cubic with no corner at either end. */
@@ -627,16 +654,23 @@ function draw(now) {
   // How far the new growth has come has to be known before the camera is
   // moved, because the camera now follows it.
   progress = 1;
+  let bloom = 1 + OPEN_SPAN;
   if (growing) {
     // (a look may take longer over it: a cut-out is laid down by hand)
-    progress = clamp((now - growing.start) / (renderer?.growMs || GROW_MS), 0, 1);
+    const growMs = renderer?.growMs || GROW_MS;
+    const since = now - growing.start;
+    progress = clamp(since / growMs, 0, 1);
     // ease out, so a section arrives rather than stops (or as the look eases it)
     progress = renderer?.growEase ? renderer.growEase(progress) : 1 - Math.pow(1 - progress, 2.2);
+    // the heads' own clock: with the stem while it grows, then on for as long
+    // as the last of them takes to open, after the stem has stopped (bloom.js)
+    bloom = since < growMs ? progress
+      : 1 + OPEN_SPAN * clamp((since - growMs) / (renderer?.openMs || OPEN_MS), 0, 1);
   }
 
   updateCamera(dt);
 
-  if (growing && progress >= 1) finishGrowing();
+  if (growing && bloom >= 1 + OPEN_SPAN) finishGrowing();
 
   // The ground comes from the plant's own seed, and the night comes on as it
   // climbs — the same axis its history runs along.
@@ -649,7 +683,7 @@ function draw(now) {
   );
   if (look.id === 'ascii') renderer.setText?.(words());
   renderer.render(engine.plant, cam, now, engine.plant.sections,
-    growing ? { step: growing.step, progress } : null);
+    growing ? { step: growing.step, progress, bloom } : null);
 }
 
 // ------------------------------------------------------------------- store --

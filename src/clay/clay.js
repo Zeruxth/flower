@@ -24,6 +24,7 @@ import { Renderer2D } from '../flat/renderer2d.js';
 import { stemColour, PLACES } from '../gl/scene.js';
 import { buildFlatHeads } from '../flat/plant2d.js';
 import { makeRng } from '../rng.js';
+import { recolourer, srgbRecolourer } from '../flat/swatch.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const mixn = (a, b, t) => a + (b - a) * t;
@@ -40,7 +41,10 @@ function rgbOf(h, s, l) {
   const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
   return [f(0), f(8), f(4)];
 }
-const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
+// the set and the plant in the look's own plasticine, not the place's inks (flat/swatch.js)
+const CLAY = srgbRecolourer('clay');
+const CLAY_LIN = recolourer('clay');
+const hex = (s) => CLAY([1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255));
 /** A stick of plasticine: chalk in it, so never very dark and never a pure hue. */
 function stick(rgb, soft = 0.16) {
   const l = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
@@ -687,16 +691,19 @@ export class RendererClay {
   setWorld(kind, nightness) { this.kind = kind; this.night = nightness; this.flat.setWorld(kind, nightness); }
 
   /**
-   * The camera: the flat look's framing of the plant's plane, taken with a
-   * normal lens from a little above, so the ground runs away into the set.
+   * The camera: the flat look's framing of the plant's plane, taken face on.
+   * It used to sit a fifth of its distance above the plant and look down; now
+   * the eye is the flat look's own, level, and a framing under it slides the
+   * picture (a shift lens) instead of tilting the camera at the ground.
    */
   camera(cam) {
     const l = this.flat.lens(cam);
     const dist = (this.h / 2) / Math.tan(FOV / 2) / l.zoom;
     const target = [l.ex, l.lookY, 0];
-    const eye = [l.ex, l.lookY + dist * 0.20, dist * 0.98];
-    const view = lookAt(eye, target, [0, 1, 0]);
+    const eye = [l.ex, l.ey, dist];
+    const view = lookAt(eye, [l.ex, l.ey, 0], [0, 1, 0]);
     const proj = perspective(FOV, this.w / this.h, NEAR, FAR);
+    proj[9] = -2 * l.tilt / this.h;
     const viewProj = mat4mul(proj, view);
     return { eye, target, dist: Math.hypot(...sub(eye, target)), viewProj };
   }
@@ -715,7 +722,7 @@ export class RendererClay {
       const kMax = growing ? reveal.progress * section.steps : Infinity;
       if (growing && reveal.progress <= 0) continue;
       const hsl = stemColour(section, makeRng(1013 + section.step * 7919));
-      const sc = stickHsl(hsl);
+      const sc = stickHsl(hslOf(CLAY(rgbOf(hsl.h, hsl.s, hsl.l))));
       for (const seg of section.segments) {
         const pts = growing ? seg.points.filter((p) => p.k <= kMax) : seg.points;
         if (pts.length < 2) continue;
@@ -732,7 +739,7 @@ export class RendererClay {
     // The heads, kind by kind as every other look builds them, each part made
     // the way it would be by hand: a round part a ball, a stalk a coil, and a
     // petal or a leaf a pressed slab of its own outline.
-    const key = plant.sections.length + '|' + (reveal ? reveal.step + ':' + reveal.progress.toFixed(3) : '-');
+    const key = plant.sections.length + '|' + (reveal ? reveal.step + ':' + reveal.progress.toFixed(3) + ':' + (reveal.bloom ?? 0).toFixed(3) : '-');
     if (this.headsKey !== key) {
       this.headsKey = key;
       // a little bigger than drawn: a head is pressed from a ball that has to be handled
@@ -742,7 +749,7 @@ export class RendererClay {
     for (const sh of this.heads) {
       // parts of one head stand in front of one another as they are layered
       const z = 3 + ((sh.z % 1) * 1000) * 2.2 + (order++ % 6) * 0.35;
-      const col = petalStick(hslOf(sh.ink.rgb));
+      const col = petalStick(hslOf(CLAY_LIN(sh.ink.rgb)));
       if (sh.type === 'disc') {
         const r = Math.max(2, sh.r);
         S.ball([sh.x, sh.y, z + r * 0.2], r, col, 1, 1, 0.8);
