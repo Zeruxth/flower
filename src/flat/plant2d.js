@@ -74,7 +74,9 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
   // `opts.stemScale` draws every stem that much thicker; `opts.forge` adds what
   // a smith adds to a bar: a collar at each joint and a scroll where a branch
   // leaves (with `tip: 'finial'`, a spear point on each growing tip).
-  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false, tip = 'bud', headScale = 1, stemScale = 1, forge = false } = opts;
+  // (`opts.stemRgb` prints every stem in one colour, for a look that tells
+  // the parts apart by colour and must not take a red stem for a petal)
+  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false, tip = 'bud', headScale = 1, stemScale = 1, forge = false, stemRgb = null } = opts;
   const shapes = new Shapes(pick);
   shapes.whole = whole;
   const flowerHue = flowerHueFor(plant);
@@ -91,7 +93,7 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     const rng = makeRng(1013 + section.step * 7919);
     const col = stemColour(section, rng);
     // (a sigil's lines are all one ink, a dark brown a look can tell from any petal or leaf)
-    const rgb = forge === 'sigil' ? [0.34, 0.2, 0.1] : hslToRgb(col.h, col.s, col.l);
+    const rgb = forge === 'sigil' ? [0.34, 0.2, 0.1] : stemRgb || hslToRgb(col.h, col.s, col.l);
     const salt = section.step * 3.7;
     // a drawn idiom is a picture, and a picture has a clean edge
     const relief = matId >= 40 ? null : reliefFor(section.materialId, salt);
