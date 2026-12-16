@@ -99,36 +99,12 @@ void slip(float sheet, vec2 p, out vec2 pPink, out vec2 pYell) {
 /**
  * One drum's pass at p: its own ink and the key under it, from the new sheet
  * behind its edge and the last sheet ahead of it. The edge comes up the page
- * from the bottom; just behind it the ink is fresh — heavier, and dragged up
- * the page in streaks the way a roller leaves it — and it settles as the edge
- * goes on. q is where this drum lands (its slip), k which drum it is.
+ * from below the growth. q is where this drum lands (its slip).
  */
-vec2 pass(vec2 p, vec2 q, float edge, float k, int which) {
-  float dist = p.y - edge;
+vec2 pass(vec2 p, vec2 q, float edge, int which) {
   bool inX = p.x > uBox.x && p.x < uBox.z;
-  bool running = abs(edge) < 1e5;
-  // ahead of the edge, inside the run: the sheet underneath
-  if (inX && dist <= 0.0) {
-    vec3 v = inksFor(scene(uSceneA, q));
-    return vec2(which == 0 ? v.z : which == 1 ? v.y : v.x, v.x);
-  }
-  float wet = 0.0;
-  if (running && inX) {
-    float feather = smoothstep(uBox.x, uBox.x + 70.0, p.x) * smoothstep(uBox.z, uBox.z - 70.0, p.x);
-    wet = exp(-dist / 48.0) * feather;
-  }
-  // dragged: the ink here was carried up from a little below
-  float drag = wet * 26.0 * (0.35 + 0.65 * vnoise(vec2(p.x * 0.32, k * 5.0)));
-  vec3 v = inksFor(scene(uSceneB, q + vec2(0.0, drag)));
-  float tone = which == 0 ? v.z : which == 1 ? v.y : v.x;
-  // and too much of it, in streaks up the page, with a lip where it meets the sheet
-  // (by how much each ink shows on cream: the yellow hardly, the blue key at once)
-  float heavy = which == 0 ? 1.0 : which == 1 ? 0.7 : 0.32;
-  float streak = smoothstep(0.5, 0.95, vnoise(vec2(p.x * 0.55, p.y * 0.012 + k * 7.0)));
-  float lip = running && inX ? exp(-max(dist, 0.0) / 2.5) * smoothstep(0.3, 0.7, vnoise(vec2(p.x * 0.4, k))) : 0.0;
-  tone = clamp(tone * (1.0 + 1.4 * heavy * wet) + wet * 0.5 * heavy * streak
-    + lip * 0.5 * heavy * (wet > 0.0 ? 1.0 : 0.0), 0.0, 1.0);
-  return vec2(tone, v.x);
+  vec3 v = inX && p.y <= edge ? inksFor(scene(uSceneA, q)) : inksFor(scene(uSceneB, q));
+  return vec2(which == 0 ? v.z : which == 1 ? v.y : v.x, v.x);
 }
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
@@ -137,9 +113,9 @@ void main() {
   // Where the plant has grown, the new sheet is printed in front of you: each
   // drum comes up the page over the last sheet in turn, yellow, pink, and the
   // blue key last. Everywhere else the page is the same on both sheets.
-  vec2 dY = pass(p, pYell, uFeed.x, 0.0, 0);
-  vec2 dP = pass(p, pPink, uFeed.y, 1.0, 1);
-  vec2 dB = pass(p, p, uFeed.z, 2.0, 2);
+  vec2 dY = pass(p, pYell, uFeed.x, 0);
+  vec2 dP = pass(p, pPink, uFeed.y, 1);
+  vec2 dB = pass(p, p, uFeed.z, 2);
   float blue = dB.x;
   float pink = dP.x;
   float yell = dY.x;
