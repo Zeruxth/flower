@@ -81,6 +81,12 @@ void main() {
 
 const SCENE_FS = `#version 300 es
 precision highp float;
+// Never set, so always 0. Added to a loop's count it keeps the loop a loop: the
+// compiler Windows browsers hand shaders to (Direct3D's, under Firefox and
+// Chrome alike) copies out every loop whose count it can see, and this shader,
+// copied out, took fifty seconds to build on a GTX 980 — on every page load,
+// in a browser that keeps no built shaders between visits. See shaders.html.
+uniform int uZero;
 in vec3 vWorld; in vec3 vNormal; in vec3 vAlbedo; in vec4 vParams;
 in vec2 vUv; in vec4 vLightPos;
 uniform vec3 uLightDir; uniform vec3 uEye;
@@ -134,7 +140,7 @@ float vnoise(vec2 p) {
 }
 float fbm(vec2 p) {
   float a = 0.5, s = 0.0;
-  for (int i = 0; i < 4; i++) { s += a * vnoise(p); p *= 2.07; a *= 0.5; }
+  for (int i = 0; i < 4 + uZero; i++) { s += a * vnoise(p); p *= 2.07; a *= 0.5; }
   return s;
 }
 
@@ -597,9 +603,13 @@ void main() {
   // relief: bend the normal by the slope of the material's own height field,
   // sampled at a fixed fraction of that material's own feature size
   float e = 0.16 / (0.19 * featureFreq(matId));
-  float h0 = surfaceHeight(matId, vUv);
-  float hx = surfaceHeight(matId, vUv + vec2(e, 0.0));
-  float hy = surfaceHeight(matId, vUv + vec2(0.0, e));
+  // (in a loop, so the forty-odd noises in surfaceHeight are built once, not three times)
+  vec3 hs;
+  for (int k = 0; k < 3 + uZero; k++) {
+    vec2 o = k == 0 ? vec2(0.0) : (k == 1 ? vec2(e, 0.0) : vec2(0.0, e));
+    hs[k] = surfaceHeight(matId, vUv + o);
+  }
+  float h0 = hs.x, hx = hs.y, hy = hs.z;
   vec3 dpx = dFdx(vWorld), dpy = dFdy(vWorld);
   vec2 dux = dFdx(vUv), duy = dFdy(vUv);
   float det = dux.x * duy.y - duy.x * dux.y;
