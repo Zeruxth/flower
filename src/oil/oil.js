@@ -17,9 +17,12 @@
 //     brush carries a streak of a second, lighter colour along its length.
 //     Here and there a stroke of the complement is dropped in (orange in a
 //     field of blue irises, yellow in green wheat).
-//   - The contour. The plant is drawn round with a broken line of dark,
-//     contrasting paint, as he outlined irises and vases after the Japanese
-//     prints, and its own strokes are straight from the tube.
+//   - The plant is painted part by part (flowers.js), each in strokes laid
+//     along it the way it grows: a petal from its base to its tip, a leaf
+//     from the stem to its point, a stem along its length. Its parts are
+//     drawn round in contrasting paint, as he outlined irises and vases after
+//     the Japanese prints. It is not shaded onto the ground behind it: it
+//     stands off it by colour and contour, on a calmer patch of the field.
 //   - Between the strokes a dark, warm underpainting shows.
 
 import { SketchPass, program, VS } from '../gl/sketchpass.js';
@@ -61,7 +64,7 @@ precision highp float;
 uniform sampler2D uWorld;
 uniform sampler2D uPlant;   // premultiplied
 uniform sampler2D uLayer;   // how near each thing in the place is: 0 for the sky
-uniform sampler2D uDir;     // which way a painted flower's strokes run (doubled angle in r, g), where a > 0
+uniform sampler2D uDir;     // where flowers.js painted the plant itself, stroke by stroke (a)
 uniform vec2 uRes;
 uniform float uPx;
 uniform vec2 uAnchor;   // where the world's origin is on the page, at the plant's depth
@@ -216,13 +219,7 @@ float plantAngle(vec2 c) {
   return atan(gy, gx) + 1.5708;
 }
 
-/**
- * The topmost stroke over b (a point on the canvas, p - uAnchor), from a
- * jittered grid of them: its colour, its paint height at b, and its place in
- * the pile (seed, -1 for none). kind 0 is the first coat, laid over
- * everything; 1 the second, broken-colour strokes over it, everywhere in a
- * scatter and wherever there is detail to paint; 2 the plant.
- */
+/** A stroke as strokeAt finds it: its colour, its paint height, its place in the pile (-1 for none). */
 struct Stroke { vec3 col; float h; float seed; };
 
 /**
@@ -253,22 +250,18 @@ vec3 plantColourAt(vec2 c, vec4 pc) {
   vec3 light = mix(col, vec3(0.98, 0.96, 0.88), 0.12);
   return mix(shade, light, smoothstep(0.15, 0.85, f));
 }
-/** Which way a painted flower's strokes run at c, if it has said (else a large number). */
-float paintedAngle(vec2 c) {
-  vec4 d = textureLod(uDir, uvAt(c), lod(1.0));
-  if (d.a < 0.5) return 1e3;
-  vec2 q = d.rg / d.a * 2.0 - 1.0;
-  return atan(q.y, q.x) * 0.5;
-}
+/** How much of the plant here flowers.js painted itself, stroke by stroke (seen at a size l). */
+float painted(vec2 c, float l) { return textureLod(uDir, uvAt(c), l).a; }
 
 /**
  * The topmost stroke over b (a point on the canvas, p - uAnchor), from a
  * jittered grid of them, per to a cell: its colour, its paint height at b,
  * and its place in the pile (seed, -1 for none). kind 0 is the first coat,
  * laid over everything; 1 the second, broken-colour strokes over it,
- * everywhere in a scatter and wherever there is detail to paint; 2 the
- * plant. (A stroke may be up to three cells long: the 3x3 of cells round b
- * is all that is looked at.)
+ * everywhere in a scatter and wherever there is detail to paint; 2 what
+ * of the plant the outline still draws (the rest is painted in flowers.js).
+ * (A stroke may be up to three cells long: the 3x3 of cells round b is all
+ * that is looked at.)
  */
 Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wid, int kind, int per) {
   bool isPlant = kind == 2;
@@ -297,11 +290,8 @@ Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wi
       // (a plane of one colour, as his petals are: little turned, a little lighter or darker)
       col = turn(col, (r.x - 0.5) * 0.03, (r.y - 0.5) * 0.1, 1.08);
       col2 = turn(col, 0.02, 0.12, 0.9);
-      // a painted flower's strokes run along its petals; else a petal is
-      // painted from its heart outwards, a stem and a leaf along their length
-      float pa0 = paintedAngle(c);
-      ang = pa0 < 100.0 ? pa0 + (r.x - 0.5) * 0.15
-        : plantAngle(c) + (r.x - 0.5) * 0.3;
+      // (along the edge of the part)
+      ang = plantAngle(c) + (r.x - 0.5) * 0.3;
     } else {
       float near = nearness(c);
       // (a stroke of this layer only: one of a nearer thing does not hang over a farther)
@@ -397,30 +387,29 @@ void main() {
   // (the field's paint is thinner than the flower's: the thick paint is where the eye should go)
   h *= 0.55;
 
-  // Round the plant the field is quieter, and turned against it: deeper
-  // behind a light flower, lighter behind a dark one, where the two would
-  // otherwise be one value (a painter's counterchange: his irises stand dark
-  // off a light ground, his almond blossom light off a deeper one).
-  vec4 pl = plant(p, lod(1.0));
-  float pa = pl.a;
+  // Round the plant the field's strokes are quieter, nearer the place's one
+  // colour: his flowers stand on a calm ground (the almond blossom on its flat
+  // blue), and the eye goes to the busy paint. Its value is left as it is: a
+  // ground made darker round a flower read as its shadow.
   vec4 pw = plant(p, lod(30.0));
-  float around = smoothstep(0.01, 0.18, pw.a) * (1.0 - smoothstep(0.2, 0.6, pa));
+  float around = smoothstep(0.01, 0.18, pw.a);
   if (around > 0.0) {
-    vec3 pcol = pw.rgb / max(pw.a, 1e-3);
-    col = mix(col, under, 0.35 * around);
-    float lp = luma(pcol), lb = luma(col);
-    float alike = 1.0 - smoothstep(0.08, 0.35, abs(lp - lb));
-    col = turn(col, 0.0, (lp > lb - 0.05 ? -0.13 : 0.12) * alike * around, 1.0);
+    vec3 calm = vg(wu, clamp((luma(wu) - 0.5) * 1.3 + 0.48, 0.0, 0.92));
+    col = mix(col, calm, 0.35 * around);
+    h *= 1.0 - 0.3 * around;
   }
 
-  // the plant's shadow on the ground, away from the light: a deeper, cooler colour
-  float shadowOf = plant(p - vec2(9.0, 12.0), lod(6.0)).a;
-  // (on the ground only: a shadow on the sky made a flower a sticker)
-  col = mix(col, turn(col, 0.06, -0.24, 1.15), smoothstep(0.05, 0.5, shadowOf) * 0.7 * (1.0 - pa) * (k > 0.0005 ? 1.0 : 0.0));
-
-  // the plant, last: a ground of its own colour, then its strokes, each
-  // laid along the part it paints and kept to it
-  if (pa > 0.5) {
+  // The plant, last. What flowers.js painted (the stems, leaves and flowers)
+  // is shown as it was painted, stroke by stroke along each part, its relief
+  // from its own strokes: a ridge where a stroke is lighter than round about,
+  // a furrow where darker. (No shadow on the ground behind it and no halo
+  // round it: his flowers stand off their ground by their colour and their
+  // contour, not by a shade behind them.)
+  vec4 pl = plant(p, lod(1.0));
+  float pa = pl.a;
+  float done = painted(p, lod(2.0));
+  if (pa > 0.5 && done < 0.5) {
+    // what the outline still draws: a ground of its colour, then strokes along it
     col = plantColourAt(p, plant(p, lod(1.5)));
     h = 0.55;
     vec3 own = pl.rgb / pa;
@@ -431,12 +420,22 @@ void main() {
       h = sp.h + 0.6;
     }
   }
+  if (done >= 0.5) {
+    vec4 f0 = plant(p, 0.0);
+    vec4 f1 = plant(p, lod(3.0));
+    float a = smoothstep(0.3, 0.7, f0.a);
+    vec3 pc = f0.rgb / max(f0.a, 1e-3);
+    float relief = luma(pc) - luma(f1.rgb / max(f1.a, 1e-3));
+    col = mix(col, pc, a);
+    h = mix(h, 0.8 + relief * 2.4, a);
+  }
 
-  // the contour: a line of strong, dark colour drawn round the plant, as he
-  // drew round irises and vases after the Japanese prints; orange round a
-  // yellow flower, vermilion round a white one, Prussian blue round the dark
+  // the contour round what the outline still draws: a line of strong, dark
+  // colour, as he drew round irises and vases after the Japanese prints;
+  // orange round a yellow thing, vermilion round a white one, Prussian blue
+  // round the dark (what flowers.js painted is drawn round there)
   float soft = plant(p, lod(3.0)).a;
-  float edge = smoothstep(0.08, 0.3, soft) * (1.0 - smoothstep(0.35, 0.6, pa));
+  float edge = smoothstep(0.08, 0.3, soft) * (1.0 - smoothstep(0.35, 0.6, pa)) * (1.0 - smoothstep(0.05, 0.3, painted(p, lod(6.0))));
   float broken = smoothstep(0.1, 0.28, vnoise(bp * 0.05));
   float e = edge * broken;
   if (e > 0.4) {
@@ -500,6 +499,8 @@ export class RendererOil extends SketchPass {
 
   prepass(gl) {
     const fw = Math.max(1, Math.ceil(this.pw / 6)), fh = Math.max(1, Math.ceil(this.ph / 6));
+    // (on its own unit: bound on whichever was last active, it took the place of the plant's mask)
+    gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, this.flowTex);
     if (this.flowW !== fw || this.flowH !== fh) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, fw, fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
