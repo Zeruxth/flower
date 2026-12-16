@@ -172,20 +172,17 @@ function program(gl, vs, fs) {
 export class RendererRiso {
   constructor(canvas) {
     this.canvas = canvas;
-    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
-    if (!gl) throw new Error('This browser could not open WebGL 2.');
+    // One context, the scene's own. The press used to draw the scene on a
+    // hidden canvas and copy it across to its own every frame, and a copy
+    // between two WebGL contexts goes through main memory: the card stops,
+    // hands the whole picture back, and takes it in again. That alone made
+    // riso the look that froze the machine. Now the scene draws its last pass
+    // into a texture here, and the press reads it where it lies.
+    this.scene = new Renderer3D(canvas);
+    const gl = this.scene.gl;
     this.gl = gl;
     this.gpuName = 'WebGL 2 (riso)';
     this.renderScale = 1;
-    // the scene itself, lit and round, drawn where nobody sees it
-    const hidden = document.createElement('canvas');
-    hidden.className = 'stage';
-    hidden.style.visibility = 'hidden';
-    hidden.style.pointerEvents = 'none';
-    hidden.setAttribute('aria-hidden', 'true');
-    (canvas.parentNode || document.body).insertBefore(hidden, canvas);
-    this.hidden = hidden;
-    try { this.scene = new Renderer3D(hidden); } catch (err) { hidden.remove(); throw err; }
     // v1 ignored a framing below its eye, so a fresh plant opened on a horizon
     // at mid-screen over a wall of empty ground. Keep the eye level and low,
     // and slide the picture so the seedling sits where the framing asked.
@@ -193,9 +190,16 @@ export class RendererRiso {
     // flowers in the drums' own colours, or a pastel petal prints as bare paper
     this.scene.loud = true;
     this.prog = program(gl, VS, FS);
+    // (its own vertex array, so the scene's bindings are never touched)
+    this.vao = gl.createVertexArray();
+    gl.bindVertexArray(this.vao);
     this.quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const aPos = gl.getAttribLocation(this.prog, 'aPos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
     const texture = () => {
       const t = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, t);
@@ -203,8 +207,11 @@ export class RendererRiso {
         [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
       return t;
     };
-    // two plates' worth: the sheet underneath (a) and the sheet going through (b)
+    // two plates' worth: the sheet underneath (a) and the sheet going through (b),
+    // each a texture the scene can draw into
     this.tex = [texture(), texture()];
+    this.fbo = [gl.createFramebuffer(), gl.createFramebuffer()];
+    this.texW = this.texH = 0;
     this.a = this.b = 0;
     this.sheets = 0;
     this.run = null;
@@ -218,17 +225,21 @@ export class RendererRiso {
   }
 
   resize() {
-    const cw = this.canvas.clientWidth || 800;
-    const ch = this.canvas.clientHeight || 600;
-    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-    this.w = cw; this.h = ch; this.dpr = dpr;
-    this.pw = Math.max(1, Math.round(cw * dpr));
-    this.ph = Math.max(1, Math.round(ch * dpr));
-    if (this.canvas.width !== this.pw || this.canvas.height !== this.ph) {
-      this.canvas.width = this.pw;
-      this.canvas.height = this.ph;
+    const sc = this.scene;
+    sc.resize();
+    this.w = sc.w; this.h = sc.h; this.dpr = sc.dpr; this.pw = sc.pw; this.ph = sc.ph;
+    if (this.texW === this.pw && this.texH === this.ph) return;
+    const gl = this.gl;
+    for (let k = 0; k < 2; k++) {
+      gl.bindTexture(gl.TEXTURE_2D, this.tex[k]);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.pw, this.ph, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo[k]);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex[k], 0);
     }
-    this.scene.resize();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.texW = this.pw; this.texH = this.ph;
+    // what the textures held is gone: take the sheets again
+    this.run = null;
   }
 
   set fixedScale(v) { this.scene.fixedScale = v; }
@@ -241,14 +252,10 @@ export class RendererRiso {
   project(...a) { return this.scene.project(...a); }
   setWorld(...a) { this.scene.setWorld(...a); }
 
-  /** Draw the scene out of sight and take it onto texture `t`. */
-  take(t, plant, cam, time, sections, reveal) {
-    this.scene.render(plant, cam, time, sections, reveal);
-    const gl = this.gl;
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.hidden);
+  /** Draw the scene into sheet `k`. */
+  take(k, plant, cam, time, sections, reveal) {
+    this.scene.target = this.fbo[k];
+    try { this.scene.render(plant, cam, time, sections, reveal); } finally { this.scene.target = null; }
   }
 
   /**
@@ -295,7 +302,7 @@ export class RendererRiso {
     if (!reveal) {
       // standing: the last sheet, live (the water still moves under the ink)
       this.run = null;
-      this.take(this.tex[this.b], plant, cam, time, sections, null);
+      this.take(this.b, plant, cam, time, sections, null);
       this.a = this.b;
     } else {
       const tau = this.tauOf(reveal);
@@ -309,13 +316,13 @@ export class RendererRiso {
           if (!this.run || this.run.step !== reveal.step) this.sheets++;
           // the sheet before this one, taken again at this framing
           this.a = 1 - this.b;
-          this.take(this.tex[this.a], plant, cam, time, sections, this.stateAt(reveal.step, i / SHEETS));
+          this.take(this.a, plant, cam, time, sections, this.stateAt(reveal.step, i / SHEETS));
         } else {
           // the last sheet off is the one underneath now
           this.a = this.b;
           this.b = 1 - this.b;
         }
-        this.take(this.tex[this.b], plant, cam, time, sections, this.stateAt(reveal.step, (i + 1) / SHEETS));
+        this.take(this.b, plant, cam, time, sections, this.stateAt(reveal.step, (i + 1) / SHEETS));
         const section = plant.sections.find((q) => q.step === reveal.step);
         this.run = { step: reveal.step, where, i, box: this.boxOf(section, cam) };
       }
@@ -329,6 +336,7 @@ export class RendererRiso {
     }
 
     const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.pw, this.ph);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -345,12 +353,9 @@ export class RendererRiso {
     gl.uniform1f(at('uSheet'), this.sheets);
     gl.uniform4f(at('uBox'), box[0], box[1], box[2], box[3]);
     gl.uniform3f(at('uFeed'), feed[0], feed[1], feed[2]);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
-    const a = gl.getAttribLocation(this.prog, 'aPos');
-    gl.enableVertexAttribArray(a);
-    gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disableVertexAttribArray(a);
+    gl.bindVertexArray(null);
     gl.activeTexture(gl.TEXTURE0);
   }
 }
