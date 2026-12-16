@@ -1589,18 +1589,31 @@ export class Renderer3D {
   camXToCentre(worldX) { return worldX / CAM_X_DAMP; }
 
   /** The lowest the eye is allowed to sit, matching the render. */
-  get eyeFloor() { return EYE_FLOOR; }
+  get eyeFloor() { return this.eyeFloorAt ?? EYE_FLOOR; }
+
+  /**
+   * Eye height and where it looks. As v1 stood, the camera is level and the eye
+   * stops at the floor. A wrapper (the riso press) may set `eyeFloorAt` higher
+   * and `lookFloorAt` below it, and the camera then tilts down to framings under
+   * the eye instead of refusing them, as the later 3D renderer does. Unset, the
+   * picture is v1's to the pixel.
+   */
+  eyeAndLook(cam) {
+    const eyeY = Math.max(cam.y, this.eyeFloor);
+    const lookY = this.lookFloorAt == null ? eyeY : Math.max(cam.y, this.lookFloorAt);
+    return { eyeY, lookY };
+  }
 
   /** World point to screen pixels, for the history inspector. */
   project(cam, x, y, z = 0) {
     const aspect = this.w / this.h;
     const fov = 0.30;
     const dist = (this.h / Math.max(0.05, cam.zoom)) / (2 * Math.tan(fov / 2));
-    const eyeY = Math.max(cam.y, EYE_FLOOR);
+    const { eyeY, lookY } = this.eyeAndLook(cam);
     const eye = [cam.x * CAM_X_DAMP, eyeY, dist];
     const vp = mat4.multiply(
       mat4.perspective(fov, aspect, dist * 0.05, farPlane(dist)),
-      mat4.lookAt(eye, [cam.x * CAM_X_DAMP, eyeY, 0], [0, 1, 0]));
+      mat4.lookAt(eye, [cam.x * CAM_X_DAMP, lookY, 0], [0, 1, 0]));
     const o = [0, 0, 0, 0];
     for (let i = 0; i < 4; i++) {
       o[i] = vp[0 * 4 + i] * x + vp[1 * 4 + i] * y + vp[2 * 4 + i] * z + vp[3 * 4 + i];
@@ -1687,9 +1700,9 @@ export class Renderer3D {
     // whole lower frame became the underside of the sweep — a hard horizon with
     // black beneath it. Height above the floor is a property of the set, not a
     // framing preference, so it is held here rather than left to the caller.
-    const eyeY = Math.max(cam.y, EYE_FLOOR);
+    const { eyeY, lookY } = this.eyeAndLook(cam);
     const eye = [cam.x * CAM_X_DAMP, eyeY, dist];
-    const target = [cam.x * CAM_X_DAMP, eyeY, 0];
+    const target = [cam.x * CAM_X_DAMP, lookY, 0];
     const view = mat4.lookAt(eye, target, [0, 1, 0]);
     const proj = mat4.perspective(fov, aspect, dist * 0.05, farPlane(dist));
     const viewProj = mat4.multiply(proj, view);

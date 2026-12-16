@@ -145,6 +145,11 @@ export class RendererRiso {
     (canvas.parentNode || document.body).insertBefore(hidden, canvas);
     this.hidden = hidden;
     try { this.scene = new Renderer3D(hidden); } catch (err) { hidden.remove(); throw err; }
+    // v1's eye sat on the floor looking level, so a fresh plant opened as a
+    // strip of horizon over a wall of empty ground. Raise the eye and let it
+    // tilt down to the seedling, as the later 3D camera does.
+    this.scene.eyeFloorAt = 90;
+    this.scene.lookFloorAt = -300;
     this.prog = program(gl, VS, FS);
     this.quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
