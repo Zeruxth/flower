@@ -32,7 +32,7 @@
   <p id="state">starting…</p>
   <button id="copy">copy result</button>
   <script type="module">
-    import { SHADER_SOURCES as GL, Renderer3D as GLRenderer } from './src/gl/renderer3d.js';
+    import { SHADER_SOURCES as GL, Renderer3D as GLRenderer, printedOnly } from './src/gl/renderer3d.js';
     import { SHADER_SOURCES as V1, Renderer3D as V1Renderer } from './versions/v1/src/gl/renderer3d.js';
 
     const canvas = document.createElement('canvas');
@@ -84,10 +84,11 @@
       ['3d / riso (v1) scene', V1.SCENE_VS, V1.SCENE_FS],
       ['3d / riso (v1) shadow', V1.DEPTH_VS, V1.DEPTH_FS],
       ['3d / riso (v1) camera', V1.POST_VS, V1.POST_FS],
-      ['print scene', GL.SCENE_VS, GL.SCENE_FS],
-      ['print scene, cards', GL.SCENE_VS, cards(GL.SCENE_FS)],
+      ['print scene', GL.SCENE_VS, printedOnly(GL.SCENE_FS)],
+      ['print scene, cards', GL.SCENE_VS, printedOnly(cards(GL.SCENE_FS))],
       ['print shadow', GL.DEPTH_VS, GL.DEPTH_FS],
-      ['print camera', GL.POST_VS, GL.POST_FS],
+      ['print camera', GL.POST_VS, printedOnly(GL.POST_FS)],
+      ['print scene, with the lit look (as it was)', GL.SCENE_VS, GL.SCENE_FS],
     ];
     // and the heavy one, changed, to see what is left in it
     const shaders = [
