@@ -1788,7 +1788,9 @@ export class Renderer3D {
     this.drawMesh(gl, this.plantMesh, this.plantWide);
 
     // ---- camera pass ----
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    // (to the screen; or, for a look that takes the picture on further in this
+    // same context — the riso press — into its framebuffer instead)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target ?? null);
     gl.viewport(0, 0, this.pw, this.ph);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.postProg.p);
