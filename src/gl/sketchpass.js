@@ -13,11 +13,11 @@ import { unchanged } from './still.js';
 import { Sketch } from '../gradient/gradient.js';
 import { paletteFor, valuesOf, easePalette, curatedRamp } from '../flat/palette.js';
 
-const VS = `#version 300 es
+export const VS = `#version 300 es
 in vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
 
-function program(gl, vs, fs) {
+export function program(gl, vs, fs) {
   const make = (type, src) => {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
@@ -173,6 +173,14 @@ export class SketchPass {
       gl.uniform3fv(U('uKey'), this.palette.key);
     }
     this.uniforms(gl, U);
+    // (a look that works something out from the sheets first, into a texture
+    // of its own, does it here, and the page is drawn after)
+    if (this.prepass) {
+      this.prepass(gl);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.useProgram(this.prog);
+      gl.viewport(0, 0, this.pw, this.ph);
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     const a = gl.getAttribLocation(this.prog, 'aPos');
     gl.enableVertexAttribArray(a);

@@ -221,7 +221,7 @@ function petal(pc, dc, o) {
   // its edge, a darker line inside it, so one petal stands off the next
   if (o.edge) {
     pc.strokeStyle = paint(col, o.g0 - 0.15, 0.85);
-    pc.lineWidth = len * 0.035;
+    pc.lineWidth = len * 0.06;
     pc.stroke(outline);
   }
   // its veins, from the base outwards
@@ -238,7 +238,7 @@ function petal(pc, dc, o) {
         if (i === 0) pc.moveTo(q[0], q[1]); else pc.lineTo(q[0], q[1]);
       }
       pc.strokeStyle = paint(o.veinCol || col, o.veinG ?? o.g0 - 0.15, 0.7);
-      pc.lineWidth = len * 0.018;
+      pc.lineWidth = len * 0.035;
       pc.stroke();
     }
   }
@@ -266,31 +266,36 @@ function petal(pc, dc, o) {
  */
 function stemLine(pc, dc, pts, w, col) {
   const passes = [
-    { g: 0.3, k: 1, off: 0 },
-    { g: 0.58, k: 0.6, off: 0.3 },
-    { g: 0.85, k: 0.16, off: 0.55 },
+    { g: 0.36, k: 1, off: 0 },
+    { g: 0.56, k: 0.6, off: 0.32 },
   ];
+  // (a few points to a stroke of the canvas, not one: a long stem is
+  // hundreds of points, drawn every frame it grows)
+  const STEP = 4;
   pc.lineCap = 'round';
   pc.lineJoin = 'round';
   for (const pass of passes) {
     pc.strokeStyle = paint(col, pass.g);
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i], b = pts[i + 1];
+    for (let i = 0; i < pts.length - 1; i += STEP) {
+      const j = Math.min(pts.length - 1, i + STEP);
       const r = w(i);
       pc.lineWidth = r * 2 * pass.k;
       const o = [LIGHT[0] * r * pass.off, LIGHT[1] * r * pass.off];
       pc.beginPath();
-      pc.moveTo(a[0] + o[0], a[1] + o[1]);
-      pc.lineTo(b[0] + o[0], b[1] + o[1]);
+      for (let k = i; k <= j; k++) (k === i ? pc.moveTo : pc.lineTo).call(pc, pts[k][0] + o[0], pts[k][1] + o[1]);
       pc.stroke();
     }
   }
   if (!dc) return;
   dc.lineCap = 'round';
-  for (let i = 0; i < pts.length - 1; i++) {
-    dc.strokeStyle = dirColour(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+  dc.lineJoin = 'round';
+  for (let i = 0; i < pts.length - 1; i += STEP) {
+    const j = Math.min(pts.length - 1, i + STEP);
+    dc.strokeStyle = dirColour(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]);
     dc.lineWidth = w(i) * 2.6;
-    dc.beginPath(); dc.moveTo(...pts[i]); dc.lineTo(...pts[i + 1]); dc.stroke();
+    dc.beginPath();
+    for (let k = i; k <= j; k++) (k === i ? dc.moveTo : dc.lineTo).call(dc, pts[k][0], pts[k][1]);
+    dc.stroke();
   }
 }
 
@@ -350,6 +355,9 @@ function relax(pts, step = 3, reach = 7, passes = 3) {
   return a;
 }
 
+/** Each stem segment's relaxed line, kept while it has the same points. */
+const relaxed = new WeakMap();
+
 /** A line cut corner by corner until it is a curve (Chaikin); its ends stay put. */
 function smooth(pts, passes) {
   let a = pts;
@@ -405,12 +413,12 @@ function lily(pc, dc, h) {
     });
     // spots on the inside, the near tepals only
     if (!back) {
-      for (let k = 0; k < 7; k++) {
+      for (let k = 0; k < 4; k++) {
         const q = 0.15 + hash(seed + t.i * 11 + k) * 0.4;
         const p = cl[Math.round(q * 16)];
         const off = (hash(seed + k * 7 + t.i) - 0.5) * L * 0.18;
         pc.fillStyle = paint(col === P.white ? P.vermilion : P.geranium, 0.35);
-        ellipse(pc, add(p, [-t.d[1], t.d[0]], off), L * 0.018, L * 0.012, Math.atan2(t.d[1], t.d[0]));
+        ellipse(pc, add(p, [-t.d[1], t.d[0]], off), L * 0.04, L * 0.025, Math.atan2(t.d[1], t.d[0]));
         pc.fill();
       }
     }
@@ -427,16 +435,16 @@ function lily(pc, dc, h) {
     const phi = turn + 0.5 + (k / 6) * Math.PI * 2;
     const d = unit(add([s[0] * Math.cos(phi) * 0.8, s[1] * Math.cos(phi) * 0.8], u, 0.55 + Math.sin(phi) * 0.4));
     const pts = curve(c, d, L * (0.7 + hash(seed + k * 13) * 0.2), down, 0.18);
-    strand(pc, dc, pts, L * 0.018, paint(P.sap, 0.78));
-    pc.fillStyle = paint(P.redLead, 0.3);
-    ellipse(pc, pts[pts.length - 1], L * 0.06, L * 0.022, Math.atan2(d[0], -d[1]));
+    strand(pc, dc, pts, L * 0.035, paint(P.sap, 0.72));
+    pc.fillStyle = paint(P.redLead, 0.32);
+    ellipse(pc, pts[pts.length - 1], L * 0.08, L * 0.04, Math.atan2(d[0], -d[1]));
     pc.fill();
   }
   // and the pistil, the longest, a little club at its end
   const pis = curve(c, u, L * 0.85, s, 0.12);
-  strand(pc, dc, pis, L * 0.024, paint(P.sap, 0.65));
+  strand(pc, dc, pis, L * 0.045, paint(P.sap, 0.62));
   pc.fillStyle = paint(P.sap, 0.45);
-  ellipse(pc, pis[pis.length - 1], L * 0.035, L * 0.035, 0);
+  ellipse(pc, pis[pis.length - 1], L * 0.055, L * 0.055, 0);
   pc.fill();
 }
 
@@ -487,7 +495,7 @@ function iris(pc, dc, h) {
       veinCol: mixc(col, P.white, 0.4),
     });
     // the beard
-    strand(pc, null, cl.slice(1, 8), L * 0.05, paint(P.chrome, 0.6));
+    strand(pc, null, cl.slice(1, 8), L * 0.09, paint(P.chrome, 0.6));
   };
   const standard = (ang, g1) => petal(pc, dc, {
     base: add(c, u, L * 0.05), dir: rotv(u, ang), len: L * 0.95, seed: seed + ang * 5, col,
@@ -537,12 +545,12 @@ function sunflower(pc, dc, h) {
   ellipse(pc, c, R, R * 0.75, ang);
   pc.fill();
   const golden = Math.PI * (3 - Math.sqrt(5));
-  for (let k = 0; k < 70; k++) {
-    const rr = Math.sqrt(k / 70) * R * 0.92;
+  for (let k = 0; k < 36; k++) {
+    const rr = Math.sqrt(k / 36) * R * 0.88;
     const a = k * golden;
     const p = add(add(c, s, Math.cos(a) * rr), u, Math.sin(a) * rr * 0.75);
     pc.fillStyle = k % 3 ? paint(P.brown, 0.2) : paint(P.ochre, 0.65);
-    ellipse(pc, p, R * 0.05, R * 0.04, a);
+    ellipse(pc, p, R * 0.1, R * 0.07, a);
     pc.fill();
   }
 }
@@ -595,12 +603,17 @@ export function paintPlant(pc, dc, uc, plant, v, reveal, scale = 1.5, lean = 0.1
     for (const seg of section.segments) {
       const raw = growing ? seg.points.filter((p) => p.k <= kMax) : seg.points;
       if (raw.length < 2) continue;
-      const pts = relax(raw.map((p) => [p.x, p.y, p.w]));
+      let pts = relaxed.get(seg);
+      if (!pts || pts.n !== raw.length) {
+        pts = relax(raw.map((p) => [p.x, p.y, p.w]));
+        pts.n = raw.length;
+        relaxed.set(seg, pts);
+      }
       const isBranch = (seg.depth || 0) > 0;
       const wAt = (i) => {
         const p = pts[i];
         const t = i / (pts.length - 1);
-        return p[2] * 0.5 * STEM_DRAWN * 2.0 * (1 - t * 0.3) * (isBranch && t < 0.05 ? 1.4 : 1);
+        return p[2] * 0.5 * STEM_DRAWN * 2.6 * (1 - t * 0.3) * (isBranch && t < 0.05 ? 1.4 : 1);
       };
       stemLine(uc, dc, pts.map((p) => [p[0], p[1]]), wAt, stemCol);
     }
