@@ -31,8 +31,7 @@ uniform vec2 uRes;
 uniform float uPx;      // device pixels to a CSS pixel
 uniform float uSheet;   // which run this is: the slip changes with it
 uniform vec4 uBox;      // where the new growth is, CSS px: x0, y0, x1, y1
-uniform float uClear;   // 1 once the new growth's place is bare paper, before the drums
-uniform vec3 uFeed;     // how far down it each drum has printed: yellow, pink, blue (CSS px)
+uniform vec3 uFeed;     // how far up the page each drum has printed: yellow, pink, blue (CSS px)
 out vec4 outColour;
 
 float hash21(vec2 p) {
@@ -97,49 +96,57 @@ void slip(float sheet, vec2 p, out vec2 pPink, out vec2 pYell) {
   pPink = mid + d * 1.004 + vec2(-d.y, d.x) * 0.0022 + offPink;
   pYell = mid + d * 0.997 + vec2(d.y, -d.x) * 0.0018 + offYell;
 }
-/** Has this spot changed from the sheet underneath, here or close by? */
-float changed(vec2 p) {
-  float m = 0.0;
-  for (int r = 0; r < 3; r++) {
-    float rad = float(r) * 2.6;
-    for (int k = 0; k < 8; k++) {
-      float a = float(k) * 0.7854;
-      vec2 q = p + vec2(cos(a), sin(a)) * rad;
-      vec2 uv = q * uPx / uRes;
-      uv.y = 1.0 - uv.y;
-      uv = clamp(uv, 0.001, 0.999);
-      vec3 d = abs(texture(uSceneA, uv).rgb - texture(uSceneB, uv).rgb);
-      m = max(m, max(d.r, max(d.g, d.b)));
-      if (r == 0) break;
-    }
+/**
+ * One drum's pass at p: its own ink and the key under it, from the new sheet
+ * behind its edge and the last sheet ahead of it. The edge comes up the page
+ * from the bottom; just behind it the ink is fresh — heavier, and dragged up
+ * the page in streaks the way a roller leaves it — and it settles as the edge
+ * goes on. q is where this drum lands (its slip), k which drum it is.
+ */
+vec2 pass(vec2 p, vec2 q, float edge, float k, int which) {
+  float dist = p.y - edge;
+  bool inX = p.x > uBox.x && p.x < uBox.z;
+  bool running = abs(edge) < 1e5;
+  // ahead of the edge, inside the run: the sheet underneath
+  if (inX && dist <= 0.0) {
+    vec3 v = inksFor(scene(uSceneA, q));
+    return vec2(which == 0 ? v.z : which == 1 ? v.y : v.x, v.x);
   }
-  return step(0.045, m);
+  float wet = 0.0;
+  if (running && inX) {
+    float feather = smoothstep(uBox.x, uBox.x + 70.0, p.x) * smoothstep(uBox.z, uBox.z - 70.0, p.x);
+    wet = exp(-dist / 48.0) * feather;
+  }
+  // dragged: the ink here was carried up from a little below
+  float drag = wet * 26.0 * (0.35 + 0.65 * vnoise(vec2(p.x * 0.32, k * 5.0)));
+  vec3 v = inksFor(scene(uSceneB, q + vec2(0.0, drag)));
+  float tone = which == 0 ? v.z : which == 1 ? v.y : v.x;
+  // and too much of it, in streaks up the page, with a lip where it meets the sheet
+  // (by how much each ink shows on cream: the yellow hardly, the blue key at once)
+  float heavy = which == 0 ? 1.0 : which == 1 ? 0.7 : 0.32;
+  float streak = smoothstep(0.5, 0.95, vnoise(vec2(p.x * 0.55, p.y * 0.012 + k * 7.0)));
+  float lip = running && inX ? exp(-max(dist, 0.0) / 2.5) * smoothstep(0.3, 0.7, vnoise(vec2(p.x * 0.4, k))) : 0.0;
+  tone = clamp(tone * (1.0 + 1.4 * heavy * wet) + wet * 0.5 * heavy * streak
+    + lip * 0.5 * heavy * (wet > 0.0 ? 1.0 : 0.0), 0.0, 1.0);
+  return vec2(tone, v.x);
 }
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
   vec2 pPink, pYell;
   slip(uSheet, p, pPink, pYell);
-  vec3 bB = inksFor(scene(uSceneB, p)), bP = inksFor(scene(uSceneB, pPink)), bY = inksFor(scene(uSceneB, pYell));
-  vec3 atB = bB, atP = bP, atY = bY;
-  // Where the plant has grown, the new sheet is printed in front of you: the
-  // place goes to bare paper, and then each drum lays its ink in turn, from
-  // the top down — yellow, pink, and the blue key last. Everywhere else the
-  // page is the same on both sheets.
-  bool inBox = p.x > uBox.x && p.x < uBox.z && p.y > uBox.y && p.y < uBox.w;
-  if (inBox && changed(p) > 0.5) {
-    vec3 aB = inksFor(scene(uSceneA, p)), aP = inksFor(scene(uSceneA, pPink)), aY = inksFor(scene(uSceneA, pYell));
-    vec3 none = vec3(0.0);
-    atY = p.y < uFeed.x ? bY : (uClear > 0.5 ? none : aY);
-    atP = p.y < uFeed.y ? bP : (uClear > 0.5 ? none : aP);
-    atB = p.y < uFeed.z ? bB : (uClear > 0.5 ? none : aB);
-  }
-  float blue = atB.x;
-  float pink = atP.y;
-  float yell = atY.z;
+  // Where the plant has grown, the new sheet is printed in front of you: each
+  // drum comes up the page over the last sheet in turn, yellow, pink, and the
+  // blue key last. Everywhere else the page is the same on both sheets.
+  vec2 dY = pass(p, pYell, uFeed.x, 0.0, 0);
+  vec2 dP = pass(p, pPink, uFeed.y, 1.0, 1);
+  vec2 dB = pass(p, p, uFeed.z, 2.0, 2);
+  float blue = dB.x;
+  float pink = dP.x;
+  float yell = dY.x;
   // the fringe: each bright drum also carries a ghost of the key
   float kB = smoothstep(0.75, 0.2, blue);   // (only where this spot is itself light: the fringe is an edge)
-  pink = max(pink, atP.x * 0.30 * kB);
-  yell = max(yell, atY.x * 0.22 * kB);
+  pink = max(pink, dP.y * 0.30 * kB);
+  yell = max(yell, dY.y * 0.22 * kB);
 
   float aB = screen(p, blue, 1.309, 4.6, 11.0);
   float aP = screen(pPink, pink, 0.262, 4.6, 47.0);
@@ -160,8 +167,6 @@ void main() {
 
 /** How a growth is printed: this many sheets, each the plant a step further on. */
 const SHEETS = 3;
-/** When in a sheet the new growth's place goes to bare paper. */
-const CLEAR_AT = 0.03;
 /**
  * When in a sheet each drum runs across the new growth, top to bottom: yellow,
  * pink, blue. One at a time, and slow enough that each colour is seen alone
@@ -302,16 +307,15 @@ export class RendererRiso {
       if (!q) return [0, 0, this.w, this.h];
       x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
     }
-    const pad = 70 * Math.max(0.3, cam.zoom);
+    const pad = 110 * Math.max(0.3, cam.zoom);
     return [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
   }
 
   render(plant, cam, time, sections, reveal = null) {
     this.resize();
     const W = this.w, H = this.h;
-    let feed = [1e6, 1e6, 1e6];
+    let feed = [-1e6, -1e6, -1e6];
     let box = [0, 0, 0, 0];
-    let clear = 0;
     if (!reveal) {
       // standing: the last sheet, live (the water still moves under the ink)
       this.run = null;
@@ -340,11 +344,11 @@ export class RendererRiso {
         this.run = { step: reveal.step, where, i, box: this.boxOf(section, cam) };
       }
       box = this.run.box;
-      clear = u >= CLEAR_AT ? 1 : 0;
-      // yellow first, then pink, then the blue key, each from the top of the growth down
+      // yellow first, then pink, then the blue key, each up the page from below
+      // the growth to above it (not started: the edge is below everything)
       feed = DRUMS.map(([from, to]) => {
         const f = Math.max(0, Math.min(1, (u - from) / (to - from)));
-        return f <= 0 ? -1e6 : f >= 1 ? 1e6 : box[1] + f * (box[3] - box[1]);
+        return f <= 0 ? 1e6 : f >= 1 ? -1e6 : box[3] - f * (box[3] - box[1]);
       });
     }
 
@@ -364,7 +368,6 @@ export class RendererRiso {
     gl.uniform1f(at('uPx'), this.dpr);
     gl.uniform1f(at('uSheet'), this.sheets);
     gl.uniform4f(at('uBox'), box[0], box[1], box[2], box[3]);
-    gl.uniform1f(at('uClear'), clear);
     gl.uniform3f(at('uFeed'), feed[0], feed[1], feed[2]);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     const a = gl.getAttribLocation(this.prog, 'aPos');
