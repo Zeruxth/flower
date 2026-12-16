@@ -101,7 +101,7 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
 
     // ---- stems ----
     for (const seg of section.segments) {
-      const pts = growing ? seg.points.filter((p) => p.k <= kMax) : seg.points;
+      const pts = growing ? tipAt(seg.points, kMax) : seg.points;
       if (pts.length < 2) continue;
       // (a sigil's lines bend in long curves, as poured metal runs, not in corners)
       const shape = (q) => (forge === 'sigil' ? chaikin(q, 4) : roundCorners(q, 0.55));
@@ -226,6 +226,26 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     carry();
   }
   return shapes.sorted();
+}
+
+/**
+ * A growing stem's points as far as it has got, the last of them partway
+ * along the step it is taking: a stem that grew a whole step at a time
+ * jumped forward by a step's length each time, where it should run.
+ */
+function tipAt(points, kMax) {
+  const out = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (p.k <= kMax) { out.push(p); continue; }
+    const q = out[out.length - 1];
+    if (q && p.k > q.k) {
+      const f = (kMax - q.k) / (p.k - q.k);
+      if (f > 0.001) out.push({ ...p, x: q.x + (p.x - q.x) * f, y: q.y + (p.y - q.y) * f, w: q.w + (p.w - q.w) * f, k: kMax });
+    }
+    break;
+  }
+  return out;
 }
 
 /**

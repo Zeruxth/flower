@@ -565,6 +565,8 @@ window.flower = {
   get canvas() { const c = renderer?.canvas || canvas; return [c.width, c.height]; },
   get look() { return look.id; },
   setLook: (id) => useLook(id),
+  /** Answer the prompt on the screen, as a tap would (for recordings and checks). */
+  answer: (response) => handleAnswer(response),
   get cam() { return { x: cam.x, y: cam.y, zoom: cam.zoom, free: cam.free }; },
   get growing() { return growing ? progress : null; },
   get glError() {
@@ -628,8 +630,8 @@ function draw(now) {
   if (growing) {
     // (a look may take longer over it: a cut-out is laid down by hand)
     progress = clamp((now - growing.start) / (renderer?.growMs || GROW_MS), 0, 1);
-    // ease out, so a section arrives rather than stops
-    progress = 1 - Math.pow(1 - progress, 2.2);
+    // ease out, so a section arrives rather than stops (or as the look eases it)
+    progress = renderer?.growEase ? renderer.growEase(progress) : 1 - Math.pow(1 - progress, 2.2);
   }
 
   updateCamera(dt);

@@ -288,7 +288,7 @@ void main() {
   // soft fields, lightened, the hills and the ground still where they are
   // (less the colour of the whole place: a forest is green from edge to
   // edge, and the glass would be green with it, the plant lost in it)
-  vec3 w = world(p, 5.2 + uDream * 1.6);
+  vec3 w = world(p, 5.2 + uDream * 1.6 + log2(max(uPx, 1.0)));
   vec3 whole = world(p, 12.0);
   w = clamp(w + (vec3(0.86) - whole) * 0.55, 0.0, 1.0);
   vec3 wf = mix(hueTurn(sat(w, 1.3), dr * 0.6), cream, 0.42);
@@ -299,7 +299,9 @@ void main() {
   // Pressed against frosted glass: every shape soft, its colour spread
   // past it. (uSoft at 0 is the glass wiped clear, the plant's edges kept.)
   float far = vnoise(q * 0.0045 + 3.0);
-  float lb = mix(1.4 + far * 0.6, 3.2 + far * 1.8, uSoft) + uDream * 1.3;
+  // (in levels of the sheet, which has uPx pixels to a CSS pixel: the blur
+  // is as wide on a retina screen as on any other, not half as wide)
+  float lb = mix(1.4 + far * 0.6, 3.2 + far * 1.8, uSoft) + uDream * 1.3 + log2(max(uPx, 1.0));
   vec4 a1 = softPlant(p, lb);
   vec4 a2 = softPlant(p, lb + 1.2);
   vec4 a3 = softPlant(p, lb + 2.4);
@@ -520,6 +522,10 @@ export class RendererGradient {
     this.gl = gl;
     this.gpuName = 'WebGL 2 (gradient)';
     this.renderScale = 1;
+    // Growth here is slow and has no corners: a section unfolds over four and
+    // a half seconds, easing in and out, and the camera glides with it.
+    this.growMs = 4500;
+    this.growEase = (t) => 0.5 - 0.5 * Math.cos(Math.PI * t);
     // (the Sketch's mode for aura: 1, a number from when there were five soft looks)
     this.mode = 1;
     const hidden = document.createElement('canvas');
@@ -611,11 +617,19 @@ export class RendererGradient {
     const n = plant?.sections?.length ?? 0;
     if (this.dyeFor !== plant || this.dyeN !== n) {
       this.dyeFor = plant; this.dyeN = n;
-      const stops = dyeStops(plant).slice(-32);
-      this.dyes = new Float32Array(128);
-      stops.forEach((d, i) => this.dyes.set(d, i * 4));
-      this.dyeCount = stops.length;
+      this.dyeAll = dyeStops(plant).slice(-32);
     }
+    // the colour a new answer brings comes in as the section grows, not
+    // before it: the newest stop goes from the last one's colour to its own
+    const stops = this.dyeAll || [];
+    this.dyes = new Float32Array(128);
+    stops.forEach((d, i) => this.dyes.set(d, i * 4));
+    if (reveal && stops.length > 1 && plant.sections[plant.sections.length - 1]?.step === reveal.step) {
+      const i = stops.length - 1, f = reveal.progress;
+      this.dyes[i * 4 + 1] = stops[i - 1][1] + (stops[i][1] - stops[i - 1][1]) * f;
+      this.dyes[i * 4 + 2] = stops[i - 1][2] + (stops[i][2] - stops[i - 1][2]) * f;
+    }
+    this.dyeCount = stops.length;
     this.shade();
   }
 
