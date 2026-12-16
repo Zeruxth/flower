@@ -260,6 +260,8 @@ vec3 plantColourAt(vec2 c, vec4 pc) {
 }
 /** How much of the plant here flowers.js painted itself, stroke by stroke (seen at a size l). */
 float painted(vec2 c, float l) { return textureLod(uDir, uvAt(c), l).a; }
+/** How thick its paint stands at c (flowers.js: every stroke adds its body). */
+float paintHeight(vec2 c, float l) { return textureLod(uDir, uvAt(c), l).r; }
 
 /**
  * The topmost stroke over b (a point on the canvas, p - uAnchor), from a
@@ -436,14 +438,24 @@ void main() {
       h = sp.h + 0.6;
     }
   }
+  // (its paint's own relief, for the light below: the slope of its height,
+  // the hollows between its strokes, and the shadow a ridge casts)
+  vec2 plantSlope = vec2(0.0);
+  float thick = 0.0, hollow = 0.0, ridgeShade = 0.0;
   if (done >= 0.5) {
     vec4 f0 = plant(p, 0.0);
-    vec4 f1 = plant(p, lod(3.0));
     float a = smoothstep(0.3, 0.7, f0.a);
     vec3 pc = f0.rgb / max(f0.a, 1e-3);
-    float relief = luma(pc) - luma(f1.rgb / max(f1.a, 1e-3));
     col = mix(col, pc, a);
-    h = mix(h, 0.8 + relief * 1.8, a);
+    h = mix(h, 0.8, a);
+    float e = 1.0 / uPx;
+    float H0 = paintHeight(p, 0.0);
+    float hx = paintHeight(p + vec2(e, 0.0), 0.0) - paintHeight(p - vec2(e, 0.0), 0.0);
+    float hy = paintHeight(p - vec2(0.0, e), 0.0) - paintHeight(p + vec2(0.0, e), 0.0);
+    plantSlope = vec2(hx, hy) / (2.0 * e) * 5.0;
+    thick = a;
+    hollow = clamp((H0 - paintHeight(p, lod(5.0))) * 2.5, -0.22, 0.12);
+    ridgeShade = smoothstep(0.03, 0.14, paintHeight(p + vec2(-1.6, -1.9), lod(1.0)) - H0);
   }
 
   // the contour round what the outline still draws: a line of strong, dark
@@ -469,13 +481,16 @@ void main() {
   }
 
   // the light, from the upper left, across the paint's relief
-  vec2 gh = vec2(dFdx(h), -dFdy(h)) * uPx;
-  vec3 n = normalize(vec3(-gh * 1.8, 1.0));
+  vec2 gh = mix(vec2(dFdx(h), -dFdy(h)) * uPx * 1.8, plantSlope, thick);
+  vec3 n = normalize(vec3(-gh, 1.0));
   vec3 Ld = normalize(vec3(-0.55, 0.65, 0.75));
   float diff = dot(n, Ld);
   col *= 0.8 + 0.3 * diff;
-  float spec = pow(clamp(dot(n, normalize(Ld + vec3(0.0, 0.0, 1.0))), 0.0, 1.0), 28.0);
-  col += spec * 0.12 * smoothstep(0.3, 0.6, h);
+  float spec = pow(clamp(dot(n, normalize(Ld + vec3(0.0, 0.0, 1.0))), 0.0, 1.0), mix(28.0, 36.0, thick));
+  col += spec * mix(0.12 * smoothstep(0.3, 0.6, h), 0.3, thick);
+  // (the plant's paint is thick: darker down in the hollows between its
+  // strokes, and each ridge casts a little shadow away from the light)
+  col *= 1.0 + thick * (hollow - 0.22 * ridgeShade);
 
   // fresh paint: the darks deep and the lights clear, the colour kept vivid
   // (on lightness alone, so a light stays a colour and does not go to white)
