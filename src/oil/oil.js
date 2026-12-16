@@ -201,9 +201,17 @@ vec3 pigmentAt(float h) {
  */
 vec3 vg(vec3 w, float t) {
   vec3 hw = rgb2hsl(w);
-  vec3 hp = rgb2hsl(pigmentAt(hw.x));
-  float s = mix(0.12, hp.y * 0.92, smoothstep(0.04, 0.3, hw.y));
-  return hsl2rgb(vec3(hp.x, s, clamp(t, 0.06, 0.93)));
+  // A green is taken to the greens of a painted field, not a screen's:
+  // measured on Monet's (the poppy fields, Springtime, the parasol) and his
+  // (the irises, the wheat with cypresses, the crows), their greens run from
+  // about 60 to 120 degrees of hue, yellow-green, sap and olive, at middling
+  // saturation and value; the place's grass, taken straight, was 148
+  // degrees, an emerald, bright and all one.
+  float gr = smoothstep(0.17, 0.24, hw.x) * (1.0 - smoothstep(0.5, 0.56, hw.x));
+  float hue = mix(hw.x, mix(0.19, 0.29, smoothstep(0.22, 0.5, hw.x)), gr);
+  vec3 hp = rgb2hsl(pigmentAt(hue));
+  float s = mix(0.12, hp.y * 0.92, smoothstep(0.04, 0.3, hw.y)) * mix(1.0, 0.78, gr);
+  return hsl2rgb(vec3(hp.x, s, clamp(t - 0.07 * gr, 0.06, 0.93)));
 }
 
 /** Which way a brush runs here: along the shapes where there are shapes, else with the place's movement (the flow pass). */
@@ -317,9 +325,17 @@ Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wi
       // broken colour: each stroke its own turn of the area's colour, lighter or darker
       // (quieter in the sky than on the ground: the swirl is in the strokes'
       // run, not in each one being another colour)
-      float dh = (r.x - 0.5) * (sky ? 0.05 : 0.05);
-      float dl = (r.y - 0.5) * (sky ? (kind == 1 ? 0.16 : 0.11) : (kind == 1 ? 0.14 : 0.08)) + (sky ? 0.03 : 0.0);
-      col = turn(col, dh, dl, sky ? 1.15 : 1.1);
+      float dh = (r.x - 0.5) * 0.05;
+      float dl = (r.y - 0.5) * (sky ? (kind == 1 ? 0.16 : 0.11) : (kind == 1 ? 0.16 : 0.1)) + (sky ? 0.03 : 0.0);
+      // (a green field is many greens: the lighter strokes yellower, as in
+      // the sun, the darker bluer, as in shade)
+      float field = sky ? 0.0 : smoothstep(0.16, 0.22, rgb2hsl(col).x) * (1.0 - smoothstep(0.4, 0.46, rgb2hsl(col).x));
+      dh += field * ((0.5 - r.y) * 0.1 + (r.x - 0.5) * 0.04);
+      col = turn(col, dh, dl, sky ? 1.15 : 1.05);
+      // and warm notes in it, ochre and rose, as Monet's grass has
+      if (kind == 1 && field > 0.5 && r3 > 0.02 && r3 < 0.07) col = mix(col, r3 < 0.05 ? vec3(0.8, 0.62, 0.32) : vec3(0.86, 0.55, 0.55), 0.45);
+      // the far ground paler and bluer, the air between
+      if (!sky) col = mix(col, vec3(0.6, 0.66, 0.78), 0.32 * (1.0 - smoothstep(0.12, 0.6, near)));
       // a stroke of the complement, now and then, on the ground
       if (kind == 1 && !sky && r3 < 0.015) col = mix(col, pigmentAt(fract(rgb2hsl(col).x + 0.5)), 0.7);
       // the sky's paint is cut with white
@@ -427,7 +443,7 @@ void main() {
     vec3 pc = f0.rgb / max(f0.a, 1e-3);
     float relief = luma(pc) - luma(f1.rgb / max(f1.a, 1e-3));
     col = mix(col, pc, a);
-    h = mix(h, 0.8 + relief * 2.4, a);
+    h = mix(h, 0.8 + relief * 1.8, a);
   }
 
   // the contour round what the outline still draws: a line of strong, dark

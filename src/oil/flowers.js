@@ -190,16 +190,25 @@ function brush(ctx, pts, w, col, col2, seed, ends = null) {
     hw.push(h);
     mean += h / (n + 1);
   }
-  const off = (f, i) => [pts[i][0] + nrm[i][0] * hw[i] * f, pts[i][1] + nrm[i][1] * hw[i] * f];
+  const r = (k) => hash(seed * 1.37 + k * 7.31);
+  // its two edges ragged, each its own way, as a brush's are
+  const rag = (f, i) => 1 + (hash(seed * 2.07 + i * 1.73 + (f > 0 ? 0 : 50)) - 0.5) * 0.32;
+  const off = (f, i) => {
+    const k = hw[i] * f * (Math.abs(f) > 0.95 ? rag(f, i) : 1);
+    return [pts[i][0] + nrm[i][0] * k, pts[i][1] + nrm[i][1] * k];
+  };
+  const wide = mean * 2 * px;
+  // where it lifts, the paint gives out and the bristles show: the body ends
+  // short of the stroke's end and its last part is a few dry streaks
+  const dry = !ends?.[1] && wide > 4 && n >= 4;
+  const cut = dry ? Math.round(n * (0.7 + r(9) * 0.14)) : n;
   ctx.beginPath();
-  for (let i = 0; i <= n; i++) { const q = off(1, i); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
-  for (let i = n; i >= 0; i--) { const q = off(-1, i); ctx.lineTo(q[0], q[1]); }
+  for (let i = 0; i <= cut; i++) { const q = off(1, i); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+  for (let i = cut; i >= 0; i--) { const q = off(-1, i); ctx.lineTo(q[0], q[1]); }
   ctx.closePath();
   ctx.fillStyle = css(col);
   ctx.fill();
-  const wide = mean * 2 * px;
   if (wide < 2.5) return;
-  const r = (k) => hash(seed * 1.37 + k * 7.31);
   const line = (f, i0, i1, width, colour) => {
     if (i1 <= i0) return;
     ctx.beginPath();
@@ -210,11 +219,16 @@ function brush(ctx, pts, w, col, col2, seed, ends = null) {
   };
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  if (dry) {
+    for (let k = 0; k < 3; k++) {
+      line(-0.6 + k * 0.6 + (r(10 + k) - 0.5) * 0.2, cut - 1, n - Math.floor(r(13 + k) * n * 0.2), mean * 0.34, css(col));
+    }
+  }
   // the second colour, dragged through it
   line(-0.35 + r(1) * 0.7, Math.floor(n * r(2) * 0.35), n - 1 - Math.floor(n * r(3) * 0.3), mean * 0.42, css(col2, 0.8));
   // the bristles' furrows
   if (wide > 8) {
-    for (let k = 0; k < 2; k++) line(-0.45 + k * 0.8 + (r(4 + k) - 0.5) * 0.2, Math.floor(n * 0.1), n - 1, mean * 0.07, css(mixc(col, DARK, 0.35), 0.3));
+    for (let k = 0; k < 2; k++) line(-0.45 + k * 0.8 + (r(4 + k) - 0.5) * 0.2, Math.floor(n * 0.1), n - 1, mean * 0.07, css(mixc(col, DARK, 0.3), 0.2));
   }
   // the ridge in the light, and the side in its shadow
   const lit = ax * LIGHT[0] + ay * LIGHT[1] > 0 ? 1 : -1;
@@ -301,9 +315,16 @@ function petal(pc, dc, o) {
   };
   const along = (f, t0, t1, n = 10) => Array.from({ length: n + 1 }, (_, k) => lane(f, t0 + (t1 - t0) * (k / n)));
 
-  // its ground: its own colour, deep, which shows between the strokes
+  // its ground: its own colour, deep, which shows between the strokes; a
+  // little inside its outline, so that its edge is its strokes' (ragged,
+  // blunt where they land and dry where they lift), not a cut-out's
+  const inner = new Path2D();
+  inner.moveTo(...lane(0.8, 0));
+  for (let i = 1; i <= N; i++) inner.lineTo(...lane(0.8, i / N));
+  for (let i = N; i >= 0; i--) inner.lineTo(...lane(-0.8, i / N));
+  inner.closePath();
   pc.fillStyle = paint(col, o.g0 - 0.04);
-  pc.fill(outline);
+  pc.fill(inner);
 
   // which side is away from the light (f > 0 is the left)
   const away = side[0] * LIGHT[0] + side[1] * LIGHT[1] < 0 ? 1 : -1;
@@ -328,7 +349,7 @@ function petal(pc, dc, o) {
       const c = vary(mixc(at(own, gv), [1, 0.93, 0.6], Math.max(0, lit) * 0.12), seed + row * 7 + k, 0.08);
       const c2 = o.streak ? at(o.streak, gv + 0.1) : at(col, gv + 0.16);
       // (a little narrower than its lane: between two strokes the ground shows, as in his)
-      brush(pc, along(f, t0, t1), (u) => o.width(t0 + (t1 - t0) * u) * (1.18 / K), c, c2, seed + row * 31 + k);
+      brush(pc, along(f, t0, t1), (u) => o.width(t0 + (t1 - t0) * u) * (1.25 / K), c, c2, seed + row * 31 + k);
     }
   }
   // a leaf's midrib, a light line
@@ -342,20 +363,30 @@ function petal(pc, dc, o) {
       brush(pc, along(f, 0.02, reach, 8), (u) => o.width(u * reach) * 0.09 + len * 0.006, vc, mixc(vc, P.white, 0.25), seed + k * 13 + 5);
     }
   }
-  // its edge: a line of contrasting paint round it, so one petal stands off
-  // the next as in his irises, laid in two strokes from its base to its tip,
-  // inside it
+  // its edge: touches of contrasting paint along it, so one petal stands
+  // off the next as in his irises; broken, a few strokes with gaps between
+  // (a line drawn all round made it a cartoon's), and the paint of the
+  // petal in them
   if (o.edge) {
-    const lc = o.line || lineFor(col);
-    const lw = len * (o.lineW ?? 0.045) * 0.5;
+    const lc = mixc(o.line || lineFor(col), col, 0.25);
+    const lw = len * (o.lineW ?? 0.045) * 0.42;
     for (const f of [1, -1]) {
-      const pts = [];
-      for (let i = 1; i <= N; i++) {
-        const t = i / N;
-        const wv = Math.max(1e-6, o.width(t));
-        pts.push(lane(f * Math.max(0, 1 - lw / wv), t));
+      let t = 0.06 + hash(seed + f * 3) * 0.12;
+      let q = 0;
+      while (t < 0.95) {
+        const L = 0.22 + hash(seed + f * 5 + q * 2.7) * 0.3;
+        const t1 = Math.min(1, t + L);
+        if (hash(seed + f * 7 + q * 1.9) < 0.75) {
+          const pts = [];
+          for (let k = 0; k <= 8; k++) {
+            const tt = t + (t1 - t) * (k / 8);
+            pts.push(lane(f * Math.max(0, 1 - lw / Math.max(1e-6, o.width(tt))), tt));
+          }
+          brush(pc, pts, () => lw, lc, mixc(lc, P.white, 0.15), seed + f * 41 + q);
+        }
+        t = t1 + 0.04 + hash(seed + f * 9 + q) * 0.1;
+        q++;
       }
-      brush(pc, pts, (u) => lw * (0.75 + 0.5 * Math.sin(u * 3.1 + f + seed)), lc, mixc(lc, P.white, 0.15), seed + f * 41);
     }
   }
   return cl;
@@ -391,7 +422,7 @@ function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both') {
   // strokes of any, or the ground of one covered the end of the last)
   if (pass !== 'strokes') {
     if (dc) run(dc, 1.1, '#fff');
-    run(pc, 1, paint(col, 0.3));
+    run(pc, 0.8, paint(col, 0.3));
     if (pass === 'ground') return;
   }
 
@@ -433,17 +464,18 @@ function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both') {
         vary(at(sc, g), seed + q + f, 0.1), at(sc, g + 0.18), seed + q * 7 + f * 3, ends);
     }
   }
-  // the dark line down its shadow side, in long strokes that overlap
-  const dl = len * 3;
-  for (let s = -hash(seed + 5.5) * dl * 0.5, q = 0; s < total; s += dl * 0.85, q++) {
+  // the dark line down its shadow side: strokes with gaps between, not a
+  // line drawn all along it
+  const dl = len * 2.2;
+  for (let s = -hash(seed + 5.5) * dl * 0.5, q = 0; s < total; s += dl * (1.05 + hash(seed + q * 1.3) * 0.4), q++) {
     const i0 = idx(Math.max(0, s)), i1 = idx(Math.min(total, s + dl));
-    if (i1 - i0 < 2) continue;
+    if (i1 - i0 < 2 || hash(seed + q * 2.9 + 0.7) < 0.3) continue;
     const stride = Math.max(1, Math.round((i1 - i0) / 10));
     const m = (i0 + i1) >> 1;
     const away = nrm[m][0] * LIGHT[0] + nrm[m][1] * LIGHT[1] < 0 ? 1 : -1;
     const seg = [];
     for (let k = i0; k <= i1; k += stride) seg.push(add(pts[k], nrm[k], w(k) * 0.9 * away));
-    if (seg.length > 1) brush(pc, seg, () => mw * 0.15, mixc(P.prussian, P.viridian, 0.3), P.prussian, seed + q * 3.7, [s <= 0, s + dl >= total]);
+    if (seg.length > 1) brush(pc, seg, () => mw * 0.13, mixc(mixc(P.prussian, P.viridian, 0.3), col, 0.25), P.prussian, seed + q * 3.7, [s <= 0, s + dl >= total]);
   }
 }
 
@@ -616,7 +648,7 @@ function tulip(pc, dc, h) {
       // an egg: full above its middle, closing to a soft point
       width: (q) => W * Math.pow(Math.sin(Math.PI * Math.min(1, q * 0.98)), 0.55) * (0.62 + 0.45 * q) * (1 - Math.pow(q, 6) * 0.6) + W * 0.05,
       g0: p.back ? 0.28 : 0.4, g1: p.back ? 0.6 : (p.front ? 0.78 : 0.7),
-      lanes: 4, rows: 2, veins: 0, lineW: 0.035,
+      lanes: 3, rows: 2, veins: 0, lineW: 0.035,
     });
   }
 }
@@ -636,7 +668,7 @@ function iris(pc, dc, h) {
       base: c, dir: d, len: L * 1.05 * scale, seed: seed + ang, bend: 0, curl: 0.7, curlDir: down, col,
       width: (q) => L * 0.25 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(q, 0.7) * 0.98)), 0.7) * (0.5 + 0.6 * q) + L * 0.03,
       // (his irises are light: cobalt and violet going to white along their veins)
-      g0: 0.36, g1: 0.72, lanes: 4, rows: 2, veins: 1, veinReach: 0.42, veinG: 0.82, ruffle: 0.08,
+      g0: 0.36, g1: 0.72, lanes: 3, rows: 2, veins: 1, veinReach: 0.42, veinG: 0.82, ruffle: 0.08,
       veinCol: mixc(col, P.white, 0.6), edge: true, lineW: 0.032,
     });
     // the beard: a few small touches of chrome and white at the throat
