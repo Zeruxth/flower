@@ -214,7 +214,7 @@ export class Renderer2D {
    * and the two are put back into one order so they join as if made together.
    */
   ensurePlant(plant, reveal) {
-    const growKey = reveal ? reveal.step + ':' + reveal.progress.toFixed(3) : '';
+    const growKey = reveal ? reveal.step + ':' + reveal.progress.toFixed(3) + ':' + (reveal.bloom ?? 0).toFixed(3) : '';
     const settledKey = plant.sections.length + ':' + (reveal ? reveal.step : '-');
     if (this.settledKey !== settledKey) {
       // (the key only once it is built: a build that throws must be tried again)

@@ -6,8 +6,11 @@ import { UI } from './ui.js';
 import { clamp, lerp } from './rng.js';
 import { PLACES } from './gl/scene.js';
 import { LOOKS, LOOK_BY_ID, LOOK_KEY, wordsOf } from './looks.js';
+import { OPEN_SPAN } from './bloom.js';
 
 const GROW_MS = 1600;
+// and after the stem has stopped, how long the last flower takes to open
+const OPEN_MS = 1100;
 const GROWTH_LINE = 0.30;   // where down the screen the newest growth sits
 const AWAY_THRESHOLD = 260; // how far you can drift before "now" is offered
 
@@ -649,16 +652,23 @@ function draw(now) {
   // How far the new growth has come has to be known before the camera is
   // moved, because the camera now follows it.
   progress = 1;
+  let bloom = 1 + OPEN_SPAN;
   if (growing) {
     // (a look may take longer over it: a cut-out is laid down by hand)
-    progress = clamp((now - growing.start) / (renderer?.growMs || GROW_MS), 0, 1);
+    const growMs = renderer?.growMs || GROW_MS;
+    const since = now - growing.start;
+    progress = clamp(since / growMs, 0, 1);
     // ease out, so a section arrives rather than stops
     progress = 1 - Math.pow(1 - progress, 2.2);
+    // the heads' own clock: with the stem while it grows, then on for as long
+    // as the last of them takes to open, after the stem has stopped (bloom.js)
+    bloom = since < growMs ? progress
+      : 1 + OPEN_SPAN * clamp((since - growMs) / (renderer?.openMs || OPEN_MS), 0, 1);
   }
 
   updateCamera(dt);
 
-  if (growing && progress >= 1) finishGrowing();
+  if (growing && bloom >= 1 + OPEN_SPAN) finishGrowing();
 
   // The ground comes from the plant's own seed, and the night comes on as it
   // climbs — the same axis its history runs along.
@@ -671,7 +681,7 @@ function draw(now) {
   );
   if (look.id === 'ascii') renderer.setText?.(words());
   renderer.render(engine.plant, cam, now, engine.plant.sections,
-    growing ? { step: growing.step, progress } : null);
+    growing ? { step: growing.step, progress, bloom } : null);
 }
 
 // ------------------------------------------------------------------- store --

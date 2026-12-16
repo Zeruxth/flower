@@ -2500,7 +2500,7 @@ export class Renderer3D {
     // growth starts or stops; and the one growing, rebuilt every frame while it
     // grows (see buildPlant).
     const settledKey = plant.sections.length + ':' + (reveal ? reveal.step : '-');
-    const growKey = reveal ? reveal.step + ':' + reveal.progress.toFixed(3) : '';
+    const growKey = reveal ? reveal.step + ':' + reveal.progress.toFixed(3) + ':' + (reveal.bloom ?? 0).toFixed(3) : '';
     if (this.settledKey !== settledKey) {
       this.settledKey = settledKey;
       this.growKey = null;

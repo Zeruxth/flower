@@ -8,6 +8,7 @@
 
 import { makeRng, clamp, clamp01, lerp, noise2 } from '../rng.js';
 import { linear } from './toon.js';
+import { openOf, warpVerts } from '../bloom.js';
 import { MATERIAL_BY_ID, MATERIALS, nodeOutlines, stemProfile, roundCorners } from '../materials.js';
 import { ENV_BY_ID, ENVIRONMENTS } from '../environment.js';
 import { MeshBuilder, FLOATS_PER_VERTEX, tube, sphere, sphereAt, shard, blade, sheet, sweep, depthAt } from './meshes.js';
@@ -626,30 +627,25 @@ export function buildPlant(plant, reveal = null, which = 'all') {
     // each part is carried clear of the stem once all of it is built: at the
     // top of the next time round, and after the last
     let pendingPart = null;
-    const carry = () => { if (pendingPart) carryClear(mb, pendingPart); pendingPart = null; };
+    // and once carried, closed back into the bud it is at this moment (bloom.js)
+    let pendingOpen = null;
+    const carry = () => {
+      if (pendingPart) carryClear(mb, pendingPart);
+      pendingPart = null;
+      if (pendingOpen) warpVerts(mb.verts, pendingOpen.v0, mb.vertexCount, FLOATS_PER_VERTEX, pendingOpen.node, pendingOpen.open);
+      pendingOpen = null;
+    };
     for (const node of section.nodes) {
       carry();
-      // Blooms open, they do not appear.
-      //
-      // A node was drawn at full size the instant the stem reached it, so a
-      // whole flower head arrived between one frame and the next while the
-      // member carrying it was still creeping outward — the growth read as
-      // careful and the parts as pasted on. It swells over the next few steps
-      // of the same reveal instead, which costs nothing and is what the eye
-      // expects of something growing.
-      // It starts swelling as the stem comes up to it, and is out by the time
-      // the stem gets there. Measuring from the node's own step instead meant a
-      // terminal bloom — whose step *is* the last one — never began opening at
-      // all within its section's reveal, and arrived whole at the end: exactly
-      // the pop this is here to remove, moved later.
-      const OPEN_OVER = 2.2;   // steps of stem it takes to come out
-      const open = growing
-        ? clamp01((kMax - Math.max(0, node.k - OPEN_OVER)) / OPEN_OVER)
-        : 1;
+      // Blooms open, they do not appear. A head used to be scaled up from
+      // nothing as the stem reached it, which read as a finished flower
+      // zooming in.
+      // Now it is built whole and closed back into the bud it is at this
+      // moment: bloom.js, the same opening every look has.
+      const open = openOf(section, node, reveal);
       if (open <= 0) continue;
-      // eased so it starts quickly and settles, rather than growing linearly
-      const swell = open * open * (3 - 2 * open);
-      const n = swell < 1 ? { ...node, size: node.size * swell } : node;
+      if (open < 1) pendingOpen = { v0: mb.vertexCount, node, open };
+      const n = node;
 
       const B = bloomColour(bcolBase, n, flowerHue,
         PIGMENT[section.materialId] || PIGMENT.botanical);

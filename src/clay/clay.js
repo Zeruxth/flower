@@ -739,7 +739,7 @@ export class RendererClay {
     // The heads, kind by kind as every other look builds them, each part made
     // the way it would be by hand: a round part a ball, a stalk a coil, and a
     // petal or a leaf a pressed slab of its own outline.
-    const key = plant.sections.length + '|' + (reveal ? reveal.step + ':' + reveal.progress.toFixed(3) : '-');
+    const key = plant.sections.length + '|' + (reveal ? reveal.step + ':' + reveal.progress.toFixed(3) + ':' + (reveal.bloom ?? 0).toFixed(3) : '-');
     if (this.headsKey !== key) {
       this.headsKey = key;
       // a little bigger than drawn: a head is pressed from a ball that has to be handled

@@ -1628,11 +1628,11 @@ export class Renderer3D {
   ensureMeshes(plant, env, reveal, cam0Y, view) {
     const gl = this.gl;
     // rebuild while a section is growing, and whenever one is added
-    const key = plant.sections.length + ':' + (reveal ? reveal.step + ':' + reveal.progress.toFixed(3) : '');
+    const key = plant.sections.length + ':' + (reveal ? reveal.step + ':' + reveal.progress.toFixed(3) + ':' + (reveal.bloom ?? 0).toFixed(3) : '');
     if (this.builtKey !== key) {
       this.builtKey = key;
       disposeMesh(gl, this.plantMesh);
-      const built = buildPlant(plant, reveal, { real: this.real, iron: this.iron });
+      const built = buildPlant(plant, reveal, { real: this.real, iron: this.iron, loud: this.loud });
       this.plantMesh = built.indices.length
         ? mesh(gl, this.sceneProg, built.data, built.indices, LAYOUT)
         : null;
