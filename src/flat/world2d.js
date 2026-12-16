@@ -60,7 +60,9 @@ export class World {
     const key = ink.rgb.join(',') + '|' + over;
     let c = this.colours.get(key);
     if (!c) {
-      c = css(atNight(overprint(ink.rgb, over), this.night, true));
+      // (a look with colours of its own swaps the ink for its own first: flat/swatch.js)
+      const rgb = this.recolour ? this.recolour(ink.rgb) : ink.rgb;
+      c = css(atNight(overprint(rgb, over), this.night, true));
       this.colours.set(key, c);
     }
     return c;

@@ -155,6 +155,10 @@ function birds(world) {
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           ctx.lineWidth = Math.max(LINE_PX, 0.32 * size * s);
+          // (in stitches a pen-stroke bird is a black stitch, and a flock of
+          // them a swarm: there they are worked in a shade of the sky)
+          const was = ctx.globalAlpha;
+          if (v.calm) ctx.globalAlpha = was * 0.4;
           ctx.stroke();
           ctx.beginPath();
           const r = Math.max(0.8, 0.42 * size * s);
@@ -164,6 +168,7 @@ function birds(world) {
           }
           ctx.fillStyle = v.line;
           ctx.fill();
+          ctx.globalAlpha = was;
         },
       });
     }
@@ -377,8 +382,11 @@ function butterflies(world) {
     [[0.1, 0.05], [0.55, 0.55], [0.1, 0.9], [-0.15, 0.45]],
     [[-0.05, 0.05], [0.0, 0.5], [-0.45, 0.55], [-0.35, 0.15]],
   ];
-  return (out, t, visits) => {
+  return (out, t, visits, view) => {
     const blooms = visits && visits.blooms.length ? visits.blooms : null;
+    // (In a picture made of stitches or letters a dart across the screen is a
+    // shape in one frame and gone the next, so there it takes its time.)
+    const dart = view && view.calm ? 0.8 : 0.25;
     for (const f of flies) {
       const leg = t / f.stay + f.seed * 5;
       const n = Math.floor(leg);
@@ -387,13 +395,15 @@ function butterflies(world) {
         : meadow(f, k));
       const a = pick(n - 1);
       const b = pick(n);
-      const go = smoothish(0, 0.25, leg - n);
+      const go = smoothish(0, dart, leg - n);
       const r = 42;
       const x = a[0] + (b[0] - a[0]) * go + Math.sin(t * 1.3 + f.seed * 9) * r;
       const y = a[1] + (b[1] - a[1]) * go + r * 0.6 + Math.sin(t * 2.1 + f.seed * 3) * r * 0.5 + Math.sin(go * Math.PI) * 90;
       const z = a[2] + (b[2] - a[2]) * go + Math.cos(t * 1.1 + f.seed * 5) * r;
       const heading = Math.atan2(-Math.sin(t * 1.1 + f.seed * 5) * 1.1, Math.cos(t * 1.3 + f.seed * 9) * 1.3);
-      const flap = 0.4 + Math.sin(t * Math.PI * 2 * 7 + f.seed * 20) * 0.8;
+      // (a wing beating seven times a second, in stitches, is there one frame
+      // and gone the next: there it is held open, as an embroidered one is)
+      const flap = view && view.calm ? 0.95 : 0.4 + Math.sin(t * Math.PI * 2 * 7 + f.seed * 20) * 0.8;
       const sh = new Shapes(() => f.ink);
       for (const side of [-1, 1]) {
         for (const poly of WINGS) {
