@@ -29,9 +29,10 @@ uniform sampler2D uSceneA;  // the sheet underneath
 uniform sampler2D uSceneB;  // the sheet going through
 uniform vec2 uRes;
 uniform float uPx;      // device pixels to a CSS pixel
-uniform float uSheetA;  // which sheet each is: the slip changes with it
-uniform float uSheetB;
-uniform vec3 uFeed;     // how far down the page each drum has printed: yellow, pink, blue (CSS px)
+uniform float uSheet;   // which run this is: the slip changes with it
+uniform vec4 uBox;      // where the new growth is, CSS px: x0, y0, x1, y1
+uniform float uClear;   // 1 once the new growth's place is bare paper, before the drums
+uniform vec3 uFeed;     // how far down it each drum has printed: yellow, pink, blue (CSS px)
 out vec4 outColour;
 
 float hash21(vec2 p) {
@@ -96,20 +97,42 @@ void slip(float sheet, vec2 p, out vec2 pPink, out vec2 pYell) {
   pPink = mid + d * 1.004 + vec2(-d.y, d.x) * 0.0022 + offPink;
   pYell = mid + d * 0.997 + vec2(d.y, -d.x) * 0.0018 + offYell;
 }
+/** Has this spot changed from the sheet underneath, here or close by? */
+float changed(vec2 p) {
+  float m = 0.0;
+  for (int r = 0; r < 3; r++) {
+    float rad = float(r) * 2.6;
+    for (int k = 0; k < 8; k++) {
+      float a = float(k) * 0.7854;
+      vec2 q = p + vec2(cos(a), sin(a)) * rad;
+      vec2 uv = q * uPx / uRes;
+      uv.y = 1.0 - uv.y;
+      uv = clamp(uv, 0.001, 0.999);
+      vec3 d = abs(texture(uSceneA, uv).rgb - texture(uSceneB, uv).rgb);
+      m = max(m, max(d.r, max(d.g, d.b)));
+      if (r == 0) break;
+    }
+  }
+  return step(0.045, m);
+}
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
-  // each drum has printed the new sheet down to its feed line, and above it
-  // the page shows that drum's ink from the new sheet; below, the last one's
-  bool newY = p.y < uFeed.x, newP = p.y < uFeed.y, newB = p.y < uFeed.z;
-  vec2 pPinkA, pYellA, pPinkB, pYellB;
-  slip(uSheetA, p, pPinkA, pYellA);
-  slip(uSheetB, p, pPinkB, pYellB);
-  vec2 pPink = newP ? pPinkB : pPinkA;
-  vec2 pYell = newY ? pYellB : pYellA;
-
-  vec3 atB = newB ? inksFor(scene(uSceneB, p)) : inksFor(scene(uSceneA, p));
-  vec3 atP = newP ? inksFor(scene(uSceneB, pPink)) : inksFor(scene(uSceneA, pPink));
-  vec3 atY = newY ? inksFor(scene(uSceneB, pYell)) : inksFor(scene(uSceneA, pYell));
+  vec2 pPink, pYell;
+  slip(uSheet, p, pPink, pYell);
+  vec3 bB = inksFor(scene(uSceneB, p)), bP = inksFor(scene(uSceneB, pPink)), bY = inksFor(scene(uSceneB, pYell));
+  vec3 atB = bB, atP = bP, atY = bY;
+  // Where the plant has grown, the new sheet is printed in front of you: the
+  // place goes to bare paper, and then each drum lays its ink in turn, from
+  // the top down — yellow, pink, and the blue key last. Everywhere else the
+  // page is the same on both sheets.
+  bool inBox = p.x > uBox.x && p.x < uBox.z && p.y > uBox.y && p.y < uBox.w;
+  if (inBox && changed(p) > 0.5) {
+    vec3 aB = inksFor(scene(uSceneA, p)), aP = inksFor(scene(uSceneA, pPink)), aY = inksFor(scene(uSceneA, pYell));
+    vec3 none = vec3(0.0);
+    atY = p.y < uFeed.x ? bY : (uClear > 0.5 ? none : aY);
+    atP = p.y < uFeed.y ? bP : (uClear > 0.5 ? none : aP);
+    atB = p.y < uFeed.z ? bB : (uClear > 0.5 ? none : aB);
+  }
   float blue = atB.x;
   float pink = atP.y;
   float yell = atY.z;
@@ -136,12 +159,18 @@ void main() {
 }`;
 
 /** How a growth is printed: this many sheets, each the plant a step further on. */
-const SHEETS = 4;
-/** When in a sheet's run each drum feeds, top of the page to the bottom: yellow, pink, blue. */
-const DRUMS = [[0.0, 0.42], [0.24, 0.66], [0.48, 0.92]];
-/** A little longer than the other looks: four sheets, three drums each. */
-const GROW_MS = 2000;
-const OPEN_MS = 1400;
+const SHEETS = 3;
+/** When in a sheet the new growth's place goes to bare paper. */
+const CLEAR_AT = 0.03;
+/**
+ * When in a sheet each drum runs across the new growth, top to bottom: yellow,
+ * pink, blue. One at a time, and slow enough that each colour is seen alone
+ * on the page before the next goes over it.
+ */
+const DRUMS = [[0.08, 0.34], [0.38, 0.64], [0.68, 0.94]];
+/** Longer than the other looks: three sheets, three drums each. */
+const GROW_MS = 2400;
+const OPEN_MS = 1800;
 
 function program(gl, vs, fs) {
   const make = (type, src) => {
@@ -196,7 +225,6 @@ export class RendererRiso {
     // two plates' worth: the sheet underneath (a) and the sheet going through (b)
     this.tex = [texture(), texture()];
     this.a = this.b = 0;
-    this.sheetA = this.sheetB = 0;
     this.sheets = 0;
     this.run = null;
     // A print is not watched being made from one place to another: the press
@@ -264,16 +292,31 @@ export class RendererRiso {
     return Math.min(1, ms / total);
   }
 
+  /** Where on the screen a section is, padded for its heads and the drums' slip. */
+  boxOf(section, cam) {
+    const b = section?.bounds;
+    if (!b) return [0, 0, this.w, this.h];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of [[b.minX, b.minY], [b.maxX, b.minY], [b.minX, b.maxY], [b.maxX, b.maxY]]) {
+      const q = this.scene.project(cam, x, y);
+      if (!q) return [0, 0, this.w, this.h];
+      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+    }
+    const pad = 70 * Math.max(0.3, cam.zoom);
+    return [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
+  }
+
   render(plant, cam, time, sections, reveal = null) {
     this.resize();
     const W = this.w, H = this.h;
     let feed = [1e6, 1e6, 1e6];
+    let box = [0, 0, 0, 0];
+    let clear = 0;
     if (!reveal) {
       // standing: the last sheet, live (the water still moves under the ink)
       this.run = null;
       this.take(this.tex[this.b], plant, cam, time, sections, null);
       this.a = this.b;
-      this.sheetA = this.sheetB = this.sheets;
     } else {
       const tau = this.tauOf(reveal);
       const i = Math.min(SHEETS - 1, Math.floor(tau * SHEETS));
@@ -282,6 +325,8 @@ export class RendererRiso {
       const fresh = !this.run || this.run.step !== reveal.step || this.run.where !== where;
       if (fresh || this.run.i !== i) {
         if (fresh) {
+          // a new run slips its own way, from the start, while the camera cuts
+          if (!this.run || this.run.step !== reveal.step) this.sheets++;
           // the sheet before this one, taken again at this framing
           this.a = 1 - this.b;
           this.take(this.tex[this.a], plant, cam, time, sections, this.stateAt(reveal.step, i / SHEETS));
@@ -290,16 +335,16 @@ export class RendererRiso {
           this.a = this.b;
           this.b = 1 - this.b;
         }
-        this.sheetA = this.sheets;
-        this.sheets++;
-        this.sheetB = this.sheets;
         this.take(this.tex[this.b], plant, cam, time, sections, this.stateAt(reveal.step, (i + 1) / SHEETS));
-        this.run = { step: reveal.step, where, i };
+        const section = plant.sections.find((q) => q.step === reveal.step);
+        this.run = { step: reveal.step, where, i, box: this.boxOf(section, cam) };
       }
-      // yellow first, then pink, then the blue key, each from the top of the page
+      box = this.run.box;
+      clear = u >= CLEAR_AT ? 1 : 0;
+      // yellow first, then pink, then the blue key, each from the top of the growth down
       feed = DRUMS.map(([from, to]) => {
         const f = Math.max(0, Math.min(1, (u - from) / (to - from)));
-        return f <= 0 ? -1 : f >= 1 ? 1e6 : f * (H + 8) - 4;
+        return f <= 0 ? -1e6 : f >= 1 ? 1e6 : box[1] + f * (box[3] - box[1]);
       });
     }
 
@@ -317,8 +362,9 @@ export class RendererRiso {
     gl.uniform1i(at('uSceneB'), 1);
     gl.uniform2f(at('uRes'), this.pw, this.ph);
     gl.uniform1f(at('uPx'), this.dpr);
-    gl.uniform1f(at('uSheetA'), this.sheetA);
-    gl.uniform1f(at('uSheetB'), this.sheetB);
+    gl.uniform1f(at('uSheet'), this.sheets);
+    gl.uniform4f(at('uBox'), box[0], box[1], box[2], box[3]);
+    gl.uniform1f(at('uClear'), clear);
     gl.uniform3f(at('uFeed'), feed[0], feed[1], feed[2]);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     const a = gl.getAttribLocation(this.prog, 'aPos');
