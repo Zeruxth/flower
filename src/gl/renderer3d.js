@@ -972,6 +972,10 @@ void main() {
     outColour = vec4(c, (float(pid) + OVER_SLOT * over) / 255.0);
     return;
   }
+// Everything below is the lit look, which the game never draws: printed, the
+// block above has always returned by here. Left in, the compiler Windows
+// browsers use builds all of it anyway, on every page load. See printedOnly().
+#ifndef PRINTED_ONLY
 
   // relief: bend the normal by the slope of the material's own height field,
   // sampled at a fixed fraction of that material's own feature size
@@ -1257,7 +1261,18 @@ void main() {
   if (matId == 23) seen = mix(seen, skyDir(-V) * (0.55 + uAirColour * 1.1) * 0.85, cloudEdge * 0.6);
   // the material id rides out in alpha so the camera pass can find it again
   outColour = vec4(seen, float(matId) / 255.0);
+#endif
 }`;
+
+const withDefine = (src, name) => src.replace('#version 300 es\n', `#version 300 es\n#define ${name} 1\n`);
+/**
+ * A shader without the lit look. The scene and the camera pass each hold two
+ * looks, chosen by uToon, and the game only ever draws the printed one; but
+ * the compiler Windows browsers hand shaders to (Direct3D's) builds both
+ * branches in full, and in a browser that keeps no built shaders, on every
+ * page load. With the lit half taken out before compiling, it is never built.
+ */
+export const printedOnly = (src) => withDefine(src, 'PRINTED_ONLY');
 
 const DEPTH_VS = `#version 300 es
 precision highp float;
@@ -1962,6 +1977,7 @@ void main() {
   // the id decodes to something that is not a material at all — those pixels
   // fall through the idiom and show the raw lit plant underneath, which is the
   // bright rim that was tracing every flat shape.
+#ifndef PRINTED_ONLY      // (printed, every id is a print's, under 40)
   int flatId = int(texelFetch(uScene, ivec2(gl_FragCoord.xy), 0).a * 255.0 + 0.5);
   if (flatId >= 40) {
     vec3 f = texture(uScene, vUv).rgb * uExposure;
@@ -1982,8 +1998,10 @@ void main() {
     outColour = vec4(f, 1.0);
     return;
   }
+#endif
 
   if (uToon > 0.5) { outColour = vec4(printed(), 1.0); return; }
+#ifndef PRINTED_ONLY      // the lit camera, as in the scene above
 
   vec3 col = texture(uScene, vUv).rgb;
 
@@ -2012,6 +2030,7 @@ void main() {
   col *= 1.0 - smoothstep(0.42, 0.95, r) * 0.34;
 
   outColour = vec4(col, 1.0);
+#endif
 }`;
 
 /**
@@ -2323,12 +2342,14 @@ export class Renderer3D {
     const gl = this.gl;
 
     // The card program is the scene's own shader with the cut-outs in it, for
-    // the foliage cards alone.
+    // the foliage cards alone. Printed (always, in the game), neither it nor
+    // the camera pass is built with the lit look it never reaches.
+    const lit = (opts.style || 'toon') === 'real' ? (src) => src : printedOnly;
     [this.sceneProg, this.cardProg, this.depthProg, this.postProg] = programs(gl, [
-      [SCENE_VS, SCENE_FS],
-      [SCENE_VS, SCENE_FS.replace('#version 300 es\n', '#version 300 es\n#define CARDS 1\n')],
+      [SCENE_VS, lit(SCENE_FS)],
+      [SCENE_VS, lit(withDefine(SCENE_FS, 'CARDS'))],
       [DEPTH_VS, DEPTH_FS],
-      [POST_VS, POST_FS],
+      [POST_VS, lit(POST_FS)],
     ]);
 
     this.shadow = shadowTarget(gl, SHADOW_SIZE);
