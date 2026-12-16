@@ -309,7 +309,7 @@ void main() {
   vec3 t2 = a2.rgb / max(a2.a, 1e-3);
   float head = smoothstep(-0.05, 0.35, t2.r - t2.b);
   vec4 stemD = a1 * mix(mix(0.80, 0.55, uSoft), 0.25, dr1) + a2 * mix(0.30, 0.45, uSoft) + a3 * mix(0.25 * uSoft, 0.55, dr1);
-  vec4 headD = a1 * mix(0.80, 0.62, uSoft) + a2 * 0.35 + a3 * 0.12 * uSoft;
+  vec4 headD = a1 * mix(0.80, 0.22, uSoft) + a2 * mix(0.35, 0.45, uSoft) + a3 * 0.52 * uSoft;
   vec4 diff = mix(stemD, headD, head);
   float cover = clamp(diff.a * mix(1.25, 1.45, uSoft) * (1.0 + 0.35 * uDream), 0.0, 1.0);
   vec3 tint = diff.rgb / max(diff.a, 1e-3);
