@@ -21,7 +21,8 @@ import { boundsOf } from './shapes.js';
 
 // The 3D camera's lens, kept so that every framing rule agrees (renderer3d.js).
 const FOV = 0.30;
-const EYE_FLOOR = 90;
+const EYE_FLOOR = 30;
+const EYE_OVER_GROUND = 30;
 const LOOK_FLOOR = -300;
 const CAM_X_DAMP = 0.4;
 
@@ -128,7 +129,7 @@ export class Renderer2D {
     const dist = F / zoom;
     const place = this.world ? this.world.place : PLACES[(this.worldKind ?? 0) % PLACES.length];
     const ex = cam.x * CAM_X_DAMP;
-    const ey = Math.max(cam.y, EYE_FLOOR, groundAt(ex, dist, place) + 60);
+    const ey = Math.max(cam.y, EYE_FLOOR, groundAt(ex, dist, place) + EYE_OVER_GROUND);
     const lookY = Math.max(cam.y, LOOK_FLOOR);
     return { F, zoom, dist, ex, ey, lookY, tilt: (ey - lookY) * zoom };
   }
@@ -213,7 +214,7 @@ export class Renderer2D {
    * and the two are put back into one order so they join as if made together.
    */
   ensurePlant(plant, reveal) {
-    const growKey = reveal ? reveal.step + ':' + reveal.progress.toFixed(3) : '';
+    const growKey = reveal ? reveal.step + ':' + reveal.progress.toFixed(3) + ':' + (reveal.bloom ?? 0).toFixed(3) : '';
     const settledKey = plant.sections.length + ':' + (reveal ? reveal.step : '-');
     if (this.settledKey !== settledKey) {
       // (the key only once it is built: a build that throws must be tried again)

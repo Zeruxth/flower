@@ -2031,13 +2031,14 @@ void main() {
  * the screen above the prompt — was seen so nearly edge-on that no amount of
  * texture could make it more than a smear.
  *
- * Now the eye stops higher, and when the framing asks for a view lower than
- * that, the camera tilts down to it rather than refusing. The picture puts the
- * plant where the framing asked for it, the ground reads as a surface going
- * away, and the place behind the plant has room to be a place. Above the floor
- * nothing changes: the camera is level, as before.
+ * For a while the eye stopped at ninety and tilted down to the seedling, which
+ * read as looking down on the plant from above. The eye is back at the plant's
+ * own height and level, and a framing lower than the eye is met with a shift
+ * lens instead: the picture slides so the plant sits where the framing asked,
+ * the horizon rides up with it, and the place behind is seen face on.
  */
-const EYE_FLOOR = 90;
+const EYE_FLOOR = 30;
+const EYE_OVER_GROUND = 30;
 const LOOK_FLOOR = -300;
 
 /** How much of the camera's sideways movement the eye actually takes. */
@@ -2467,12 +2468,15 @@ export class Renderer3D {
     // and never under the ground it is standing over, which is not level
     // everywhere the camera goes
     const place = PLACES[(this.worldKind ?? 0) % PLACES.length] || PLACES[0];
-    const eyeY = Math.max(cam.y, this.eyeFloor, groundAt(cam.x * CAM_X_DAMP, dist, place) + 60);
+    const eyeY = Math.max(cam.y, this.eyeFloor, groundAt(cam.x * CAM_X_DAMP, dist, place) + EYE_OVER_GROUND);
     const lookY = Math.max(cam.y, this.lookFloorAt ?? LOOK_FLOOR);
     const x = cam.x * CAM_X_DAMP;
     const eye = [x, eyeY, dist];
-    const view = mat4.lookAt(eye, [x, lookY, 0], [0, 1, 0]);
+    // Level, always: a framing below the eye slides the picture (a shift lens)
+    // rather than pointing the camera down at the ground.
+    const view = mat4.lookAt(eye, [x, eyeY, 0], [0, 1, 0]);
     const proj = mat4.perspective(fov, aspect, dist * 0.05, farPlane(dist));
+    proj[9] = -2 * (eyeY - lookY) * Math.max(0.05, cam.zoom) / this.h;
     return { eye, dist, view, proj, viewProj: mat4.multiply(proj, view) };
   }
 
@@ -2496,7 +2500,7 @@ export class Renderer3D {
     // growth starts or stops; and the one growing, rebuilt every frame while it
     // grows (see buildPlant).
     const settledKey = plant.sections.length + ':' + (reveal ? reveal.step : '-');
-    const growKey = reveal ? reveal.step + ':' + reveal.progress.toFixed(3) : '';
+    const growKey = reveal ? reveal.step + ':' + reveal.progress.toFixed(3) + ':' + (reveal.bloom ?? 0).toFixed(3) : '';
     if (this.settledKey !== settledKey) {
       this.settledKey = settledKey;
       this.growKey = null;

@@ -550,7 +550,7 @@ export class RendererYarn {
     // thinner one is a row of dots, and a smaller one a speck of one colour.
     const perStitch = (v.zoom * d) / g.cw;
     const least = 5.2 / perStitch;
-    const key = plant.sections.length + '|' + (reveal ? reveal.step + ':' + reveal.progress.toFixed(3) : '-') + '|' + least.toFixed(2);
+    const key = plant.sections.length + '|' + (reveal ? reveal.step + ':' + reveal.progress.toFixed(3) + ':' + (reveal.bloom ?? 0).toFixed(3) : '-') + '|' + least.toFixed(2);
     if (this.headsKey !== key) {
       this.headsKey = key;
       this.heads = buildFlatHeads(plant, reveal, (n) => Math.max(n.size, n.kind === 'leaf' ? least * 0.6 : least));

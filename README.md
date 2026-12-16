@@ -13,7 +13,7 @@ The short answer is yes, and there is a number for it further down.
 
 ## Playing it
 
-It is online at <https://aki12234-lgtm.github.io/flower/>, served by GitHub
+It is online at <https://zeruxth.github.io/flower/>, served by GitHub
 Pages straight from this repository: whatever is pushed to `main` is what is
 played, a minute or so later.
 
