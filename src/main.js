@@ -628,8 +628,8 @@ function draw(now) {
   if (growing) {
     // (a look may take longer over it: a cut-out is laid down by hand)
     progress = clamp((now - growing.start) / (renderer?.growMs || GROW_MS), 0, 1);
-    // ease out, so a section arrives rather than stops
-    progress = 1 - Math.pow(1 - progress, 2.2);
+    // ease out, so a section arrives rather than stops (a look may ease it its own way)
+    progress = renderer?.growEase ? renderer.growEase(progress) : 1 - Math.pow(1 - progress, 2.2);
   }
 
   updateCamera(dt);

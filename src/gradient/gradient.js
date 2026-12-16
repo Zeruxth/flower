@@ -288,7 +288,7 @@ export class Sketch extends Renderer2D {
     // a look whose strokes stay on the things they paint, near and far)
     this.centre = [v.W / 2, v.H / 2 - v.tilt];
     this.s0 = s0;
-    const moving = this.moving.at(time * 0.001, plant, v);
+    const moving = this.noCreatures ? [] : this.moving.at(time * 0.001, plant, v);
     const ctx = this.ctx;
     this.drawSky(ctx, v);
     const items = this.world.items;

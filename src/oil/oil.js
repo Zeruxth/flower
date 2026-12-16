@@ -439,18 +439,6 @@ void main() {
   // (the field's paint is thinner than the flower's: the thick paint is where the eye should go)
   h *= 0.55;
 
-  // Round the plant the field's strokes are quieter, nearer the place's one
-  // colour: his flowers stand on a calm ground (the almond blossom on its flat
-  // blue), and the eye goes to the busy paint. Its value is left as it is: a
-  // ground made darker round a flower read as its shadow.
-  vec4 pw = plant(p, lod(30.0));
-  float around = smoothstep(0.01, 0.18, pw.a);
-  if (around > 0.0) {
-    vec3 calm = vg(wu, clamp((luma(wu) - 0.5) * 1.3 + 0.48, 0.0, 0.92));
-    col = mix(col, calm, 0.35 * around);
-    h *= 1.0 - 0.3 * around;
-  }
-
   // The plant, last. What flowers.js painted (the stems, leaves and flowers)
   // is shown as it was painted, stroke by stroke along each part, its relief
   // from its own strokes: a ridge where a stroke is lighter than round about,
@@ -610,6 +598,12 @@ export class RendererOil extends SketchPass {
     this.sketch.modeOpts.oil = { stems: false, headScale: 1.3, skipKinds: PAINTED_KINDS };
     // what the outline still draws (buds, heads not painted) is in real colour
     this.sketch.inkHook = realInk;
+    // (and nothing moves in the field: birds and butterflies in paint were noise round the flower)
+    this.sketch.noCreatures = true;
+    // the plant grows slowly, as paint is laid: over four and a half seconds,
+    // starting gently and settling (not shooting out and stopping)
+    this.growMs = 4500;
+    this.growEase = (t) => t * t * (3 - 2 * t);
     this.sketch.afterPlant = (pc, v, plant, reveal) => {
       const sheet = (name) => {
         const c = this.sketch.sheet(name).getContext('2d');
