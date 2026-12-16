@@ -23,8 +23,9 @@
 //     with the field's own brush, laid that way, so the two are one picture. Its parts are
 //     drawn round in contrasting paint, as he outlined irises and vases after
 //     the Japanese prints. It is not shaded onto the ground behind it: it
-//     stands off it by colour and contour, on a calmer patch of the field.
-//   - Between the strokes a dark, warm underpainting shows.
+//     stands off it by colour and contour alone.
+//   - Between the strokes a dark, warm underpainting shows, and under the
+//     thin paint the canvas, a plain linen weave.
 
 import { SketchPass, program, VS } from '../gl/sketchpass.js';
 import { PALETTE_GLSL } from '../flat/palette.js';
