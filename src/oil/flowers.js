@@ -1175,7 +1175,7 @@ function poppy(pc, dc, h) {
 const PAINTERS = { lily, tulip, iris, sunflower, rose, lilac, oleander, cornflower, gladiolus, poppy };
 
 /** How long a head or a leaf takes to paint, from when its stem reaches it (ms). */
-export const PAINT_MS = 1500;
+export const PAINT_MS = 3500;
 // when each head and leaf began to be painted (-1: painted, before it was seen)
 const begun = new WeakMap();
 // how many strokes each takes
