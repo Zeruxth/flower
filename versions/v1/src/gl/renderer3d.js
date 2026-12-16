@@ -144,78 +144,105 @@ float fbm(vec2 p) {
   return s;
 }
 
+// Each material's relief, as a recipe: up to three fractal noises and three
+// plain ones, each at its own scale and weight, read off below and summed in
+// one place. It used to be thirty branches each calling its own noises, and
+// the compiler Windows browsers use builds a separate copy of every call: some
+// eighty noises, five seconds to build on a GTX 980 even with the loops kept.
+// The heights are the same sums as before, term for term.
 float surfaceHeight(int id, vec2 uvRaw) {
   vec2 uv = uvRaw * 0.19;
-  if (id == 32) {                                  // living stem: ridged along its length
-    return 0.42 + (smoothstep(0.62, 0.98, 0.5 + 0.5 * sin(uv.y * 11.0 + fbm(vec2(uv.x * 0.22, uv.y * 0.6)) * 3.2)) * (0.55 + 0.45 * fbm(vec2(uv.x * 0.12, uv.y * 1.3)))) * 0.38 + fbm(vec2(uv.x * 0.08, uv.y * 3.0)) * 0.30;
-  }
-  if (id == 1) {                                   // botanical: fibres along the stem
-    return fbm(vec2(uv.x * 0.10, uv.y * 2.6)) * 0.55
-         + fbm(uv * 0.06) * 0.45;
+  // fractal noise: scale (per axis) and weight; the second can read uv turned
+  vec2 s1 = vec2(0.0), s2 = vec2(0.0), s3 = vec2(0.0);
+  float w1 = 0.0, w2 = 0.0, w3 = 0.0;
+  bool turn2 = false;
+  // plain noise: scale and weight; the first raised to a power
+  float n1s = 0.0, n1e = 1.0, n1w = 0.0, n2s = 0.0, n2w = 0.0, n3s = 0.0, n3w = 0.0;
+  float c = 0.0;
+
+  if (id == 32) {                                  // living stem: ridged along its length (combined below)
+    s1 = vec2(0.22, 0.6); s2 = vec2(0.12, 1.3); s3 = vec2(0.08, 3.0); w1 = 1.0; w2 = 1.0; w3 = 1.0;
+  } else if (id == 1) {                            // botanical: fibres along the stem
+    s1 = vec2(0.10, 2.6); w1 = 0.55; s2 = vec2(0.06); w2 = 0.45;
   } else if (id == 3) {                            // clay: worked, thumbed
-    return fbm(uv * 0.66) * 0.62 + vnoise(uv * 1.6) * 0.38;
+    s1 = vec2(0.66); w1 = 0.62; n2s = 1.6; n2w = 0.38;
   } else if (id == 4) {                            // wool: dense fuzz
-    return fbm(uv * 1.5) * 0.7 + vnoise(uv * 4.0) * 0.3;
-  } else if (id == 5) {                            // thread: helical plies
-    return sin(uv.x * 0.9 + uv.y * 2.2) * 0.5 + 0.5;
-  } else if (id == 6) {                            // embroidery: satin stitches
-    return fract((uv.x * 0.55 + uv.y * 0.18)) * 0.8 + fbm(uv * 0.6) * 0.2;
+    s1 = vec2(1.5); w1 = 0.7; n2s = 4.0; n2w = 0.3;
+  } else if (id == 5) {                            // thread: helical plies (below)
+  } else if (id == 6) {                            // embroidery: satin stitches (and below)
+    s1 = vec2(0.6); w1 = 0.2;
   } else if (id == 7) {                            // paper: fibre tooth
-    return fbm(uv * 1.1) * 0.6 + fbm(vec2(uv.y, uv.x) * 2.3) * 0.4;
+    s1 = vec2(1.1); w1 = 0.6; s2 = vec2(2.3); w2 = 0.4; turn2 = true;
   } else if (id == 9) {                            // metal: brushed along the length
-    return fbm(vec2(uv.x * 0.04, uv.y * 9.0)) * 0.9 + 0.1;
+    s1 = vec2(0.04, 9.0); w1 = 0.9; c = 0.1;
   } else if (id == 34) {                           // wrought iron: hammered, dent by dent
-    float dent = 1.0 - pow(vnoise(uv * 1.15), 0.7);
-    return dent * 0.55 + fbm(uv * 0.45) * 0.3 + vnoise(uv * 5.0) * 0.15;
+    c = 0.55; n1s = 1.15; n1e = 0.7; n1w = -0.55; s1 = vec2(0.45); w1 = 0.3; n2s = 5.0; n2w = 0.15;
   } else if (id == 10) {                           // wax: soft pours
-    return fbm(uv * 0.38) * 0.75 + fbm(uv * 0.9) * 0.25;
+    s1 = vec2(0.38); w1 = 0.75; s2 = vec2(0.9); w2 = 0.25;
   } else if (id == 11) {                           // mould: spores
-    return pow(vnoise(uv * 2.2), 2.0) * 0.7 + fbm(uv * 0.9) * 0.3;
-  } else if (id == 13) {                           // oil: loaded brush strokes
-    return fbm(vec2(uv.x * 0.55, uv.y * 1.3)) * 0.8 + sin(uv.y * 2.2) * 0.12;
+    n1s = 2.2; n1e = 2.0; n1w = 0.7; s1 = vec2(0.9); w1 = 0.3;
+  } else if (id == 13) {                           // oil: loaded brush strokes (and below)
+    s1 = vec2(0.55, 1.3); w1 = 0.8;
   } else if (id == 15) {                           // charcoal: paper tooth, coarse
-    return fbm(uv * 1.7) * 0.5 + vnoise(uv * 3.3) * 0.5;
+    s1 = vec2(1.7); w1 = 0.5; n2s = 3.3; n2w = 0.5;
   } else if (id == 12 || id == 14) {               // gouache, watercolour: paper
-    return fbm(uv * 0.8) * 0.7;
+    s1 = vec2(0.8); w1 = 0.7;
   } else if (id == 16) {                           // porcelain: faint crazing
-    return fbm(uv * 0.5) * 0.7 + pow(vnoise(uv * 3.4), 6.0) * 0.3;
+    s1 = vec2(0.5); w1 = 0.7; n1s = 3.4; n1e = 6.0; n1w = 0.3;
   } else if (id == 17) {                           // rust: pitted and flaking
-    return pow(vnoise(uv * 1.8), 1.6) * 0.6 + fbm(uv * 0.7) * 0.4;
+    n1s = 1.8; n1e = 1.6; n1w = 0.6; s1 = vec2(0.7); w1 = 0.4;
   } else if (id == 18) {                           // velvet: dense short pile
-    return fbm(uv * 2.2) * 0.6 + vnoise(uv * 5.0) * 0.4;
+    s1 = vec2(2.2); w1 = 0.6; n2s = 5.0; n2w = 0.4;
   } else if (id == 19) {                           // bone: porous
-    return fbm(uv * 1.2) * 0.55 + pow(vnoise(uv * 2.6), 2.0) * 0.45;
+    s1 = vec2(1.2); w1 = 0.55; n1s = 2.6; n1e = 2.0; n1w = 0.45;
   } else if (id == 20) {                           // resin: slow flow
-    return fbm(uv * 0.45) * 0.8 + fbm(uv * 1.1) * 0.2;
+    s1 = vec2(0.45); w1 = 0.8; s2 = vec2(1.1); w2 = 0.2;
   } else if (id == 21) {                           // stone: granular
-    return vnoise(uv * 3.0) * 0.5 + fbm(uv * 1.0) * 0.5;
+    n2s = 3.0; n2w = 0.5; s1 = vec2(1.0); w1 = 0.5;
   } else if (id == 23) {                           // cloud: soft billow
-    return fbm(uv * 0.22) * 0.7 + fbm(uv * 0.6) * 0.3;
+    s1 = vec2(0.22); w1 = 0.7; s2 = vec2(0.6); w2 = 0.3;
   } else if (id == 24) {                           // terrain
-    return fbm(uv * 0.30) * 0.6 + vnoise(uv * 1.1) * 0.4;
+    s1 = vec2(0.30); w1 = 0.6; n2s = 1.1; n2w = 0.4;
   } else if (id == 25) {                           // distant rock
-    return vnoise(uv * 2.4) * 0.5 + fbm(uv * 0.9) * 0.5;
+    n2s = 2.4; n2w = 0.5; s1 = vec2(0.9); w1 = 0.5;
   } else if (id == 26) {                           // distant leaf
-    return fbm(uv * 1.4) * 0.6 + vnoise(uv * 3.2) * 0.4;
+    s1 = vec2(1.4); w1 = 0.6; n2s = 3.2; n2w = 0.4;
   } else if (id == 29) {                           // feather
-    return fbm(uv * 2.2) * 0.6 + vnoise(uv * 7.0) * 0.4;
+    s1 = vec2(2.2); w1 = 0.6; n2s = 7.0; n2w = 0.4;
   } else if (id == 30) {                           // scale
-    return vnoise(uv * 9.0) * 0.6 + fbm(uv * 3.0) * 0.4;
+    n2s = 9.0; n2w = 0.6; s1 = vec2(3.0); w1 = 0.4;
   } else if (id == 31) {                           // a blade, ribbed along its length
-    return fbm(vec2(uv.x * 0.4, uv.y * 3.0)) * 0.7 + vnoise(uv * 4.0) * 0.3;
+    s1 = vec2(0.4, 3.0); w1 = 0.7; n2s = 4.0; n2w = 0.3;
   } else if (id == 28) {                           // cave rock: grain, grit and fracture
     // Three scales, because a rock face has three: the bedding it split along,
     // the blocks that broke out of it, and the grain of the stone itself.
-    return fbm(uv * 0.55) * 0.42 + vnoise(uv * 1.7) * 0.30
-      + vnoise(uv * 6.5) * 0.18 + fbm(uv * 15.0) * 0.10;
+    s1 = vec2(0.55); w1 = 0.42; n2s = 1.7; n2w = 0.30; n3s = 6.5; n3w = 0.18; s2 = vec2(15.0); w2 = 0.10;
   } else if (id == 27) {                           // water: ripple over swell
-    return fbm(uv * 0.5) * 0.55 + vnoise(uv * 1.9) * 0.30 + vnoise(uv * 5.5) * 0.15;
+    s1 = vec2(0.5); w1 = 0.55; n2s = 1.9; n2w = 0.30; n3s = 5.5; n3w = 0.15;
   } else if (id == 22) {                           // flock: dense even pile
-    return fbm(uv * 3.1) * 0.55 + vnoise(uv * 7.0) * 0.45;
+    s1 = vec2(3.1); w1 = 0.55; n2s = 7.0; n2w = 0.45;
   } else if (id == 42) {                           // grain
-    return vnoise(uv * 2.6);
+    n2s = 2.6; n2w = 1.0;
+  } else {                                         // glass, vector, backdrop: near flat
+    s1 = vec2(0.12); w1 = 0.35;
   }
-  return fbm(uv * 0.12) * 0.35;                    // glass, vector, backdrop: near flat
+
+  // every noise this shader's relief needs, each written once
+  float f1 = w1 != 0.0 ? fbm(uv * s1) : 0.0;
+  float f2 = w2 != 0.0 ? fbm((turn2 ? uv.yx : uv) * s2) : 0.0;
+  float f3 = w3 != 0.0 ? fbm(uv * s3) : 0.0;
+  float v1 = n1w != 0.0 ? pow(vnoise(uv * n1s), n1e) : 0.0;
+  float v2 = n2w != 0.0 ? vnoise(uv * n2s) : 0.0;
+  float v3 = n3w != 0.0 ? vnoise(uv * n3s) : 0.0;
+
+  if (id == 32) {
+    return 0.42 + (smoothstep(0.62, 0.98, 0.5 + 0.5 * sin(uv.y * 11.0 + f1 * 3.2)) * (0.55 + 0.45 * f2)) * 0.38 + f3 * 0.30;
+  }
+  float h = c + f1 * w1 + f2 * w2 + f3 * w3 + v1 * n1w + v2 * n2w + v3 * n3w;
+  if (id == 5) h = sin(uv.x * 0.9 + uv.y * 2.2) * 0.5 + 0.5;
+  if (id == 6) h += fract((uv.x * 0.55 + uv.y * 0.18)) * 0.8;
+  if (id == 13) h += sin(uv.y * 2.2) * 0.12;
+  return h;
 }
 
 /**
@@ -348,20 +375,42 @@ float albedoVar(int id) {
  */
 vec3 patternTint(int id, vec2 uvRaw, float h) {
   vec2 uv = uvRaw * 0.19;
+  // The noises each material's pattern reads, as scales and offsets (see
+  // surfaceHeight: every call is built separately on Windows, so each is
+  // written once and the materials only choose what goes into it).
+  vec2 s1 = vec2(0.0), s2 = vec2(0.0), s3 = vec2(0.0);
+  float o1 = 0.0, q1 = 0.0, q2 = 0.0, p2 = 0.0;
+  if (id == 32) { s1 = vec2(0.22, 0.6); s2 = vec2(0.12, 1.3); s3 = vec2(0.05, 0.4); }
+  else if (id == 17) { s1 = vec2(0.55); q1 = 1.7; }
+  else if (id == 21) { q1 = 3.4; q2 = 2.1; p2 = 31.0; }
+  else if (id == 16) { s1 = vec2(0.42); o1 = 5.0; }
+  else if (id == 19) { s1 = vec2(0.5); o1 = 11.0; q1 = 3.0; }
+  else if (id == 34) { s1 = vec2(0.9); o1 = 4.0; }
+  else if (id == 9) { s1 = vec2(0.05, 11.0); }
+  else if (id == 11) { q1 = 2.4; }
+  else if (id == 1) { s1 = vec2(0.08, 3.4); }
+  else if (id == 20) { s1 = vec2(0.7); }
+  else if (id == 3) { s1 = vec2(0.6); o1 = 2.0; }
+  else if (id == 15) { q1 = 2.6; }
+  else return vec3(1.0);
+  float f1 = s1.x != 0.0 ? fbm(uv * s1 + o1) : 0.0;
+  float f2 = s2.x != 0.0 ? fbm(uv * s2) : 0.0;
+  float f3 = s3.x != 0.0 ? fbm(uv * s3) : 0.0;
+  float v1 = q1 != 0.0 ? vnoise(uv * q1) : 0.0;
+  float v2 = q2 != 0.0 ? vnoise(uv * q2 + p2) : 0.0;
+
   if (id == 32) {                                  // living stem
     // The pale lines down a stem are the bundles that carry its water, and
     // they are most of what tells the eye this is grown: a plain tube of
     // green, however it is lit, is a moulded thing.
-    float st = (smoothstep(0.62, 0.98, 0.5 + 0.5 * sin(uv.y * 11.0 + fbm(vec2(uv.x * 0.22, uv.y * 0.6)) * 3.2)) * (0.55 + 0.45 * fbm(vec2(uv.x * 0.12, uv.y * 1.3))));
-    float drift = fbm(vec2(uv.x * 0.05, uv.y * 0.4));
-    return mix(vec3(0.92), vec3(1.12, 1.14, 0.94), st) * (0.93 + drift * 0.15);
+    float st = (smoothstep(0.62, 0.98, 0.5 + 0.5 * sin(uv.y * 11.0 + f1 * 3.2)) * (0.55 + 0.45 * f2));
+    return mix(vec3(0.92), vec3(1.12, 1.14, 0.94), st) * (0.93 + f3 * 0.15);
   }
-
   if (id == 17) {                                  // rust
     // oxide in patches, bare metal showing through where it has not taken
     // 'patch' is reserved in GLSL ES 3.00
-    float taken = smoothstep(0.42, 0.66, fbm(uv * 0.55));
-    float scab = smoothstep(0.55, 0.85, vnoise(uv * 1.7));
+    float taken = smoothstep(0.42, 0.66, f1);
+    float scab = smoothstep(0.55, 0.85, v1);
     vec3 iron = vec3(0.32, 0.30, 0.30);
     vec3 oxide = vec3(1.45, 0.72, 0.30);
     vec3 deep = vec3(0.85, 0.34, 0.16);
@@ -369,8 +418,8 @@ vec3 patternTint(int id, vec2 uvRaw, float h) {
   }
   if (id == 21) {                                  // stone
     // pale ground with darker and lighter grains through it
-    float dark = smoothstep(0.62, 0.78, vnoise(uv * 3.4));
-    float pale = smoothstep(0.66, 0.86, vnoise(uv * 2.1 + 31.0));
+    float dark = smoothstep(0.62, 0.78, v1);
+    float pale = smoothstep(0.66, 0.86, v2);
     vec3 c = vec3(1.0);
     c = mix(c, vec3(0.52, 0.50, 0.47), dark * 0.8);
     c = mix(c, vec3(1.30, 1.28, 1.22), pale * 0.5);
@@ -379,7 +428,7 @@ vec3 patternTint(int id, vec2 uvRaw, float h) {
   if (id == 16) {                                  // porcelain
     // blue underglaze: a few soft shapes with a darker line where the brush
     // turned, which is what makes it read as painted rather than stained
-    float m = fbm(uv * 0.42 + 5.0);
+    float m = f1;
     float shape = smoothstep(0.52, 0.60, m);
     float edge = smoothstep(0.58, 0.60, m) - smoothstep(0.60, 0.64, m);
     vec3 blue = vec3(0.30, 0.46, 1.35);
@@ -388,44 +437,38 @@ vec3 patternTint(int id, vec2 uvRaw, float h) {
   }
   if (id == 19) {                                  // bone
     // porous, and yellowed unevenly the way old bone is
-    float age = fbm(uv * 0.5 + 11.0);
-    float pore = smoothstep(0.60, 0.80, vnoise(uv * 3.0));
-    vec3 c = mix(vec3(1.02, 1.00, 0.94), vec3(0.96, 0.88, 0.70), age);
+    float pore = smoothstep(0.60, 0.80, v1);
+    vec3 c = mix(vec3(1.02, 1.00, 0.94), vec3(0.96, 0.88, 0.70), f1);
     return mix(c, vec3(0.72, 0.66, 0.55), pore * 0.55);
   }
   if (id == 34) {                                  // wrought iron
     // the forge's scale: a dark skin, greyer where it has flaked
-    float scale = smoothstep(0.45, 0.75, fbm(uv * 0.9 + 4.0));
+    float scale = smoothstep(0.45, 0.75, f1);
     return mix(vec3(0.94), vec3(1.08), scale * 0.5);
   }
   if (id == 9) {                                   // metal
     // brushed: fine streaks that run along the length, not across it
-    float streak = fbm(vec2(uv.x * 0.05, uv.y * 11.0));
-    return vec3(0.86 + streak * 0.34);
+    return vec3(0.86 + f1 * 0.34);
   }
   if (id == 11) {                                  // mould
-    float bloom = smoothstep(0.45, 0.75, vnoise(uv * 2.4));
+    float bloom = smoothstep(0.45, 0.75, v1);
     return mix(vec3(0.70, 0.76, 0.62), vec3(1.15, 1.10, 0.92), bloom);
   }
   if (id == 1) {                                   // botanical
     // fibres running the length of the stem, and a paler underside stripe
-    float fib = fbm(vec2(uv.x * 0.08, uv.y * 3.4));
-    return vec3(0.90 + fib * 0.22);
+    return vec3(0.90 + f1 * 0.22);
   }
   if (id == 20) {                                  // resin
     // amber is not uniform: it holds darker seams and the odd clouded patch
-    float seam = smoothstep(0.50, 0.72, fbm(uv * 0.7));
+    float seam = smoothstep(0.50, 0.72, f1);
     return mix(vec3(1.12, 0.98, 0.74), vec3(0.72, 0.52, 0.28), seam * 0.7);
   }
   if (id == 3) {                                   // clay
-    float fire = fbm(uv * 0.6 + 2.0);
-    return mix(vec3(1.06, 0.98, 0.90), vec3(0.86, 0.78, 0.72), fire * 0.7);
+    return mix(vec3(1.06, 0.98, 0.90), vec3(0.86, 0.78, 0.72), f1 * 0.7);
   }
-  if (id == 15) {                                  // charcoal
-    float ash = smoothstep(0.58, 0.80, vnoise(uv * 2.6));
-    return mix(vec3(1.0), vec3(1.45, 1.42, 1.38), ash * 0.35);
-  }
-  return vec3(1.0);
+  // charcoal
+  float ash = smoothstep(0.58, 0.80, v1);
+  return mix(vec3(1.0), vec3(1.45, 1.42, 1.38), ash * 0.35);
 }
 
 float sheenStrength(int id) {
