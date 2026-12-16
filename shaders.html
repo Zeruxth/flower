@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flower — how long the shaders take here</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 30px; background: #0b0b0e; color: #f2ece0;
+         font: 14px/1.7 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font: 400 24px/1.3 Georgia, serif; margin: 0 0 6px; }
+  p { color: rgba(242,236,224,0.6); max-width: 70ch; margin: 0 0 18px; }
+  table { border-collapse: collapse; margin: 0 0 20px; }
+  td, th { padding: 5px 22px 5px 0; text-align: left; vertical-align: top;
+           border-bottom: 1px solid rgba(242,236,224,0.09); }
+  th { color: rgba(242,236,224,0.5); font-weight: 400; }
+  td.ms { font: 13px ui-monospace, monospace; text-align: right; }
+  .bad { color: #ef8a7a; }
+  button { font: inherit; padding: 7px 16px; border-radius: 7px; cursor: pointer;
+           border: 1px solid rgba(242,236,224,0.25); background: rgba(242,236,224,0.08); color: inherit; }
+</style>
+</head>
+<body>
+  <h1>How long the shaders take on this machine</h1>
+  <p>
+    Builds the two heaviest shaders one at a time, as they are and with parts
+    of them changed, and times each. On some Windows machines one of them takes
+    close to a minute, so this can run for several minutes: leave the tab in
+    front until it says done, then copy the result.
+  </p>
+  <table><thead><tr><th>shader</th><th>variant</th><th>ms</th></tr></thead><tbody id="rows"></tbody></table>
+  <p id="state">starting…</p>
+  <button id="copy">copy result</button>
+  <script type="module">
+    import { SHADER_SOURCES as GL } from './src/gl/renderer3d.js';
+    import { SHADER_SOURCES as V1 } from './versions/v1/src/gl/renderer3d.js';
+
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2');
+    const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    const chip = gl ? String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : 'no WebGL 2';
+    const lines = [chip, navigator.userAgent];
+
+    // Declarations go after the precision line.
+    const declare = (src, decl) => src.replace(/(precision highp float;\n)/, `$1${decl}\n`);
+
+    // The body of the block that opens at index i (the brace), or null.
+    function block(src, i) {
+      let d = 0;
+      for (let j = i; j < src.length; j++) {
+        if (src[j] === '{') d++;
+        else if (src[j] === '}' && --d === 0) return src.slice(i, j + 1);
+      }
+      return null;
+    }
+
+    // Every loop with a written-in count, and nothing needing screen-space
+    // derivatives inside it, made to count to a number the compiler cannot
+    // know: it can no longer copy the body out once per turn.
+    function dynamicLoops(src) {
+      let n = 0;
+      const out = src.replace(/for \(int (\w+) = (-?\d+); \1 (<=?) (\d+); \1\+\+\)(\s*)\{/g, (m, v, a, op, b, ws, at, whole) => {
+        const body = block(whole, at + m.length - 1) || '';
+        if (/texture|dFd|fwidth/.test(body)) return m;
+        n++;
+        return `for (int ${v} = ${a}; ${v} ${op} ${b} + uLoopZero; ${v}++)${ws}{`;
+      });
+      return [declare(out, 'uniform int uLoopZero;'), n];
+    }
+
+    // Value noise down to a single hash: how much of the build is noise.
+    const cheapNoise = (src) => src.replace(
+      /float vnoise\(vec2 p\) \{[\s\S]*?\n\}/, 'float vnoise(vec2 p) { return hash21(floor(p)); }');
+
+    const variants = [
+      ['as it is', (s) => s],
+      ['loops kept as loops', (s) => dynamicLoops(s)[0]],
+      ['noise cut down', cheapNoise],
+      ['both', (s) => dynamicLoops(cheapNoise(s))[0]],
+    ];
+    const shaders = [
+      ['3d / riso (v1)', V1.SCENE_VS, V1.SCENE_FS],
+      ['print', GL.SCENE_VS, GL.SCENE_FS],
+    ];
+
+    const rows = document.getElementById('rows');
+    const state = document.getElementById('state');
+    const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
+
+    function time(vs, fs) {
+      // a line of real code no cache has seen, so the driver really builds it
+      fs = fs.replace('void main() {', `void main() {\n  if (gl_FragCoord.x < -${(1 + Math.random()).toFixed(6)}) discard;`);
+      const p = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        gl.attachShader(p, sh);
+      }
+      const t = performance.now();
+      gl.linkProgram(p);
+      const ok = gl.getProgramParameter(p, gl.LINK_STATUS);
+      if (ok) {
+        // some drivers only finish the build at the first draw: make one, and wait for it
+        gl.useProgram(p);
+        gl.drawArrays(gl.POINTS, 0, 1);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      }
+      const ms = Math.round(performance.now() - t);
+      const log = ok ? '' : (gl.getProgramInfoLog(p) || 'failed');
+      gl.deleteProgram(p);
+      return { ms, ok, log };
+    }
+
+    async function run() {
+      if (!gl) { state.textContent = 'WebGL 2 is not available here.'; return; }
+      lines.push(`loops made dynamic: v1 ${dynamicLoops(V1.SCENE_FS)[1]}, print ${dynamicLoops(GL.SCENE_FS)[1]}`);
+      for (const [name, vs, fs] of shaders) {
+        for (const [label, f] of variants) {
+          state.textContent = `building ${name}, ${label}…`;
+          await frame();
+          const t0 = performance.now();
+          let r;
+          try { r = time(vs, f(fs)); } catch (err) { r = { ms: 0, ok: false, log: String(err) }; }
+          // the build may happen at compile rather than at link: count both
+          r.ms = Math.round(performance.now() - t0);
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${name}</td><td>${label}</td><td class="ms ${r.ok ? '' : 'bad'}">${r.ok ? r.ms : 'failed'}</td>`;
+          rows.append(tr);
+          lines.push(`${name} | ${label} | ${r.ok ? r.ms + ' ms' : 'failed: ' + r.log.slice(0, 200)}`);
+        }
+      }
+      state.textContent = 'done.';
+    }
+    document.getElementById('copy').onclick = () => navigator.clipboard.writeText(lines.join('\n'));
+    run();
+  </script>
+</body>
+</html>

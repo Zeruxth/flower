@@ -1825,3 +1825,6 @@ export class Renderer3D {
 }
 
 export { ENVIRONMENTS, ENV_BY_ID };
+
+// The shader texts, for shaders.html: it times how long this machine's driver takes over each.
+export const SHADER_SOURCES = { SCENE_VS, SCENE_FS, DEPTH_VS, DEPTH_FS, POST_VS, POST_FS };
