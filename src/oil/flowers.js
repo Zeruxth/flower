@@ -181,6 +181,45 @@ function dirColour(dx, dy) {
 let dirs = null;
 
 /**
+ * The paint still to be laid while a flower or a leaf is being painted, one
+ * stroke (or plane) at a time, in the order a painter lays them: null when
+ * all of it is laid. `left` is how many strokes more go down (a fraction: the
+ * one under the brush, part laid); `count` counts them.
+ */
+let ink = null;
+/** The next stroke: how much of it is laid (0 none yet, 1 all). */
+function take() {
+  if (!ink) return 1;
+  ink.count++;
+  if (ink.left === Infinity) return 1;
+  const v = Math.max(0, Math.min(1, ink.left));
+  ink.left -= 1;
+  return v;
+}
+/** A plane of colour, laid when its turn comes (fading in as it is laid); false if not yet. */
+function lay(ctx, draw) {
+  const v = take();
+  if (v <= 0) return false;
+  ctx.save();
+  ctx.globalAlpha *= v;
+  draw();
+  ctx.restore();
+  return true;
+}
+/** A context that draws nothing, for counting a head's strokes. */
+const NOWHERE = new Proxy({}, {
+  get: (_, k) => (k === 'getTransform' ? () => ({ a: 1, b: 0 }) : k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : () => {}),
+  set: () => true,
+});
+/** How many strokes painting this takes. */
+function strokesOf(paintIt) {
+  const keep = dirs;
+  dirs = null;
+  ink = { left: Infinity, count: 0 };
+  try { paintIt(NOWHERE, null); return ink.count; } finally { ink = null; dirs = keep; }
+}
+
+/**
  * One stroke of a loaded brush along `pts` (a line in the world, the way the
  * form runs), `w(t)` either side of it at t (0 where it lands, 1 where it
  * lifts): blunt where it lands, tapering where it lifts, its edges ragged,
@@ -190,9 +229,13 @@ let dirs = null;
  * runs on past the end of the thing it paints (`ends`: [its start, its
  * end]) is cut there, not tapered.
  */
-function brush(ctx, pts, w, col, col2, seed, ends = null) {
+function brush(ctx, pts, w, col, col2, seed, ends = null, upto = 1) {
   const n = pts.length - 1;
   if (n < 1) return;
+  // (how much of it is laid yet: a stroke being painted is laid from where
+  // it lands, along, the rest of it as it will be, not yet there)
+  const v = Math.min(upto, take());
+  if (v <= 0) return;
   const m = ctx.getTransform();
   const px = Math.hypot(m.a, m.b);
   const nrm = [], hw = [];
@@ -214,32 +257,48 @@ function brush(ctx, pts, w, col, col2, seed, ends = null) {
     const k = hw[i] * f * (Math.abs(f) > 0.95 ? rag(f, i) : 1);
     return [pts[i][0] + nrm[i][0] * k, pts[i][1] + nrm[i][1] * k];
   };
+  // (a point part way between two: x a fractional index)
+  const offAt = (f, x) => {
+    const i = Math.min(n - 1, Math.floor(x)), u = x - i;
+    const a = off(f, i), b = off(f, i + 1);
+    return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+  };
   const wide = mean * 2 * px;
   const dry = !ends?.[1] && wide > 4 && n >= 4;
   const cut = dry ? Math.round(n * (0.7 + r(9) * 0.14)) : n;
-  const body = new Path2D();
-  for (let i = 0; i <= cut; i++) { const q = off(1, i); if (i) body.lineTo(q[0], q[1]); else body.moveTo(q[0], q[1]); }
-  for (let i = cut; i >= 0; i--) { const q = off(-1, i); body.lineTo(q[0], q[1]); }
-  body.closePath();
-  ctx.fillStyle = css(mixc(col, col2, r(1) * 0.25));
-  ctx.fill(body);
-  if (dry) {
+  const end = v * n;
+  const bodyEnd = Math.min(cut, end);
+  if (bodyEnd > 0.02) {
+    const body = new Path2D();
+    const last = Math.floor(bodyEnd);
+    for (let i = 0; i <= last; i++) { const q = off(1, i); if (i) body.lineTo(q[0], q[1]); else body.moveTo(q[0], q[1]); }
+    if (bodyEnd > last) { const q = offAt(1, bodyEnd); body.lineTo(q[0], q[1]); const q2 = offAt(-1, bodyEnd); body.lineTo(q2[0], q2[1]); }
+    for (let i = last; i >= 0; i--) { const q = off(-1, i); body.lineTo(q[0], q[1]); }
+    body.closePath();
+    ctx.fillStyle = css(mixc(col, col2, r(1) * 0.25));
+    ctx.fill(body);
+  }
+  if (dry && end > cut - 1) {
     ctx.lineCap = 'round';
     ctx.strokeStyle = css(col);
     ctx.lineWidth = Math.max(0.7 / px, mean * 0.34);
     for (let k = 0; k < 3; k++) {
       const f = -0.6 + k * 0.6 + (r(10 + k) - 0.5) * 0.2;
+      const stop = Math.min(end, n - Math.floor(r(13 + k) * n * 0.2));
+      if (stop <= cut - 1) continue;
       ctx.beginPath();
-      for (let i = cut - 1; i <= n - Math.floor(r(13 + k) * n * 0.2); i++) { const q = off(f, i); if (i > cut - 1) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+      for (let i = cut - 1; i <= Math.floor(stop); i++) { const q = off(f, i); if (i > cut - 1) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+      if (stop > Math.floor(stop)) { const q = offAt(f, stop); ctx.lineTo(q[0], q[1]); }
       ctx.stroke();
     }
   }
   if (dirs) {
     dirs.lineCap = 'round';
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < n && i < end; i++) {
+      const b = i + 1 <= end ? pts[i + 1] : (() => { const u = end - i; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * u, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * u]; })();
       dirs.strokeStyle = dirColour(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
       dirs.lineWidth = Math.max(hw[i], hw[i + 1]) * 2;
-      dirs.beginPath(); dirs.moveTo(pts[i][0], pts[i][1]); dirs.lineTo(pts[i + 1][0], pts[i + 1][1]); dirs.stroke();
+      dirs.beginPath(); dirs.moveTo(pts[i][0], pts[i][1]); dirs.lineTo(b[0], b[1]); dirs.stroke();
     }
   }
 }
@@ -310,7 +369,6 @@ function petal(pc, dc, o) {
   for (let i = N; i >= 0; i--) outline.lineTo(right[i][0], right[i][1]);
   outline.closePath();
   // (marked, running from its base to its tip; its strokes say more closely)
-  if (dc) { dc.fillStyle = dirColour(dir[0], dir[1]); dc.fill(outline); }
 
   // a point in a lane across it (f: -1 its right edge, 1 its left) at t along it
   const lane = (f, t) => {
@@ -332,8 +390,10 @@ function petal(pc, dc, o) {
   for (let i = 1; i <= N; i++) inner.lineTo(...lane(0.8, i / N));
   for (let i = N; i >= 0; i--) inner.lineTo(...lane(-0.8, i / N));
   inner.closePath();
-  pc.fillStyle = paint(col, o.g0 - 0.04);
-  pc.fill(inner);
+  if (lay(pc, () => { pc.fillStyle = paint(col, o.g0 - 0.04); pc.fill(inner); }) && dc) {
+    dc.fillStyle = dirColour(dir[0], dir[1]);
+    dc.fill(outline);
+  }
 
   // which side is away from the light (f > 0 is the left)
   const away = side[0] * LIGHT[0] + side[1] * LIGHT[1] < 0 ? 1 : -1;
@@ -409,41 +469,9 @@ function petal(pc, dc, o) {
  * shadow colour; and a dark line down its shadow side. `pass` 'ground' or
  * 'strokes' for one of the two alone.
  */
-function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both') {
+function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both', reach = Infinity) {
   const n = pts.length - 1;
   if (n < 1) return;
-  // (a few points to a stroke of the canvas, not one: a long stem is
-  // hundreds of points, drawn every frame it grows)
-  const STEP = 4;
-  const run = (ctx, k, style) => {
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = style;
-    for (let i = 0; i < n; i += STEP) {
-      const j = Math.min(n, i + STEP);
-      ctx.lineWidth = w(i) * 2 * k;
-      ctx.beginPath();
-      for (let q = i; q <= j; q++) (q === i ? ctx.moveTo : ctx.lineTo).call(ctx, pts[q][0], pts[q][1]);
-      ctx.stroke();
-    }
-  };
-  // (`pass`: a stem of many segments lays the ground of them all before the
-  // strokes of any, or the ground of one covered the end of the last)
-  if (pass !== 'strokes') {
-    if (dc) {
-      // (the way it runs, a few points at a time)
-      dc.lineCap = 'round';
-      for (let i = 0; i < n; i += STEP) {
-        const j = Math.min(n, i + STEP);
-        dc.strokeStyle = dirColour(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]);
-        dc.lineWidth = w(i) * 2.2;
-        dc.beginPath(); dc.moveTo(pts[i][0], pts[i][1]); dc.lineTo(pts[j][0], pts[j][1]); dc.stroke();
-      }
-    }
-    run(pc, 0.8, paint(col, 0.3));
-    if (pass === 'ground') return;
-  }
-
   const nrm = [], acc = [0];
   for (let i = 0; i <= n; i++) {
     const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n, i + 1)];
@@ -452,14 +480,49 @@ function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both') {
     if (i) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
   }
   const total = acc[n];
+  if (reach <= 0.5) return;
+  const idx = (s) => { let lo = 0, hi = n; while (lo < hi) { const m = (lo + hi) >> 1; if (acc[m] < s) lo = m + 1; else hi = m; } return lo; };
+  // (the point at s along it)
+  const pointAt = (s) => {
+    const i = Math.max(1, idx(Math.min(total, s)));
+    const u = (s - acc[i - 1]) / Math.max(1e-6, acc[i] - acc[i - 1]);
+    return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * u, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u];
+  };
+  // A stem growing is painted as it grows: its line is the grown stem's,
+  // laid as far as it has got (`reach`, a length along it), as a brush drags
+  // it; its ground first, its strokes a little behind.
+  const STEP = 4;
+  const run = (ctx, style, width, upTo) => {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < n && acc[i] < upTo; i += STEP) {
+      const j = Math.min(n, i + STEP);
+      ctx.strokeStyle = typeof style === 'function' ? style(i, j) : style;
+      ctx.lineWidth = width(i);
+      ctx.beginPath();
+      ctx.moveTo(pts[i][0], pts[i][1]);
+      for (let q = i + 1; q <= j; q++) {
+        if (acc[q] > upTo) { const e = pointAt(upTo); ctx.lineTo(e[0], e[1]); break; }
+        ctx.lineTo(pts[q][0], pts[q][1]);
+      }
+      ctx.stroke();
+    }
+  };
+  if (pass !== 'strokes') {
+    // (the way it runs, a few points at a time)
+    if (dc) run(dc, (i, j) => dirColour(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]), (i) => w(i) * 2.2, reach);
+    run(pc, paint(col, 0.3), (i) => w(i) * 1.6, reach);
+    if (pass === 'ground') return;
+  }
+
   let mw = 0;
   for (let i = 0; i <= n; i += Math.max(1, n >> 3)) mw = Math.max(mw, w(i));
   const len = Math.max(mw * 6, 5);
-  const idx = (s) => { let lo = 0, hi = n; while (lo < hi) { const m = (lo + hi) >> 1; if (acc[m] < s) lo = m + 1; else hi = m; } return lo; };
-  for (const f of [-0.62, 0, 0.62]) {
+  [-0.62, 0, 0.62].forEach((f, lane) => {
+    const upTo = reach - len * (0.3 + lane * 0.2);
     let s = -hash(seed + f * 7 + 1.3) * len * 0.8;
     let q = 0;
-    while (s < total) {
+    while (s < total && s < upTo) {
       const r = (k) => hash(seed * 1.7 + f * 13 + q * 3.3 + k);
       const L = len * (0.75 + r(1) * 0.5);
       const i0 = idx(Math.max(0, s)), i1 = idx(Math.min(total, s + L));
@@ -478,14 +541,17 @@ function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both') {
       // (the lit side going to yellow, the side away going to blue, as his stems do)
       const sc = lit > 0 ? mixc(col, P.chrome, 0.3 * lit) : mixc(col, P.prussian, -0.3 * lit);
       const line = ids.map((i) => add(pts[i], nrm[i], w(i) * f));
+      const span = acc[i1] - acc[i0];
       brush(pc, line, (u) => w(ids[Math.min(ids.length - 1, Math.round(u * (ids.length - 1)))]) * 0.44,
-        vary(at(sc, g), seed + q + f, 0.1), at(sc, g + 0.18), seed + q * 7 + f * 3, ends);
+        vary(at(sc, g), seed + q + f, 0.1), at(sc, g + 0.18), seed + q * 7 + f * 3, ends,
+        span > 0 ? (upTo - acc[i0]) / span : 1);
     }
-  }
+  });
   // the dark line down its shadow side: strokes with gaps between, not a
   // line drawn all along it
   const dl = len * 2.2;
-  for (let s = -hash(seed + 5.5) * dl * 0.5, q = 0; s < total; s += dl * (1.05 + hash(seed + q * 1.3) * 0.4), q++) {
+  const darkTo = reach - len * 0.9;
+  for (let s = -hash(seed + 5.5) * dl * 0.5, q = 0; s < total && s < darkTo; s += dl * (1.05 + hash(seed + q * 1.3) * 0.4), q++) {
     const i0 = idx(Math.max(0, s)), i1 = idx(Math.min(total, s + dl));
     if (i1 - i0 < 2 || hash(seed + q * 2.9 + 0.7) < 0.3) continue;
     const stride = Math.max(1, Math.round((i1 - i0) / 10));
@@ -493,12 +559,16 @@ function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both') {
     const away = nrm[m][0] * LIGHT[0] + nrm[m][1] * LIGHT[1] < 0 ? 1 : -1;
     const seg = [];
     for (let k = i0; k <= i1; k += stride) seg.push(add(pts[k], nrm[k], w(k) * 0.9 * away));
-    if (seg.length > 1) brush(pc, seg, () => mw * 0.13, mixc(mixc(P.prussian, P.viridian, 0.3), col, 0.25), P.prussian, seed + q * 3.7, [s <= 0, s + dl >= total]);
+    const span = acc[i1] - acc[i0];
+    if (seg.length > 1) brush(pc, seg, () => mw * 0.13, mixc(mixc(P.prussian, P.viridian, 0.3), col, 0.25), P.prussian, seed + q * 3.7, [s <= 0, s + dl >= total], span > 0 ? (darkTo - acc[i0]) / span : 1);
   }
 }
 
 /** A thin line (a filament, a stalk), one colour. */
 function strand(pc, dc, pts, w, colour) {
+  const v = take();
+  if (v <= 0) return;
+  if (v < 1) pts = pts.slice(0, Math.max(2, Math.ceil(v * pts.length)));
   for (const [ctx, style, k] of [[dc, dirColour(pts[pts.length - 1][0] - pts[0][0], pts[pts.length - 1][1] - pts[0][1]), 1.4], [pc, colour, 1]]) {
     if (!ctx) continue;
     ctx.lineCap = 'round';
@@ -611,9 +681,11 @@ function lily(pc, dc, h) {
         const q = 0.15 + hash(seed + t.i * 11 + k) * 0.4;
         const p = cl[Math.round(q * 16)];
         const off = (hash(seed + k * 7 + t.i) - 0.5) * L * 0.18;
-        pc.fillStyle = paint(col === P.white ? P.vermilion : P.geranium, 0.35);
-        ellipse(pc, add(p, [-t.d[1], t.d[0]], off), L * 0.04, L * 0.025, Math.atan2(t.d[1], t.d[0]));
-        pc.fill();
+        lay(pc, () => {
+          pc.fillStyle = paint(col === P.white ? P.vermilion : P.geranium, 0.35);
+          ellipse(pc, add(p, [-t.d[1], t.d[0]], off), L * 0.04, L * 0.025, Math.atan2(t.d[1], t.d[0]));
+          pc.fill();
+        });
       }
     }
   }
@@ -621,25 +693,19 @@ function lily(pc, dc, h) {
   const gr = pc.createRadialGradient(c[0], c[1], 0, c[0], c[1], L * 0.22);
   gr.addColorStop(0, paint(mixc(P.emerald, P.chrome, 0.4), 0.55));
   gr.addColorStop(1, paint(mixc(P.emerald, P.chrome, 0.4), 0.7, 0));
-  pc.fillStyle = gr;
-  ellipse(pc, c, L * 0.22, L * 0.18, 0);
-  pc.fill();
+  lay(pc, () => { pc.fillStyle = gr; ellipse(pc, c, L * 0.22, L * 0.18, 0); pc.fill(); });
   // stamens: pale filaments arching out, rust anthers across their tips
   for (let k = 0; k < 6; k++) {
     const phi = turn + 0.5 + (k / 6) * Math.PI * 2;
     const d = unit(add([s[0] * Math.cos(phi) * 0.8, s[1] * Math.cos(phi) * 0.8], u, 0.55 + Math.sin(phi) * 0.4));
     const pts = curve(c, d, L * (0.7 + hash(seed + k * 13) * 0.2), down, 0.18);
     strand(pc, dc, pts, L * 0.035, paint(P.sap, 0.72));
-    pc.fillStyle = paint(P.redLead, 0.32);
-    ellipse(pc, pts[pts.length - 1], L * 0.08, L * 0.04, Math.atan2(d[0], -d[1]));
-    pc.fill();
+    lay(pc, () => { pc.fillStyle = paint(P.redLead, 0.32); ellipse(pc, pts[pts.length - 1], L * 0.08, L * 0.04, Math.atan2(d[0], -d[1])); pc.fill(); });
   }
   // and the pistil, the longest, a little club at its end
   const pis = curve(c, u, L * 0.85, s, 0.12);
   strand(pc, dc, pis, L * 0.045, paint(P.sap, 0.62));
-  pc.fillStyle = paint(P.sap, 0.45);
-  ellipse(pc, pis[pis.length - 1], L * 0.055, L * 0.055, 0);
-  pc.fill();
+  lay(pc, () => { pc.fillStyle = paint(P.sap, 0.45); ellipse(pc, pis[pis.length - 1], L * 0.055, L * 0.055, 0); pc.fill(); });
 }
 
 /**
@@ -691,10 +757,12 @@ function iris(pc, dc, h) {
     });
     // the beard: a few small touches of chrome and white at the throat
     for (const i of [3, 4, 5]) {
-      pc.fillStyle = paint(mixc(P.chrome, P.white, i === 5 ? 0.5 : 0.15), 0.62);
       const a = cl[i], b = cl[i + 1];
-      ellipse(pc, a, L * 0.04, L * 0.022, Math.atan2(b[1] - a[1], b[0] - a[0]));
-      pc.fill();
+      lay(pc, () => {
+        pc.fillStyle = paint(mixc(P.chrome, P.white, i === 5 ? 0.5 : 0.15), 0.62);
+        ellipse(pc, a, L * 0.04, L * 0.022, Math.atan2(b[1] - a[1], b[0] - a[0]));
+        pc.fill();
+      });
     }
   };
   const standard = (ang, g1) => petal(pc, dc, {
@@ -748,10 +816,7 @@ function sunflower(pc, dc, h) {
   gr.addColorStop(0, paint(mixc(P.sap, P.chrome, 0.35), 0.5));
   gr.addColorStop(0.5, paint(mixc(P.ochre, P.brown, 0.4), 0.42));
   gr.addColorStop(1, paint(P.brown, 0.26));
-  pc.fillStyle = gr;
-  ellipse(pc, c, R, R * 0.8, ang);
-  pc.fill();
-  if (dc) {
+  if (lay(pc, () => { pc.fillStyle = gr; ellipse(pc, c, R, R * 0.8, ang); pc.fill(); }) && dc) {
     ellipse(dc, c, R, R * 0.8, ang);
     dc.fillStyle = dirColour(s[0], s[1]);
     dc.fill();
@@ -838,9 +903,7 @@ function dab(pc, p, d, L, w, c1, c2, seed, bend = 0) {
 /** A plane of one colour under the strokes of a head, marked running along `dir`. */
 function ground(pc, dc, c, rx, ry, s, colour, dir) {
   const ang = Math.atan2(s[1], s[0]);
-  pc.fillStyle = colour;
-  ellipse(pc, c, rx, ry, ang);
-  pc.fill();
+  if (!lay(pc, () => { pc.fillStyle = colour; ellipse(pc, c, rx, ry, ang); pc.fill(); })) return;
   if (dc) { dc.fillStyle = dirColour(dir[0], dir[1]); ellipse(dc, c, rx, ry, ang); dc.fill(); }
 }
 const lightOn = (d) => d[0] * LIGHT[0] + d[1] * LIGHT[1];
@@ -1111,75 +1174,122 @@ function poppy(pc, dc, h) {
 
 const PAINTERS = { lily, tulip, iris, sunflower, rose, lilac, oleander, cornflower, gladiolus, poppy };
 
+/** How long a head or a leaf takes to paint, from when its stem reaches it (ms). */
+export const PAINT_MS = 1500;
+// when each head and leaf began to be painted (-1: painted, before it was seen)
+const begun = new WeakMap();
+// how many strokes each takes
+const strokeCount = new WeakMap();
+let busy = false;
+/** Whether a head or a leaf was still being painted, as last painted. */
+export const stillPainting = () => busy;
+
 /**
  * Paint the plant's stems, leaves and painted heads: the stems and leaves
  * behind whatever the outline still drew (`under`, a sheet of their own,
  * laid under the plant sheet), the flowers over it. `pc` is the plant sheet,
  * `dc` the direction map, `uc` the sheet for underneath; `v` the view (as
- * the sketch draws the plant). Heads open as plant2d's do while their section
- * grows. `scale` is how much bigger than its outline a head is painted;
- * `lean` the player's hue, 0..1.
+ * the sketch draws the plant). A section growing (`reveal`) is painted as it
+ * grows: its stems laid as far as they have got, as a brush drags them; each
+ * head and leaf, once its stem reaches it, painted stroke by stroke over
+ * PAINT_MS of `time` (as a painter lays them: the petals behind, then those
+ * in front, each its ground and then its strokes), at its full size. `scale`
+ * is how much bigger than its outline a head is painted; `lean` the
+ * player's hue, 0..1.
  */
-export function paintPlant(pc, dc, uc, plant, v, reveal, scale = 1.5, lean = 0.1) {
+export function paintPlant(pc, dc, uc, plant, v, reveal, scale = 1.5, lean = 0.1, time = 0) {
   v.at(pc, 0);
   v.at(dc, 0);
   v.at(uc, 0);
   dirs = dc;
+  busy = false;
   const flowers = [];
   const stems = [];
   const blades = [];
+  // (how far on the painting of a node is, 0..1)
+  const painting = (n, growing) => {
+    let t0 = begun.get(n);
+    if (t0 === undefined || (t0 >= 0 && time < t0)) { t0 = growing ? time : -1; begun.set(n, t0); }
+    if (t0 < 0) return 1;
+    const f = Math.min(1, (time - t0) / PAINT_MS);
+    if (f >= 1) begun.set(n, -1); else busy = true;
+    return f;
+  };
   for (const section of plant.sections || []) {
     const growing = reveal && section.step === reveal.step;
     const kMax = growing ? reveal.progress * section.steps : Infinity;
     if (growing && reveal.progress <= 0) continue;
 
-    // the stems: the growth's straight runs drawn as the curves a stem makes,
-    // tapering, sap green, modelled round
+    // the stems: the growth's straight runs drawn as the curves a stem makes
+    // (once, the whole of it: while it grows it is laid along the grown
+    // line, so it does not wander as it grows)
     const stemCol = mixc(P.sap, P.viridian, hash(section.step * 1.3) * 0.5);
     for (const seg of section.segments) {
-      const raw = growing ? seg.points.filter((p) => p.k <= kMax) : seg.points;
-      if (raw.length < 2) continue;
+      const raw = seg.points;
+      if (raw.length < 2 || raw[0].k > kMax) continue;
       let pts = relaxed.get(seg);
       if (!pts || pts.n !== raw.length) {
-        pts = relax(raw.map((p) => [p.x, p.y, p.w]));
+        pts = relax(raw.map((p) => [p.x, p.y, p.w, p.k]));
         pts.n = raw.length;
         relaxed.set(seg, pts);
+      }
+      // how far along it the growth has got
+      let reach = Infinity;
+      if (growing) {
+        reach = 0;
+        for (let i = 1; i < pts.length; i++) {
+          const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+          if (pts[i][3] > kMax) { reach += d * clamp01((kMax - pts[i - 1][3]) / Math.max(1e-6, pts[i][3] - pts[i - 1][3])); break; }
+          reach += d;
+          if (i === pts.length - 1) reach = Infinity;
+        }
       }
       const isBranch = (seg.depth || 0) > 0;
       // (as wide as the growth has it, flaring where a branch leaves its stem;
       // not tapered segment by segment, which ringed the stem at every joint)
       const wAt = (i) => pts[i][2] * 0.5 * STEM_DRAWN * 2.6 * (isBranch ? 1 + 0.6 * Math.exp(-i * 3 / 13) : 1);
-      stems.push([pts.map((p) => [p[0], p[1]]), wAt, stemCol, section.step * 7.7 + (seg.depth || 0) * 3.1 + raw[0].k]);
+      stems.push([pts.map((p) => [p[0], p[1]]), wAt, stemCol, section.step * 7.7 + (seg.depth || 0) * 3.1 + raw[0].k, reach]);
     }
 
     for (const n of section.nodes || []) {
       const kind = PAINTED[n.kind];
       if (!kind) continue;
-      const OPEN_OVER = 2.2;
-      const open = growing ? clamp01((kMax - Math.max(0, n.k - OPEN_OVER)) / OPEN_OVER) : 1;
-      if (open <= 0) continue;
-      const swell = open * open * (3 - 2 * open);
-      const size = n.size * scale * swell;
+      // (begun when its stem reaches it)
+      if (growing && kMax < n.k) continue;
+      const f = painting(n, growing);
+      const size = n.size * scale;
       const u = [Math.sin(n.angle), Math.cos(n.angle)];
       // (the face turned a little to one side or the other, one way per flower)
       const s = hash(n.seed) < 0.5 ? [-u[1], u[0]] : [u[1], -u[0]];
       const seed = n.seed % 997;
       if (kind === 'blade' || kind === 'sword') {
-        blades.push([{ size: n.size * swell * 1.2, seed, u, node: n }, kind === 'blade']);
+        blades.push([{ size: n.size * 1.2, seed, u, node: n }, kind === 'blade', f]);
         continue;
       }
-      flowers.push({ n, kind, size, u, s, seed });
+      flowers.push({ n, kind, size, u, s, seed, f });
     }
   }
-  for (const st of stems) stemLine(uc, dc, ...st, 'ground');
-  for (const st of stems) stemLine(uc, dc, ...st, 'strokes');
-  for (const [h, wide] of blades) blade(uc, dc, h, wide);
+  // (a head or a leaf being painted: as many of its strokes laid as are due)
+  const laid = (n, f, paintIt) => {
+    if (f >= 1) { paintIt(); return; }
+    let count = strokeCount.get(n);
+    if (count === undefined) { count = strokesOf((ctx, d) => paintIt(ctx, d)); strokeCount.set(n, count); }
+    ink = { left: count * f, count: 0 };
+    try { paintIt(); } finally { ink = null; }
+  };
+  for (const [pts, w, col, seed, reach] of stems) stemLine(uc, dc, pts, w, col, seed, 'ground', reach);
+  for (const [pts, w, col, seed, reach] of stems) stemLine(uc, dc, pts, w, col, seed, 'strokes', reach);
+  for (const [h, wide, f] of blades) laid(h.node, f, (ctx = uc, d = dc) => blade(ctx, d, h, wide));
   // the flowers, over everything, each on its short stalk
-  for (const f of flowers) {
-    const stalk = curve([f.n.x, f.n.y], f.u, f.size * 0.45, f.s, 0.15, 4);
-    stemLine(pc, dc, stalk, () => Math.max(f.size * 0.035, 0.8), P.sap, f.seed);
+  for (const fl of flowers) {
+    const stalk = curve([fl.n.x, fl.n.y], fl.u, fl.size * 0.45, fl.s, 0.15, 4);
+    // (its stalk first, then the head)
+    const sf = Math.min(1, fl.f / 0.15);
+    stemLine(pc, dc, stalk, () => Math.max(fl.size * 0.035, 0.8), P.sap, fl.seed, 'both', sf >= 1 ? Infinity : sf * fl.size * 0.45);
+    if (fl.f <= 0.15 && fl.f < 1) continue;
     const c = stalk[stalk.length - 1];
-    PAINTERS[f.kind](pc, dc, { c, u: f.u, s: f.s, size: f.size, seed: f.seed, col: flowerColour(f.kind, lean, f.seed) });
+    const h = { c, u: fl.u, s: fl.s, size: fl.size, seed: fl.seed, col: flowerColour(fl.kind, lean, fl.seed) };
+    laid(fl.n, fl.f >= 1 ? 1 : (fl.f - 0.15) / 0.85, (ctx = pc, d = dc) => PAINTERS[fl.kind](ctx, d, h));
   }
   dirs = null;
 }

@@ -28,7 +28,7 @@
 
 import { SketchPass, program, VS } from '../gl/sketchpass.js';
 import { PALETTE_GLSL } from '../flat/palette.js';
-import { paintPlant, realInk, PAINTED_KINDS } from './flowers.js';
+import { paintPlant, realInk, PAINTED_KINDS, stillPainting } from './flowers.js';
 
 const FLOW_ANGLE = `/**
  * The place's own movement where there is no edge to follow: in the sky the
@@ -528,6 +528,13 @@ void main() {
 }`;
 
 export class RendererOil extends SketchPass {
+  render(plant, cam, time, sections, reveal = null) {
+    // (the time, for the flowers painted stroke by stroke as they open)
+    this.now = time;
+    super.render(plant, cam, time, sections, reveal);
+  }
+  /** Whether a flower is still being painted: the picture is not still while one is. */
+  get busy() { return stillPainting(); }
   uniforms(gl, U) {
     gl.uniform1i(U('uFlow'), 4);
     this.canvasUniforms(gl, U);
@@ -612,7 +619,7 @@ export class RendererOil extends SketchPass {
       };
       const dc = sheet('dirSheet');
       const uc = sheet('underSheet');
-      paintPlant(pc, dc, uc, plant, v, reveal, 2.0, this.palette?.key?.[0] ?? 0.1);
+      paintPlant(pc, dc, uc, plant, v, reveal, 2.0, this.palette?.key?.[0] ?? 0.1, this.now ?? 0);
       // the stems and leaves go under everything else of the plant
       pc.save();
       pc.setTransform(1, 0, 0, 1, 0, 0);

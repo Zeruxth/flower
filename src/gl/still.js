@@ -23,6 +23,8 @@ export function unchanged(r, plant, cam, reveal) {
     s?.worldKind, Math.round((s?.nightness ?? 0) * 200), r.mode ?? '',
   ].join('|');
   const now = performance.now();
+  // (a look still laying paint is not still)
+  if (r.busy) { r.stillKey = null; return false; }
   if (key === r.stillKey && now - (r.stillAt || 0) < STILL_MS) return true;
   r.stillKey = key;
   r.stillAt = now;
