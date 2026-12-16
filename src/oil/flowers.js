@@ -712,22 +712,28 @@ function iris(pc, dc, h) {
  */
 function sunflower(pc, dc, h) {
   const { c, u, s, size, seed, col } = h;
-  const R = size * 0.3;
-  const line = lineFor(P.chrome);
+  const R = size * 0.34;
+  // his rays are not a star: each its own length and width, twisting and
+  // curling, many drooping, in chrome, chrome deep and ochre, with no line
+  // round each (drawn round, they were a badge's)
+  const paints = [col, mixc(col, P.chromeDeep, 0.45), mixc(col, P.ochre, 0.55), mixc(P.chrome, P.white, 0.25)];
   const ring = (n, off, len, wid, g0, g1) => {
     for (let i = 0; i < n; i++) {
-      const phi = ((i + off) / n) * Math.PI * 2 + (hash(seed + i * 3 + off * 7) - 0.5) * 0.25;
+      const q = (k) => hash(seed + i * 3.7 + off * 11 + k * 1.31);
+      const phi = ((i + off) / n) * Math.PI * 2 + (q(1) - 0.5) * 0.5;
       const d = unit(add([s[0] * Math.cos(phi), s[1] * Math.cos(phi)], u, Math.sin(phi) * 0.8));
+      const L = len * (0.6 + q(2) * 0.65);
+      const droop = 0.15 + q(3) * 0.5;
       petal(pc, dc, {
-        base: add(c, d, R * 0.7), dir: d, len: len * (0.85 + hash(seed + i * 5 + off) * 0.3), seed: seed + i + off * 31, col,
-        bend: (hash(seed + i * 7 + off) - 0.5) * 0.45, curl: 0.18, curlDir: [-u[0], -u[1]], edge: true, line, lineW: 0.05,
-        width: (q) => wid * Math.pow(Math.sin(Math.PI * Math.min(1, q * 1.02)), 0.75) * (1.1 - q * 0.35) + size * 0.006,
-        g0, g1, lanes: 2, rows: 1, veins: 0,
+        base: add(c, d, R * 0.75), dir: d, len: L, seed: seed + i + off * 31, col: paints[Math.floor(q(4) * paints.length)],
+        bend: (q(5) - 0.5) * 1.0, curl: droop, curlDir: rotv([-u[0], -u[1]], (q(6) - 0.5) * 1.2),
+        width: (t) => wid * (0.7 + q(7) * 0.6) * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.02)), 0.7) * (1.1 - t * 0.4) + size * 0.006,
+        g0: g0 + (q(8) - 0.5) * 0.12, g1: g1 + (q(9) - 0.5) * 0.12, lanes: 2, rows: 1, veins: 0,
       });
     }
   };
-  ring(13, 0.5, size * 0.6, size * 0.085, 0.34, 0.55);
-  ring(13, 0, size * 0.52, size * 0.08, 0.5, 0.82);
+  ring(12, 0.5, size * 0.56, size * 0.085, 0.3, 0.52);
+  ring(15, 0, size * 0.48, size * 0.075, 0.46, 0.8);
 
   // the heart
   const ang = Math.atan2(s[1], s[0]);
@@ -774,7 +780,7 @@ function sunflower(pc, dc, h) {
   for (let k = 0; k < 5; k++) {
     const q0 = (k / 5) * Math.PI * 2 + hash(seed + k * 4) * 0.4;
     const arc = Array.from({ length: 9 }, (_, i) => rim(q0 + (i / 8) * 1.6));
-    brush(pc, arc, () => R * 0.075, at(P.brown, 0.18), at(P.redLead, 0.3), seed + k * 17);
+    brush(pc, arc, () => R * 0.075, at(mixc(P.brown, P.redLead, 0.35), 0.24), at(P.redLead, 0.34), seed + k * 17);
   }
   for (let k = 0; k < 34; k++) {
     const q = (k / 34) * Math.PI * 2 + hash(seed + k * 1.9) * 0.15;

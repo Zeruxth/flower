@@ -306,10 +306,11 @@ Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wi
       bool laid = painted(c, lod(2.0)) > 0.5;
       col = laid ? raw : plantColourAt(c, pc);
       // (broken colour, as in the field: each stroke its own turn of the plane's colour)
-      col = turn(col, (r.x - 0.5) * 0.05, (r.y - 0.5) * 0.12, 1.0);
+      // (and now and then one of a neighbouring paint: his are never one mix)
+      col = turn(col, (r.x - 0.5) * 0.08 + (r3 < 0.12 ? (r3 < 0.06 ? 0.07 : -0.07) : 0.0), (r.y - 0.5) * 0.16, 1.0);
       col2 = turn(col, 0.02, 0.12, 0.95);
       // along the part, the way it grows; else along its edge
-      ang = (laid ? partAngle(c) : plantAngle(c)) + (r.x - 0.5) * 0.2;
+      ang = (laid ? partAngle(c) : plantAngle(c)) + (r.x - 0.5) * 0.35;
     } else {
       float near = nearness(c);
       // (a stroke of this layer only: one of a nearer thing does not hang over a farther)
@@ -361,7 +362,7 @@ Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wi
     float across = dot(q, vec2(-d.y, d.x));
     float L = len * sz * (0.8 + 0.4 * r.y), W = wid * mix(1.3, 1.0, sz) * (0.8 + 0.4 * r.x);
     // a curved stroke: its middle bends, and neighbours bend alike
-    float bend = ((vnoise(cb * 0.012 + float(kind)) - 0.5) * 1.2 + (r.x - 0.5) * 0.4) * (isPlant ? 0.3 : 1.0);
+    float bend = ((vnoise(cb * 0.012 + float(kind)) - 0.5) * 1.2 + (r.x - 0.5) * 0.4) * (isPlant ? 0.6 : 1.0);
     across -= bend * along * along / L;
     // a comma: blunt and full where it lands, tapering where it lifts
     float u = along / L + 0.5;                       // 0 where it lands, 1 where it lifts
@@ -371,7 +372,8 @@ Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wi
     float on = inW * inL;
     // a stroke on the plant keeps to the part it is painting (a petal, a
     // stem, a contour): his flowers are planes laid side by side, not a smear
-    if (isPlant) on *= 1.0 - smoothstep(0.1, 0.22, length(own - raw));
+    // (own < 0: past the plant's edge, where a stroke of it may run over the ground)
+    if (isPlant && own.x >= 0.0) on *= 1.0 - smoothstep(0.1, 0.22, length(own - raw));
     if (on < 0.5) continue;
     float z = hash21(key + 3.7 + float(kind));
     if (best.seed >= 0.0 && z < best.seed) continue;
@@ -436,14 +438,18 @@ void main() {
   // (what flowers.js painted is its colour planes and the way each part runs;
   // the strokes over them are the field's own brush, laid along the part, so
   // the plant and its ground are one painting)
-  if (pa > 0.5) {
-    bool laid = painted(p, lod(2.0)) > 0.5;
-    col = laid ? pl.rgb / pa : plantColourAt(p, plant(p, lod(1.5)));
-    h = 0.06 * weave;
-    vec3 own = pl.rgb / pa;
-    Stroke sp = strokeAt(bp, 1.0, own, 10.0, 34.0, 8.5, 2, 2);
-    if (sp.seed >= 0.0) { col = sp.col; h = sp.h + 0.2; }
-    h *= 0.7;
+  // Its edge is not cut: some of its strokes run on over the ground, as
+  // a painter's do, so where the two meet the paint is a little a mess.
+  bool inside = pa > 0.5;
+  if (inside || plant(p, lod(5.0)).a > 0.02) {
+    if (inside) {
+      bool laid = painted(p, lod(2.0)) > 0.5;
+      col = laid ? pl.rgb / pa : plantColourAt(p, plant(p, lod(1.5)));
+      h = 0.06 * weave;
+    }
+    Stroke sp = strokeAt(bp, 1.0, inside ? pl.rgb / pa : vec3(-1.0), 10.0, 34.0, 8.5, 2, 2);
+    if (sp.seed >= 0.0 && (inside || sp.seed > 0.5)) { col = sp.col; h = sp.h + 0.2; }
+    if (inside) h *= 0.7;
   }
 
   // the contour round what the outline still draws: a line of strong, dark
