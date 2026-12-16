@@ -576,12 +576,14 @@ const stats = new URLSearchParams(location.search).has('stats') ? (() => {
       shown = now;
       el.textContent = `${ms.toFixed(1)} ms  ${(1000 / ms).toFixed(0)} fps\n`
         + `${renderer.pw}×${renderer.ph}  scale ${(renderer.renderScale ?? 1).toFixed(2)}\n`
-        + `${renderer.gpuName || ''}`.slice(0, 180);
+        + `${chipOf(renderer.gl || renderer.scene?.gl) || renderer.gpuName || ''}`.slice(0, 180)
+        + `\nfirst frame ${firstFrameMs ?? '…'} ms`;
     },
   };
 })() : null;
 
 let frames = 0;
+let firstFrameMs = null;   // since the page was opened, for ?stats
 
 // A handle on what the loop is actually doing, for when the canvas is black and
 // nothing has thrown. window.flower.frames says whether it is running at all;
@@ -647,6 +649,7 @@ window.flower = {
 };
 
 function draw(now) {
+  if (!frames) firstFrameMs = Math.round(performance.now());
   frames++;
   const dt = Math.min(64, now - last);
   last = now;
@@ -751,6 +754,45 @@ async function boot() {
   canvas.classList.remove('warming');
   snapCameraToNow(true);
   requestAnimationFrame(frame);
+  warnIfSoftware();
+}
+
+/** The chip a WebGL context is really drawn on, as the driver names it. */
+function chipOf(gl) {
+  if (!gl) return null;
+  try {
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  } catch { return null; }
+}
+
+// A browser that has turned its graphics card off (hardware acceleration
+// unticked, a driver it does not trust, a remote session) still hands out
+// WebGL, drawn by the processor instead. Everything works and everything
+// crawls: a few frames a second, minutes to load, and the look most likely
+// blamed for it. Said once, plainly, so the machine is what gets looked at.
+const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic/i;
+function warnIfSoftware() {
+  const gl = renderer?.gl || renderer?.scene?.gl;
+  let chip = chipOf(gl);
+  if (!chip) {
+    // a Canvas 2D look has no context to ask: open one just long enough to
+    const probe = document.createElement('canvas').getContext('webgl2');
+    chip = chipOf(probe);
+    probe?.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+  if (!chip || !SOFTWARE.test(chip)) return;
+  const el = document.createElement('div');
+  el.setAttribute('role', 'status');
+  el.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:98;'
+    + 'max-width:min(560px,92vw);padding:10px 14px;border-radius:8px;cursor:pointer;'
+    + 'font:13px/1.5 ui-sans-serif,system-ui,sans-serif;color:#f2ece0;background:rgba(20,18,22,0.92)';
+  el.textContent = 'Drawn without the graphics card, so everything will be slow. '
+    + 'Turn on hardware acceleration in the browser settings and restart it.';
+  el.title = chip;
+  el.onclick = () => el.remove();
+  document.body.append(el);
+  console.warn('[flower] software rendering:', chip);
 }
 
 /** The words the ASCII look is set in, made again only when there are more. */
