@@ -69,6 +69,21 @@ function at(c, g) {
   }
   return mixc(c, P.white, Math.min(1, ((g - 0.55) / 0.45) * 0.8));
 }
+/**
+ * The line he would draw round a petal of this colour: a contrasting, darker
+ * paint, not a darker shade of it (orange round yellow, vermilion round
+ * white, a deep violet-blue round red and pink, Prussian blue round blue,
+ * violet and green).
+ */
+function lineFor(c) {
+  const mx = Math.max(...c), mn = Math.min(...c);
+  const l = (mx + mn) / 2, sat = mx - mn;
+  const h = hueOf(c);
+  if (sat < 0.25 && l > 0.6) return [0.78, 0.2, 0.12];
+  if (h > 0.06 && h < 0.2) return [0.78, 0.3, 0.06];
+  if (h <= 0.06 || h > 0.85) return [0.2, 0.1, 0.4];
+  return [0.05, 0.12, 0.29];
+}
 const css = (c, a = 1) => `rgba(${Math.round(clamp01(c[0]) * 255)},${Math.round(clamp01(c[1]) * 255)},${Math.round(clamp01(c[2]) * 255)},${a})`;
 const paint = (c, g, a = 1) => css(at(c, g), a);
 
@@ -84,8 +99,8 @@ const hueGap = (a, b) => Math.abs((((a - b) % 1) + 1.5) % 1 - 0.5);
 const FLOWER_COLOURS = {
   lily: [P.white, P.geranium, mixc(P.white, P.chrome, 0.35)],
   tulip: [P.chrome, P.redLead, P.vermilion, P.geranium],
-  iris: [mixc(P.ultramarine, P.violet, 0.4), P.violet, P.cobalt],
-  sunflower: [P.chrome, P.chromeDeep],
+  iris: [mixc(P.cobalt, P.violet, 0.35), P.violet, P.cobalt],
+  sunflower: [P.chrome, mixc(P.chrome, P.chromeDeep, 0.35)],
 };
 
 /**
@@ -218,10 +233,11 @@ function petal(pc, dc, o) {
     pc.lineWidth = len * 0.012;
     pc.stroke();
   }
-  // its edge, a darker line inside it, so one petal stands off the next
+  // its edge: a line of contrasting paint round it, so one petal stands off
+  // the next as in his irises (drawn inside the petal, the half of it that shows)
   if (o.edge) {
-    pc.strokeStyle = paint(col, o.g0 - 0.15, 0.85);
-    pc.lineWidth = len * 0.06;
+    pc.strokeStyle = css(o.line || lineFor(col), 0.92);
+    pc.lineWidth = len * (o.lineW ?? 0.07);
     pc.stroke(outline);
   }
   // its veins, from the base outwards
@@ -491,68 +507,96 @@ function iris(pc, dc, h) {
     const cl = petal(pc, dc, {
       base: c, dir: d, len: L * 1.05 * scale, seed: seed + ang, bend: 0, curl: 0.7, curlDir: down, col,
       width: (q) => L * 0.25 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(q, 0.7) * 0.98)), 0.7) * (0.5 + 0.6 * q) + L * 0.03,
-      g0: 0.22, g1: 0.55, veins: 3, veinReach: 0.45, veinG: 0.1, ruffle: 0.08,
-      veinCol: mixc(col, P.white, 0.4),
+      // (his irises are light: cobalt and violet going to white along their veins)
+      g0: 0.36, g1: 0.72, veins: 2, veinReach: 0.5, veinG: 0.8, ruffle: 0.08,
+      veinCol: mixc(col, P.white, 0.6), edge: true, lineW: 0.05,
     });
-    // the beard
-    strand(pc, null, cl.slice(1, 8), L * 0.09, paint(P.chrome, 0.6));
+    // the beard: a few small touches of chrome and white at the throat
+    for (const i of [3, 4, 5]) {
+      pc.fillStyle = paint(mixc(P.chrome, P.white, i === 5 ? 0.5 : 0.15), 0.62);
+      const a = cl[i], b = cl[i + 1];
+      ellipse(pc, a, L * 0.04, L * 0.022, Math.atan2(b[1] - a[1], b[0] - a[0]));
+      pc.fill();
+    }
   };
   const standard = (ang, g1) => petal(pc, dc, {
     base: add(c, u, L * 0.05), dir: rotv(u, ang), len: L * 0.95, seed: seed + ang * 5, col,
     bend: -ang * 0.4, curl: 0,
     width: (q) => L * 0.2 * Math.pow(Math.sin(Math.PI * Math.min(1, q)), 0.6) * (0.7 + 0.4 * q) + L * 0.02,
-    g0: 0.35, g1, veins: 1, veinReach: 0.6, veinG: 0.28, ruffle: 0.12, edge: true,
+    g0: 0.46, g1, veins: 1, veinReach: 0.6, veinG: 0.75, veinCol: mixc(col, P.white, 0.5), ruffle: 0.12, edge: true, lineW: 0.05,
   });
-  standard(-0.55, 0.66);
-  standard(0.55, 0.68);
+  standard(-0.55, 0.8);
+  standard(0.55, 0.82);
   fall(-1.55, 0.95);
   fall(1.55, 0.95);
   fall(Math.PI * 0.96, 0.55);   // the one towards us, seen short
-  standard((hash(seed) - 0.5) * 0.15, 0.8);
+  standard((hash(seed) - 0.5) * 0.15, 0.86);
 }
 
 /**
- * A sunflower: a ring of rays round a big seeded heart, seen three-quarters
- * on, the rays at the back darker than those in front; the heart brown and
- * green and ochre, as in his.
+ * A sunflower, as in his: a big heart, a dome of thick dabs, olive and
+ * green-yellow in the middle, ochre and red lead going to brown at its rim,
+ * ringed dark; round it two rings of chrome rays, those behind longer and in
+ * shadow, those in front lit, each drawn round in orange; seen three-quarters on.
  */
 function sunflower(pc, dc, h) {
   const { c, u, s, size, seed, col } = h;
-  const R = size * 0.42;
-  const n = 18;
-  const rays = [];
-  for (let i = 0; i < n; i++) {
-    const phi = (i / n) * Math.PI * 2 + hash(seed + i) * 0.2;
-    rays.push({ phi, depth: Math.sin(phi), i });
-  }
-  rays.sort((a, b) => a.depth - b.depth);
-  for (const r of rays) {
-    const d = unit(add([s[0] * Math.cos(r.phi), s[1] * Math.cos(r.phi)], u, Math.sin(r.phi) * 0.72));
-    const back = r.depth > 0.2;
-    petal(pc, dc, {
-      base: add(c, d, R * 0.6), dir: d, len: size * 0.62 * (0.85 + hash(seed + r.i * 3) * 0.3), seed: seed + r.i, col,
-      bend: (hash(seed + r.i * 7) - 0.5) * 0.5, curl: 0.12, curlDir: [-u[0], -u[1]], edge: true,
-      width: (q) => size * 0.075 * Math.pow(Math.sin(Math.PI * Math.min(1, q)), 0.6) + size * 0.01,
-      g0: back ? 0.36 : 0.48, g1: back ? 0.6 : 0.75, veins: 0,
-    });
-  }
+  const R = size * 0.3;
+  const line = lineFor(P.chrome);
+  const ring = (n, off, len, wid, g0, g1) => {
+    for (let i = 0; i < n; i++) {
+      const phi = ((i + off) / n) * Math.PI * 2 + (hash(seed + i * 3 + off * 7) - 0.5) * 0.25;
+      const d = unit(add([s[0] * Math.cos(phi), s[1] * Math.cos(phi)], u, Math.sin(phi) * 0.8));
+      petal(pc, dc, {
+        base: add(c, d, R * 0.7), dir: d, len: len * (0.85 + hash(seed + i * 5 + off) * 0.3), seed: seed + i + off * 31, col,
+        bend: (hash(seed + i * 7 + off) - 0.5) * 0.45, curl: 0.18, curlDir: [-u[0], -u[1]], edge: true, line, lineW: 0.05,
+        width: (q) => wid * Math.pow(Math.sin(Math.PI * Math.min(1, q * 1.02)), 0.75) * (1.1 - q * 0.35) + size * 0.006,
+        g0, g1, veins: 0,
+      });
+    }
+  };
+  ring(13, 0.5, size * 0.6, size * 0.085, 0.34, 0.55);
+  ring(13, 0, size * 0.52, size * 0.08, 0.5, 0.82);
+
+  // the heart
   const ang = Math.atan2(s[1], s[0]);
   const gr = pc.createRadialGradient(c[0], c[1], 0, c[0], c[1], R);
-  gr.addColorStop(0, paint(P.sap, 0.35));
-  gr.addColorStop(0.45, paint(P.brown, 0.4));
-  gr.addColorStop(1, paint(P.ochre, 0.45));
+  gr.addColorStop(0, paint(mixc(P.sap, P.chrome, 0.35), 0.5));
+  gr.addColorStop(0.5, paint(mixc(P.ochre, P.brown, 0.4), 0.42));
+  gr.addColorStop(1, paint(P.brown, 0.26));
   pc.fillStyle = gr;
-  ellipse(pc, c, R, R * 0.75, ang);
+  ellipse(pc, c, R, R * 0.8, ang);
   pc.fill();
+  // its dabs, laid round it in a spiral, each across the way round
   const golden = Math.PI * (3 - Math.sqrt(5));
-  for (let k = 0; k < 36; k++) {
-    const rr = Math.sqrt(k / 36) * R * 0.88;
+  const N = 72;
+  for (let k = 0; k < N; k++) {
+    const f = Math.sqrt((k + 0.5) / N);
+    const rr = f * R * 0.9;
     const a = k * golden;
-    const p = add(add(c, s, Math.cos(a) * rr), u, Math.sin(a) * rr * 0.75);
-    pc.fillStyle = k % 3 ? paint(P.brown, 0.2) : paint(P.ochre, 0.65);
-    ellipse(pc, p, R * 0.1, R * 0.07, a);
+    const p = add(add(c, s, Math.cos(a) * rr), u, Math.sin(a) * rr * 0.8);
+    const r = hash(seed + k * 1.31);
+    const pal = f < 0.4 ? [[P.sap, 0.5], [mixc(P.sap, P.chrome, 0.5), 0.62], [P.ochre, 0.55]]
+      : f < 0.75 ? [[P.ochre, 0.5], [P.redLead, 0.36], [P.brown, 0.32]]
+        : [[P.brown, 0.2], [P.redLead, 0.3], [P.brown, 0.34]];
+    const [pcol, g] = pal[Math.floor(r * 3)];
+    pc.fillStyle = paint(pcol, g);
+    ellipse(pc, p, R * 0.13, R * 0.075, ang + a + Math.PI / 2);
     pc.fill();
   }
+  // the light on the dome, upper left
+  pc.fillStyle = paint(P.chrome, 0.62, 0.55);
+  for (let k = 0; k < 5; k++) {
+    const a = 2.0 + (k - 2) * 0.35;
+    const p = add(add(c, s, Math.cos(a) * R * 0.55 * (hash(seed + k) * 0.5 + 0.5)), u, Math.sin(a) * R * 0.45);
+    ellipse(pc, p, R * 0.12, R * 0.06, a);
+    pc.fill();
+  }
+  // and its rim, dark
+  ellipse(pc, c, R * 0.97, R * 0.78, ang);
+  pc.strokeStyle = paint(P.brown, 0.16, 0.95);
+  pc.lineWidth = R * 0.13;
+  pc.stroke();
 }
 
 /**

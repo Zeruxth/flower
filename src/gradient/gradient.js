@@ -284,6 +284,10 @@ export class Sketch extends Renderer2D {
     const s0 = v.s(0);
     // where the world's origin is on the screen: the board's texture is pinned there
     this.anchor = [v.X(0, s0), v.Y(0, s0)];
+    // (and the one point no layer's motion moves, and the plant's scale: for
+    // a look whose strokes stay on the things they paint, near and far)
+    this.centre = [v.W / 2, v.H / 2 - v.tilt];
+    this.s0 = s0;
     const moving = this.moving.at(time * 0.001, plant, v);
     const ctx = this.ctx;
     this.drawSky(ctx, v);

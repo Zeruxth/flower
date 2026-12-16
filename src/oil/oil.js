@@ -32,7 +32,7 @@ const FLOW_ANGLE = `/**
  * on the ground they rise, leaning with a wind, upright near and flatter far.
  */
 float flowAngle(vec2 c, bool sky, float near) {
-  vec2 b = c - uAnchor;
+  vec2 b = canvasAt(c, near);
   if (sky) {
     vec2 q = b * 0.0055;
     float e = 0.35;
@@ -64,7 +64,9 @@ uniform sampler2D uLayer;   // how near each thing in the place is: 0 for the sk
 uniform sampler2D uDir;     // which way a painted flower's strokes run (doubled angle in r, g), where a > 0
 uniform vec2 uRes;
 uniform float uPx;
-uniform vec2 uAnchor;
+uniform vec2 uAnchor;   // where the world's origin is on the page, at the plant's depth
+uniform vec2 uCentre;   // the one point on the page no layer's motion moves (see gradient.js)
+uniform float uScale;   // how much bigger than when they were laid the strokes are now (the camera's zoom)
 out vec4 outColour;
 ${PALETTE_GLSL}
 
@@ -80,6 +82,18 @@ float nearness(vec2 p) {
   vec4 m = texture(uLayer, uvAt(p));
   return (floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5)) / 65535.0 * 4.0;
 }
+/**
+ * The canvas of a layer: its strokes are laid on the thing they paint and go
+ * where it goes when the camera moves (a near layer further than a far one,
+ * the sky with the horizon), so that nothing is painted afresh by a move.
+ * k is the layer's nearness (1 the plant's, 0 the sky's). Where the strokes
+ * were laid every layer's canvas is one (uAnchor is set so: see
+ * canvasUniforms), so a field of many strips has no seams between them;
+ * they part only as far as the camera has since moved them apart.
+ */
+vec2 anchorOf(float k) { return uCentre + k * (uAnchor - uCentre); }
+vec2 canvasAt(vec2 p, float k) { return (p - anchorOf(k)) / uScale; }
+vec2 pageAt(vec2 b, float k) { return b * uScale + anchorOf(k); }
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -256,7 +270,7 @@ float paintedAngle(vec2 c) {
  * plant. (A stroke may be up to three cells long: the 3x3 of cells round b
  * is all that is looked at.)
  */
-Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind, int per) {
+Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wid, int kind, int per) {
   bool isPlant = kind == 2;
   Stroke best = Stroke(vec3(0.0), 0.0, -1.0);
   vec2 g = floor(b / cellPx);
@@ -267,9 +281,9 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind, int per) {
     vec2 r = hash22(key + float(kind) * 91.0);
     float r3 = hash21(key + float(kind) * 13.0 + 2.9);
     vec2 cb = (cell + r) * cellPx;     // on the canvas
-    vec2 c = cb + uAnchor;             // on the page
+    vec2 c = pageAt(cb, layer);        // on the page
     float ang;
-    vec3 col, col2;
+    vec3 col, col2, raw = vec3(0.0);
     bool sky = false;
     float sz = 1.0;    // a stroke's length, as a part of the full one
     if (isPlant) {
@@ -278,9 +292,11 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind, int per) {
       vec4 pc = plant(c, lod(2.0));
       // (low enough that a stem's strokes land on it too: it is painted, not drawn)
       if (pc.a < 0.3) continue;
+      raw = pc.rgb / pc.a;
       col = plantColourAt(c, pc);
-      col = turn(col, (r.x - 0.5) * 0.06, (r.y - 0.5) * 0.2, 1.1);
-      col2 = turn(col, 0.03, 0.2, 0.85);
+      // (a plane of one colour, as his petals are: little turned, a little lighter or darker)
+      col = turn(col, (r.x - 0.5) * 0.03, (r.y - 0.5) * 0.1, 1.08);
+      col2 = turn(col, 0.02, 0.12, 0.9);
       // a painted flower's strokes run along its petals; else a petal is
       // painted from its heart outwards, a stem and a leaf along their length
       float pa0 = paintedAngle(c);
@@ -288,12 +304,13 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind, int per) {
         : plantAngle(c) + (r.x - 0.5) * 0.3;
     } else {
       float near = nearness(c);
+      // (a stroke of this layer only: one of a nearer thing does not hang over a farther)
       sky = near < 0.0005;
       vec3 w = world(c, lod(kind == 1 ? 1.5 : 4.0));
       if (kind == 1) {
         // a scatter of strokes everywhere, and every one where there is detail
-        bool detail = length(w - world(c, lod(5.0))) > 0.2;
-        if (!detail && r3 > 0.5) continue;
+        bool detail = length(w - world(c, lod(5.0))) > 0.2 && near >= 0.0005;
+        if (!detail && r3 > (near < 0.0005 ? 0.3 : 0.5)) continue;
       }
       // the darks and lights pulled apart: a painting, not a wash
       float t = clamp((luma(w) - 0.5) * 1.3 + 0.48, 0.0, 0.92);
@@ -308,14 +325,16 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind, int per) {
         col = mix(col, ac, 0.3);
       }
       // broken colour: each stroke its own turn of the area's colour, lighter or darker
-      float dh = (r.x - 0.5) * (sky ? 0.06 : 0.07);
-      float dl = (r.y - 0.5) * (kind == 1 ? 0.2 : 0.12) + (sky ? 0.04 : 0.0);
-      col = turn(col, dh, dl, 1.15);
+      // (quieter in the sky than on the ground: the swirl is in the strokes'
+      // run, not in each one being another colour)
+      float dh = (r.x - 0.5) * (sky ? 0.05 : 0.05);
+      float dl = (r.y - 0.5) * (sky ? (kind == 1 ? 0.16 : 0.11) : (kind == 1 ? 0.14 : 0.08)) + (sky ? 0.03 : 0.0);
+      col = turn(col, dh, dl, sky ? 1.15 : 1.1);
       // a stroke of the complement, now and then, on the ground
       if (kind == 1 && !sky && r3 < 0.015) col = mix(col, pigmentAt(fract(rgb2hsl(col).x + 0.5)), 0.7);
       // the sky's paint is cut with white
-      if (sky && kind == 1 && r3 > 0.3 && r3 < 0.42 && luma(w) > 0.45) col = mix(col, vec3(0.97, 0.95, 0.88), 0.7);
-      col2 = turn(col, -dh * 0.8 + 0.03, 0.14, 0.95);
+      if (sky && kind == 1 && r3 > 0.3 && r3 < 0.42 && luma(w) > 0.45) col = mix(col, vec3(0.97, 0.95, 0.88), 0.6);
+      col2 = turn(col, -dh * 0.8 + 0.02, sky ? 0.07 : 0.12, 0.95);
       // (the flow pass sees shapes, not specks: a dab on a trunk runs up it,
       // one on a flower in the grass with the grass)
       ang = worldAngle(c) + (r.y - 0.5) * (kind == 1 ? 0.3 : 0.2);
@@ -334,6 +353,9 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind, int per) {
     float inW = smoothstep(halfW, halfW - 1.0, abs(across));
     float inL = smoothstep(0.0, 0.05, u) * smoothstep(1.0, 0.93 - 0.1 * vnoise(vec2(across * 0.7, r.y * 40.0)), u);
     float on = inW * inL;
+    // a stroke on the plant keeps to the part it is painting (a petal, a
+    // stem, a contour): his flowers are planes laid side by side, not a smear
+    if (isPlant) on *= 1.0 - smoothstep(0.1, 0.22, length(own - raw));
     if (on < 0.5) continue;
     float z = hash21(key + 3.7 + float(kind));
     if (best.seed >= 0.0 && z < best.seed) continue;
@@ -354,64 +376,81 @@ Stroke strokeAt(vec2 b, float cellPx, float len, float wid, int kind, int per) {
 
 void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
-  vec2 b = p - uAnchor;     // on the canvas itself: its weave and strokes move with it
+  float k = nearness(p);
+  vec2 bw = canvasAt(p, k);      // the canvas of the thing here: its strokes go where it goes
+  vec2 bp = canvasAt(p, 1.0);    // the plant's
 
-  // the canvas, under a dark, warm underpainting that shows between strokes
-  float weave = (sin(b.x * 2.4) * sin(b.y * 2.4)) * 0.5 + 0.5;
-  vec3 wu = world(p, lod(9.0));
-  vec3 under = turn(vg(wu, luma(wu)), 0.03, -0.12, 1.0);
-  vec3 col = under * (0.9 + 0.1 * weave);
+  // the ground of it all: the place's own colour, a little deeper, which
+  // shows where no stroke lands (not a dark one: it broke the sky into
+  // speckle, louder than the flower)
+  float weave = (sin(bw.x * 2.4) * sin(bw.y * 2.4)) * 0.5 + 0.5;
+  vec3 wu = world(p, lod(5.0));
+  vec3 under = turn(vg(wu, clamp((luma(wu) - 0.5) * 1.3 + 0.48, 0.0, 0.92)), 0.0, -0.06, 1.0);
+  vec3 col = under * (0.95 + 0.05 * weave);
   float h = 0.06 * weave;
 
   // long strokes, two to a cell, then the broken colour over them
-  Stroke s = strokeAt(b, 22.0, 56.0, 14.0, 0, 2);
+  Stroke s = strokeAt(bw, k, vec3(0.0), 22.0, 56.0, 14.0, 0, 2);
   if (s.seed >= 0.0) { col = s.col; h = s.h; }
-  Stroke s2 = strokeAt(b + 5.0, 14.0, 36.0, 8.5, 1, 1);
+  Stroke s2 = strokeAt(bw, k, vec3(0.0), 14.0, 36.0, 8.5, 1, 1);
   if (s2.seed >= 0.0) { col = s2.col; h = s2.h + 0.2; }
+  // (the field's paint is thinner than the flower's: the thick paint is where the eye should go)
+  h *= 0.55;
 
-  // the plant's shadow on the ground, away from the light: a deeper, cooler colour
+  // Round the plant the field is quieter, and turned against it: deeper
+  // behind a light flower, lighter behind a dark one, where the two would
+  // otherwise be one value (a painter's counterchange: his irises stand dark
+  // off a light ground, his almond blossom light off a deeper one).
   vec4 pl = plant(p, lod(1.0));
   float pa = pl.a;
-  float shadowOf = plant(p - vec2(9.0, 12.0), lod(6.0)).a;
-  col = mix(col, turn(col, 0.06, -0.24, 1.15), smoothstep(0.05, 0.5, shadowOf) * 0.7 * (1.0 - pa));
-
-  // the plant, last, in the same hand as the rest: on a ground of its own
-  // colour, its edge ragged, the bristles' furrows running along it; then
-  // strokes as broad as the field's, which run past its edge as a brush does
-  float ragged = 0.5 + (vnoise(b * 0.35) - 0.5) * 0.5;
-  if (pa > ragged) {
-    col = plantColourAt(p, plant(p, lod(2.0)));
-    float a0 = paintedAngle(p);
-    float an = a0 < 100.0 ? a0 : plantAngle(p);
-    vec2 dd = vec2(cos(an), sin(an));
-    float acr = dot(b, vec2(-dd.y, dd.x)), alo = dot(b, dd);
-    float fur = 0.5 + 0.5 * sin(acr * 1.1 + vnoise(vec2(alo * 0.05, acr * 0.2)) * 3.0);
-    col *= 0.9 + 0.14 * fur;
-    h = 0.55 + 0.3 * fur;
+  vec4 pw = plant(p, lod(30.0));
+  float around = smoothstep(0.01, 0.18, pw.a) * (1.0 - smoothstep(0.2, 0.6, pa));
+  if (around > 0.0) {
+    vec3 pcol = pw.rgb / max(pw.a, 1e-3);
+    col = mix(col, under, 0.35 * around);
+    float lp = luma(pcol), lb = luma(col);
+    float alike = 1.0 - smoothstep(0.08, 0.35, abs(lp - lb));
+    col = turn(col, 0.0, (lp > lb - 0.05 ? -0.13 : 0.12) * alike * around, 1.0);
   }
-  // (only near the plant: the rest of the page need not look)
-  if (plant(p, lod(12.0)).a > 0.002) {
-    Stroke sp = strokeAt(b, 9.0, 22.0, 7.0, 2, 2);
+
+  // the plant's shadow on the ground, away from the light: a deeper, cooler colour
+  float shadowOf = plant(p - vec2(9.0, 12.0), lod(6.0)).a;
+  // (on the ground only: a shadow on the sky made a flower a sticker)
+  col = mix(col, turn(col, 0.06, -0.24, 1.15), smoothstep(0.05, 0.5, shadowOf) * 0.7 * (1.0 - pa) * (k > 0.0005 ? 1.0 : 0.0));
+
+  // the plant, last: a ground of its own colour, then its strokes, each
+  // laid along the part it paints and kept to it
+  if (pa > 0.5) {
+    col = plantColourAt(p, plant(p, lod(1.5)));
+    h = 0.55;
+    vec3 own = pl.rgb / pa;
+    Stroke sp = strokeAt(bp, 1.0, own, 8.0, 26.0, 6.5, 2, 2);
     if (sp.seed >= 0.0) {
       vec3 pc = sp.col;
-      col = clamp(pc + (pc - vec3(luma(pc))) * 0.15, 0.0, 1.0);
-      h = sp.h + 0.5;
+      col = clamp(pc + (pc - vec3(luma(pc))) * 0.12, 0.0, 1.0);
+      h = sp.h + 0.6;
     }
   }
 
-  // the contour: a thin, broken line of strong colour drawn round the
-  // plant, as the red round the white lilies and the orange round the tulips
-  float soft = plant(p, lod(2.5)).a;
-  float edge = smoothstep(0.1, 0.3, soft) * (1.0 - smoothstep(0.3, 0.55, pa));
-  float broken = smoothstep(0.3, 0.5, vnoise(b * 0.06));
-  if (edge * broken > 0.45) {
-    // (vermilion round a light flower, Prussian blue round a dark one)
-    vec4 near = plant(p, lod(3.0));
-    vec3 lineBy = near.rgb / max(near.a, 1e-3);
-    vec3 line = luma(lineBy) > 0.55 ? vec3(0.78, 0.2, 0.12) : vec3(0.08, 0.16, 0.34);
-    float k = smoothstep(0.45, 0.75, edge * broken);
-    col = mix(col, line, k * 0.8);
-    h = max(h, 0.8 * k + 0.4);
+  // the contour: a line of strong, dark colour drawn round the plant, as he
+  // drew round irises and vases after the Japanese prints; orange round a
+  // yellow flower, vermilion round a white one, Prussian blue round the dark
+  float soft = plant(p, lod(3.0)).a;
+  float edge = smoothstep(0.08, 0.3, soft) * (1.0 - smoothstep(0.35, 0.6, pa));
+  float broken = smoothstep(0.1, 0.28, vnoise(bp * 0.05));
+  float e = edge * broken;
+  if (e > 0.4) {
+    // (judged by the body of what it goes round, not its own edge, which is darker)
+    vec4 near = plant(p, lod(9.0));
+    vec3 nb = near.rgb / max(near.a, 1e-3);
+    vec3 hs = rgb2hsl(nb);
+    bool warm = hs.x < 0.2 || hs.x > 0.88;
+    vec3 line = luma(nb) > 0.45
+      ? (hs.y > 0.35 && warm ? vec3(0.8, 0.3, 0.05) : vec3(0.78, 0.2, 0.12))
+      : (warm ? vec3(0.16, 0.1, 0.38) : vec3(0.05, 0.12, 0.29));
+    float kk = smoothstep(0.4, 0.7, e);
+    col = mix(col, line, kk * 0.9);
+    h = max(h, 0.7 * kk + 0.45);
   }
 
   // the light, from the upper left, across the paint's relief
@@ -434,7 +473,30 @@ void main() {
 }`;
 
 export class RendererOil extends SketchPass {
-  uniforms(gl, U) { gl.uniform1i(U('uFlow'), 4); }
+  uniforms(gl, U) {
+    gl.uniform1i(U('uFlow'), 4);
+    this.canvasUniforms(gl, U);
+  }
+
+  /**
+   * Where each layer's canvas is (see anchorOf in the shader). The strokes
+   * are laid at a scale and grow and shrink with the camera's zoom while it
+   * stays within a quarter of that; past it they are laid afresh at the new
+   * one, so a stroke is never far from its own size.
+   */
+  canvasUniforms(gl, U) {
+    const sk = this.sketch;
+    const s0 = sk.s0 || 1;
+    const an = sk.anchor || [0, 0], ce = sk.centre || [0, 0];
+    // (how far the plant's depth is from the still point: the parallax a camera move gives each layer)
+    const d = [an[0] - ce[0], an[1] - ce[1]];
+    if (!this.laidAt || s0 / this.laidAt > 1.25 || s0 / this.laidAt < 0.8) { this.laidAt = s0; this.laidD = d; }
+    const k = s0 / this.laidAt;
+    // the plant's canvas: where it was when laid, carried with it since
+    gl.uniform2f(U('uAnchor'), ce[0] + d[0] - this.laidD[0] * k, ce[1] + d[1] - this.laidD[1] * k);
+    gl.uniform2f(U('uCentre'), ce[0], ce[1]);
+    gl.uniform1f(U('uScale'), k);
+  }
 
   prepass(gl) {
     const fw = Math.max(1, Math.ceil(this.pw / 6)), fh = Math.max(1, Math.ceil(this.ph / 6));
@@ -454,8 +516,7 @@ export class RendererOil extends SketchPass {
     gl.uniform2f(U('uRes'), this.pw, this.ph);
     gl.uniform1f(U('uPx'), this.dpr);
     gl.uniform2f(U('uFlowRes'), fw, fh);
-    const an = (this.pinTexture && this.sketch.anchor) || [0, 0];
-    gl.uniform2f(U('uAnchor'), an[0], an[1]);
+    this.canvasUniforms(gl, U);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     const a = gl.getAttribLocation(this.flowProg, 'aPos');
     gl.enableVertexAttribArray(a);
