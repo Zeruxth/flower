@@ -19,12 +19,13 @@
 // base and the lighter over them to its tip, those on the side away from the
 // light deeper, its shadows going blue rather than grey. A leaf is long
 // strokes from where it leaves the stem to its point; a stem, strokes along
-// it, their ends staggered; a sunflower's heart, dabs round it. Every stroke
-// is a loaded brush: one colour with a streak of another dragged through it,
-// the bristles' furrows along it and its ridge catching the light. Being laid
-// on the parts, in the plant's own lengths, they go where it goes and grow
-// as it grows. What is painted here is marked on a second sheet (the oil's
-// own strokes are kept for whatever the outline still draws).
+// it, their ends staggered; a sunflower's heart, dabs round it. These lay
+// the planes of colour, with ragged edges; each also writes, to a second
+// sheet, the way it runs, and the oil's own brush (the same as the field's,
+// so plant and ground are one painting) is laid over them along the part.
+// Being laid on the parts, in the plant's own lengths, they go where it goes
+// and grow as it grows. (What the outline still draws has no direction
+// there: the oil's brush follows its edge instead.)
 
 import { clamp01 } from '../rng.js';
 import { STEM_DRAWN } from '../gl/scene.js';
@@ -158,40 +159,42 @@ const rotv = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin
 const unit = (v) => { const l = Math.hypot(v[0], v[1]) || 1; return [v[0] / l, v[1] / l]; };
 // the light comes from the upper left: in the world (y up), towards -x, +y
 const LIGHT = unit([-0.6, 0.8]);
-const DARK = [0.04, 0.06, 0.2];
+
+/** A direction in the world (y up) as the direction map keeps it: the doubled angle on the page (y down). */
+function dirColour(dx, dy) {
+  const a = Math.atan2(-dy, dx);
+  return `rgb(${Math.round((0.5 + 0.5 * Math.cos(2 * a)) * 255)},${Math.round((0.5 + 0.5 * Math.sin(2 * a)) * 255)},0)`;
+}
 
 /**
- * The sheet of the paint's height, while the plant is being painted (the
- * mask sheet's red: see paintPlant). Every stroke adds its body to it, so
- * where strokes are laid over strokes the paint stands thicker.
+ * The direction map, while the plant is being painted (see paintPlant):
+ * every stroke writes the way it runs there, so that the oil's own strokes,
+ * the same brush as the field's, are laid over it the same way.
  */
-let relief = null;
+let dirs = null;
 
 /**
  * One stroke of a loaded brush along `pts` (a line in the world, the way the
  * form runs), `w(t)` either side of it at t (0 where it lands, 1 where it
- * lifts): blunt and full where it lands, tapering where it lifts. One colour,
- * `col`, with a streak of `col2` dragged down it, the bristles' furrows along
- * it, and its ridge catching the light on the side that faces it, its other
- * side in its shadow. (The detail is left off a stroke too small on the
- * page to show it.) A stroke that runs on past the end of the thing it
- * paints (`ends`: [its start, its end]) is cut there, not tapered. `body0`
- * scales how much its paint stands up.
+ * lifts): blunt where it lands, tapering where it lifts, its edges ragged,
+ * the paint giving out into a few dry streaks at its end. One colour, `col`
+ * (`col2` and `seed` vary it). This is the plane of colour the stroke lays;
+ * the oil's brush paints over it the way it runs (see dirs). A stroke that
+ * runs on past the end of the thing it paints (`ends`: [its start, its
+ * end]) is cut there, not tapered.
  */
-function brush(ctx, pts, w, col, col2, seed, ends = null, body0 = 1) {
+function brush(ctx, pts, w, col, col2, seed, ends = null) {
   const n = pts.length - 1;
   if (n < 1) return;
   const m = ctx.getTransform();
   const px = Math.hypot(m.a, m.b);
   const nrm = [], hw = [];
-  let ax = 0, ay = 0, mean = 0;
+  let mean = 0;
   for (let i = 0; i <= n; i++) {
     const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n, i + 1)];
     const tg = unit([b[0] - a[0], b[1] - a[1]]);
     nrm.push([-tg[1], tg[0]]);
-    ax -= tg[1]; ay += tg[0];
     const t = i / n;
-    // (a stroke cut off by the end of what it paints goes on full: `ends`, [at its start, at its end])
     const land = ends?.[0] ? 1 : Math.min(1, 0.62 + t * 5);
     const lift = ends?.[1] ? 1 : 1 - 0.62 * Math.pow(Math.max(0, (t - 0.5) / 0.5), 1.6);
     const h = w(t) * land * lift;
@@ -199,76 +202,39 @@ function brush(ctx, pts, w, col, col2, seed, ends = null, body0 = 1) {
     mean += h / (n + 1);
   }
   const r = (k) => hash(seed * 1.37 + k * 7.31);
-  // its two edges ragged, each its own way, as a brush's are
   const rag = (f, i) => 1 + (hash(seed * 2.07 + i * 1.73 + (f > 0 ? 0 : 50)) - 0.5) * 0.32;
   const off = (f, i) => {
     const k = hw[i] * f * (Math.abs(f) > 0.95 ? rag(f, i) : 1);
     return [pts[i][0] + nrm[i][0] * k, pts[i][1] + nrm[i][1] * k];
   };
   const wide = mean * 2 * px;
-  // where it lifts, the paint gives out and the bristles show: the body ends
-  // short of the stroke's end and its last part is a few dry streaks
   const dry = !ends?.[1] && wide > 4 && n >= 4;
   const cut = dry ? Math.round(n * (0.7 + r(9) * 0.14)) : n;
   const body = new Path2D();
   for (let i = 0; i <= cut; i++) { const q = off(1, i); if (i) body.lineTo(q[0], q[1]); else body.moveTo(q[0], q[1]); }
   for (let i = cut; i >= 0; i--) { const q = off(-1, i); body.lineTo(q[0], q[1]); }
   body.closePath();
-  ctx.fillStyle = css(col);
+  ctx.fillStyle = css(mixc(col, col2, r(1) * 0.25));
   ctx.fill(body);
-  if (wide < 2.5) return;
-  if (relief) {
-    // its body in the paint's height: a layer of paint, thicker for a
-    // loaded brush; the paint pushed up along its two sides; the bristles'
-    // ridges down it; and piled where it landed
-    const R = relief;
-    const load = (0.75 + r(20) * 0.5) * body0;
-    const ridge = (f, i0, i1, width, v) => {
-      if (i1 <= i0) return;
-      R.beginPath();
-      for (let i = i0; i <= i1; i++) { const q = off(f, i); if (i > i0) R.lineTo(q[0], q[1]); else R.moveTo(q[0], q[1]); }
-      R.lineWidth = Math.max(0.8 / px, width);
-      R.strokeStyle = `rgb(${Math.round(v * load)},0,0)`;
-      R.stroke();
-    };
-    R.save();
-    R.globalCompositeOperation = 'lighter';
-    R.lineCap = 'round';
-    R.lineJoin = 'round';
-    R.fillStyle = `rgb(${Math.round(34 * load)},0,0)`;
-    R.fill(body);
-    ridge(0.82, 0, cut, mean * 0.3, 18);
-    ridge(-0.82, 0, cut, mean * 0.3, 18);
-    for (let k = 0; k < 3; k++) ridge(-0.42 + k * 0.42 + (r(30 + k) - 0.5) * 0.15, 1, cut - 1, mean * 0.14, 10);
-    if (!ends?.[0]) ridge(0, 0, Math.min(cut, Math.max(1, Math.round(n * 0.1))), mean * 0.9, 22);
-    if (dry) for (let k = 0; k < 3; k++) ridge(-0.6 + k * 0.6, cut - 1, n - Math.floor(r(13 + k) * n * 0.2), mean * 0.3, 22);
-    R.restore();
-  }
-  const line = (f, i0, i1, width, colour) => {
-    if (i1 <= i0) return;
-    ctx.beginPath();
-    for (let i = i0; i <= i1; i++) { const q = off(f, i); if (i > i0) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
-    ctx.lineWidth = Math.max(0.7 / px, width);
-    ctx.strokeStyle = colour;
-    ctx.stroke();
-  };
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
   if (dry) {
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = css(col);
+    ctx.lineWidth = Math.max(0.7 / px, mean * 0.34);
     for (let k = 0; k < 3; k++) {
-      line(-0.6 + k * 0.6 + (r(10 + k) - 0.5) * 0.2, cut - 1, n - Math.floor(r(13 + k) * n * 0.2), mean * 0.34, css(col));
+      const f = -0.6 + k * 0.6 + (r(10 + k) - 0.5) * 0.2;
+      ctx.beginPath();
+      for (let i = cut - 1; i <= n - Math.floor(r(13 + k) * n * 0.2); i++) { const q = off(f, i); if (i > cut - 1) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+      ctx.stroke();
     }
   }
-  // the second colour, dragged through it
-  line(-0.35 + r(1) * 0.7, Math.floor(n * r(2) * 0.35), n - 1 - Math.floor(n * r(3) * 0.3), mean * 0.42, css(col2, 0.8));
-  // the bristles' furrows
-  if (wide > 8) {
-    for (let k = 0; k < 2; k++) line(-0.45 + k * 0.8 + (r(4 + k) - 0.5) * 0.2, Math.floor(n * 0.1), n - 1, mean * 0.07, css(mixc(col, DARK, 0.3), 0.2));
+  if (dirs) {
+    dirs.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      dirs.strokeStyle = dirColour(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+      dirs.lineWidth = Math.max(hw[i], hw[i + 1]) * 2;
+      dirs.beginPath(); dirs.moveTo(pts[i][0], pts[i][1]); dirs.lineTo(pts[i + 1][0], pts[i + 1][1]); dirs.stroke();
+    }
   }
-  // the ridge in the light, and the side in its shadow
-  const lit = ax * LIGHT[0] + ay * LIGHT[1] > 0 ? 1 : -1;
-  line(0.74 * lit, 0, n - 1, mean * 0.17, css(mixc(col, P.white, 0.42), 0.7));
-  line(-0.8 * lit, 1, n, mean * 0.13, css(mixc(col, DARK, 0.4), 0.45));
 }
 
 /**
@@ -336,8 +302,8 @@ function petal(pc, dc, o) {
   for (let i = 1; i <= N; i++) outline.lineTo(left[i][0], left[i][1]);
   for (let i = N; i >= 0; i--) outline.lineTo(right[i][0], right[i][1]);
   outline.closePath();
-  // (marked, and its paint begun: what was under it is under it now)
-  if (dc) { dc.fillStyle = '#000'; dc.fill(outline); }
+  // (marked, running from its base to its tip; its strokes say more closely)
+  if (dc) { dc.fillStyle = dirColour(dir[0], dir[1]); dc.fill(outline); }
 
   // a point in a lane across it (f: -1 its right edge, 1 its left) at t along it
   const lane = (f, t) => {
@@ -457,7 +423,16 @@ function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both') {
   // (`pass`: a stem of many segments lays the ground of them all before the
   // strokes of any, or the ground of one covered the end of the last)
   if (pass !== 'strokes') {
-    if (dc) run(dc, 1.1, '#000');
+    if (dc) {
+      // (the way it runs, a few points at a time)
+      dc.lineCap = 'round';
+      for (let i = 0; i < n; i += STEP) {
+        const j = Math.min(n, i + STEP);
+        dc.strokeStyle = dirColour(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]);
+        dc.lineWidth = w(i) * 2.2;
+        dc.beginPath(); dc.moveTo(pts[i][0], pts[i][1]); dc.lineTo(pts[j][0], pts[j][1]); dc.stroke();
+      }
+    }
     run(pc, 0.8, paint(col, 0.3));
     if (pass === 'ground') return;
   }
@@ -497,7 +472,7 @@ function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both') {
       const sc = lit > 0 ? mixc(col, P.chrome, 0.3 * lit) : mixc(col, P.prussian, -0.3 * lit);
       const line = ids.map((i) => add(pts[i], nrm[i], w(i) * f));
       brush(pc, line, (u) => w(ids[Math.min(ids.length - 1, Math.round(u * (ids.length - 1)))]) * 0.44,
-        vary(at(sc, g), seed + q + f, 0.1), at(sc, g + 0.18), seed + q * 7 + f * 3, ends, 0.55);
+        vary(at(sc, g), seed + q + f, 0.1), at(sc, g + 0.18), seed + q * 7 + f * 3, ends);
     }
   }
   // the dark line down its shadow side: strokes with gaps between, not a
@@ -517,7 +492,7 @@ function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both') {
 
 /** A thin line (a filament, a stalk), one colour. */
 function strand(pc, dc, pts, w, colour) {
-  for (const [ctx, style, k] of [[dc, 'rgb(60,0,0)', 1.4], [pc, colour, 1]]) {
+  for (const [ctx, style, k] of [[dc, dirColour(pts[pts.length - 1][0] - pts[0][0], pts[pts.length - 1][1] - pts[0][1]), 1.4], [pc, colour, 1]]) {
     if (!ctx) continue;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -765,7 +740,7 @@ function sunflower(pc, dc, h) {
   pc.fill();
   if (dc) {
     ellipse(dc, c, R, R * 0.8, ang);
-    dc.fillStyle = 'rgb(20,0,0)';
+    dc.fillStyle = dirColour(s[0], s[1]);
     dc.fill();
   }
   // its dabs, laid round it in a spiral, each across the way round
@@ -849,7 +824,7 @@ export function paintPlant(pc, dc, uc, plant, v, reveal, scale = 1.5, lean = 0.1
   v.at(pc, 0);
   v.at(dc, 0);
   v.at(uc, 0);
-  relief = dc;
+  dirs = dc;
   const flowers = [];
   const stems = [];
   const blades = [];
@@ -906,5 +881,5 @@ export function paintPlant(pc, dc, uc, plant, v, reveal, scale = 1.5, lean = 0.1
     const c = stalk[stalk.length - 1];
     PAINTERS[f.kind](pc, dc, { c, u: f.u, s: f.s, size: f.size, seed: f.seed, col: flowerColour(f.kind, lean, f.seed) });
   }
-  relief = null;
+  dirs = null;
 }

@@ -17,9 +17,10 @@
 //     brush carries a streak of a second, lighter colour along its length.
 //     Here and there a stroke of the complement is dropped in (orange in a
 //     field of blue irises, yellow in green wheat).
-//   - The plant is painted part by part (flowers.js), each in strokes laid
-//     along it the way it grows: a petal from its base to its tip, a leaf
-//     from the stem to its point, a stem along its length. Its parts are
+//   - The plant is laid part by part (flowers.js), its planes of colour
+//     and the way each part grows: a petal from its base to its tip, a leaf
+//     from the stem to its point, a stem along its length. It is painted
+//     with the field's own brush, laid that way, so the two are one picture. Its parts are
 //     drawn round in contrasting paint, as he outlined irises and vases after
 //     the Japanese prints. It is not shaded onto the ground behind it: it
 //     stands off it by colour and contour, on a calmer patch of the field.
@@ -64,7 +65,7 @@ precision highp float;
 uniform sampler2D uWorld;
 uniform sampler2D uPlant;   // premultiplied
 uniform sampler2D uLayer;   // how near each thing in the place is: 0 for the sky
-uniform sampler2D uDir;     // where flowers.js painted the plant itself, stroke by stroke (a)
+uniform sampler2D uDir;     // which way the plant's parts run (a doubled angle in r, g), where flowers.js painted them (a)
 uniform vec2 uRes;
 uniform float uPx;
 uniform vec2 uAnchor;   // where the world's origin is on the page, at the plant's depth
@@ -260,8 +261,12 @@ vec3 plantColourAt(vec2 c, vec4 pc) {
 }
 /** How much of the plant here flowers.js painted itself, stroke by stroke (seen at a size l). */
 float painted(vec2 c, float l) { return textureLod(uDir, uvAt(c), l).a; }
-/** How thick its paint stands at c (flowers.js: every stroke adds its body). */
-float paintHeight(vec2 c, float l) { return textureLod(uDir, uvAt(c), l).r; }
+/** Which way the part of the plant at c runs, as flowers.js laid it: a petal from its base to its tip, a leaf and a stem along their length. */
+float partAngle(vec2 c) {
+  vec4 d = textureLod(uDir, uvAt(c), lod(1.0));
+  vec2 q = d.rg / max(d.a, 1e-3) * 2.0 - 1.0;
+  return atan(q.y, q.x) * 0.5;
+}
 
 /**
  * The topmost stroke over b (a point on the canvas, p - uAnchor), from a
@@ -296,12 +301,15 @@ Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wi
       // (low enough that a stem's strokes land on it too: it is painted, not drawn)
       if (pc.a < 0.3) continue;
       raw = pc.rgb / pc.a;
-      col = plantColourAt(c, pc);
-      // (a plane of one colour, as his petals are: little turned, a little lighter or darker)
-      col = turn(col, (r.x - 0.5) * 0.03, (r.y - 0.5) * 0.1, 1.08);
-      col2 = turn(col, 0.02, 0.12, 0.9);
-      // (along the edge of the part)
-      ang = plantAngle(c) + (r.x - 0.5) * 0.3;
+      // what flowers.js painted is already modelled, plane by plane; the rest
+      // (what the outline draws) is turned to the light here
+      bool laid = painted(c, lod(2.0)) > 0.5;
+      col = laid ? raw : plantColourAt(c, pc);
+      // (broken colour, as in the field: each stroke its own turn of the plane's colour)
+      col = turn(col, (r.x - 0.5) * 0.05, (r.y - 0.5) * 0.12, 1.0);
+      col2 = turn(col, 0.02, 0.12, 0.95);
+      // along the part, the way it grows; else along its edge
+      ang = (laid ? partAngle(c) : plantAngle(c)) + (r.x - 0.5) * 0.2;
     } else {
       float near = nearness(c);
       // (a stroke of this layer only: one of a nearer thing does not hang over a farther)
@@ -425,37 +433,17 @@ void main() {
   // contour, not by a shade behind them.)
   vec4 pl = plant(p, lod(1.0));
   float pa = pl.a;
-  float done = painted(p, lod(2.0));
-  if (pa > 0.5 && done < 0.5) {
-    // what the outline still draws: a ground of its colour, then strokes along it
-    col = plantColourAt(p, plant(p, lod(1.5)));
-    h = 0.55;
+  // (what flowers.js painted is its colour planes and the way each part runs;
+  // the strokes over them are the field's own brush, laid along the part, so
+  // the plant and its ground are one painting)
+  if (pa > 0.5) {
+    bool laid = painted(p, lod(2.0)) > 0.5;
+    col = laid ? pl.rgb / pa : plantColourAt(p, plant(p, lod(1.5)));
+    h = 0.06 * weave;
     vec3 own = pl.rgb / pa;
-    Stroke sp = strokeAt(bp, 1.0, own, 8.0, 26.0, 6.5, 2, 2);
-    if (sp.seed >= 0.0) {
-      vec3 pc = sp.col;
-      col = clamp(pc + (pc - vec3(luma(pc))) * 0.12, 0.0, 1.0);
-      h = sp.h + 0.6;
-    }
-  }
-  // (its paint's own relief, for the light below: the slope of its height,
-  // the hollows between its strokes, and the shadow a ridge casts)
-  vec2 plantSlope = vec2(0.0);
-  float thick = 0.0, hollow = 0.0, ridgeShade = 0.0;
-  if (done >= 0.5) {
-    vec4 f0 = plant(p, 0.0);
-    float a = smoothstep(0.3, 0.7, f0.a);
-    vec3 pc = f0.rgb / max(f0.a, 1e-3);
-    col = mix(col, pc, a);
-    h = mix(h, 0.8, a);
-    float e = 1.0 / uPx;
-    float H0 = paintHeight(p, 0.0);
-    float hx = paintHeight(p + vec2(e, 0.0), 0.0) - paintHeight(p - vec2(e, 0.0), 0.0);
-    float hy = paintHeight(p - vec2(0.0, e), 0.0) - paintHeight(p + vec2(0.0, e), 0.0);
-    plantSlope = vec2(hx, hy) / (2.0 * e) * 5.0;
-    thick = a;
-    hollow = clamp((H0 - paintHeight(p, lod(5.0))) * 2.5, -0.22, 0.12);
-    ridgeShade = smoothstep(0.03, 0.14, paintHeight(p + vec2(-1.6, -1.9), lod(1.0)) - H0);
+    Stroke sp = strokeAt(bp, 1.0, own, 10.0, 34.0, 8.5, 2, 2);
+    if (sp.seed >= 0.0) { col = sp.col; h = sp.h + 0.2; }
+    h *= 0.7;
   }
 
   // the contour round what the outline still draws: a line of strong, dark
@@ -481,16 +469,13 @@ void main() {
   }
 
   // the light, from the upper left, across the paint's relief
-  vec2 gh = mix(vec2(dFdx(h), -dFdy(h)) * uPx * 1.8, plantSlope, thick);
-  vec3 n = normalize(vec3(-gh, 1.0));
+  vec2 gh = vec2(dFdx(h), -dFdy(h)) * uPx;
+  vec3 n = normalize(vec3(-gh * 1.8, 1.0));
   vec3 Ld = normalize(vec3(-0.55, 0.65, 0.75));
   float diff = dot(n, Ld);
   col *= 0.8 + 0.3 * diff;
-  float spec = pow(clamp(dot(n, normalize(Ld + vec3(0.0, 0.0, 1.0))), 0.0, 1.0), mix(28.0, 36.0, thick));
-  col += spec * mix(0.12 * smoothstep(0.3, 0.6, h), 0.3, thick);
-  // (the plant's paint is thick: darker down in the hollows between its
-  // strokes, and each ridge casts a little shadow away from the light)
-  col *= 1.0 + thick * (hollow - 0.22 * ridgeShade);
+  float spec = pow(clamp(dot(n, normalize(Ld + vec3(0.0, 0.0, 1.0))), 0.0, 1.0), 28.0);
+  col += spec * 0.12 * smoothstep(0.3, 0.6, h);
 
   // fresh paint: the darks deep and the lights clear, the colour kept vivid
   // (on lightness alone, so a light stays a colour and does not go to white)
