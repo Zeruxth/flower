@@ -548,6 +548,7 @@ function frame(now) {
     if (renderer) renderer.fixedScale = resting;
     if (!resting || now - lastDrawn > 30) {
       draw(now);
+      if (frames <= 3) mark(`f${frames}`);
       if (stats) stats.tick(now);
       lastDrawn = now;
     }
@@ -558,9 +559,47 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// Where the time before the first frame went, for ?stats: a slow start on
+// someone else's machine is only fixable once it is known which part was slow.
+const SHOW_STATS = QUERY.has('stats');
+const marks = [];
+const mark = (what) => { if (SHOW_STATS) marks.push([what, Math.round(performance.now())]); };
+const waits = { ms: 0, n: 0, worst: [] };
+if (SHOW_STATS && typeof WebGL2RenderingContext !== 'undefined') {
+  // Asking whether a shader compiled or a program linked is where the page
+  // stands still while the driver works, so that is what gets timed. The
+  // fragment shader's first words name which one it was.
+  const P = WebGL2RenderingContext.prototype;
+  const name = new WeakMap();
+  const src = P.shaderSource;
+  P.shaderSource = function (sh, text) {
+    name.set(sh, text.replace(/#version[^\n]*\n|precision[^\n]*\n|\s+/g, ' ').trim().slice(0, 48));
+    return src.call(this, sh, text);
+  };
+  const attach = P.attachShader;
+  P.attachShader = function (p, sh) {
+    if (this.getShaderParameter(sh, this.SHADER_TYPE) === this.FRAGMENT_SHADER) name.set(p, name.get(sh));
+    return attach.call(this, p, sh);
+  };
+  const timed = (fn, what) => function (obj, pname) {
+    const t = performance.now();
+    const out = fn.call(this, obj, pname);
+    const ms = performance.now() - t;
+    if (pname === what) {
+      waits.ms += ms; waits.n++;
+      if (ms > 30) { waits.worst.push([Math.round(ms), name.get(obj) || '?']); waits.worst.sort((a, b) => b[0] - a[0]); waits.worst.length = Math.min(4, waits.worst.length); }
+    }
+    return out;
+  };
+  P.getProgramParameter = timed(P.getProgramParameter, P.LINK_STATUS);
+  P.getShaderParameter = timed(P.getShaderParameter, P.COMPILE_STATUS);
+}
+if (SHOW_STATS && document.visibilityState === 'hidden') mark('page hidden');
+document.addEventListener('visibilitychange', () => mark(document.visibilityState === 'hidden' ? 'hidden' : 'shown'));
+
 // ?stats shows how long frames are taking, at what size, on what chip — so a
 // machine can be measured by whoever is sitting at it.
-const stats = new URLSearchParams(location.search).has('stats') ? (() => {
+const stats = SHOW_STATS ? (() => {
   const el = document.createElement('div');
   el.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;padding:6px 8px;border-radius:6px;'
     + 'font:12px/1.4 ui-monospace,monospace;color:#fff;background:rgba(0,0,0,0.55);pointer-events:none;white-space:pre';
@@ -577,7 +616,10 @@ const stats = new URLSearchParams(location.search).has('stats') ? (() => {
       el.textContent = `${ms.toFixed(1)} ms  ${(1000 / ms).toFixed(0)} fps\n`
         + `${renderer.pw}×${renderer.ph}  scale ${(renderer.renderScale ?? 1).toFixed(2)}\n`
         + `${chipOf(renderer.gl || renderer.scene?.gl) || renderer.gpuName || ''}`.slice(0, 180)
-        + `\nfirst frame ${firstFrameMs ?? '…'} ms`;
+        + `\nfirst frame ${firstFrameMs ?? '…'} ms`
+        + `\n${marks.map(([w, t]) => `${w} ${t}`).join('  ')}`
+        + `\nwaiting on shaders ${Math.round(waits.ms)} ms over ${waits.n}`
+        + waits.worst.map(([ms, n]) => `\n  ${ms} ms  ${n}`).join('');
     },
   };
 })() : null;
@@ -856,7 +898,9 @@ async function useLook(id, first = false) {
   if (!next || (!first && next === look)) return look;
   const turn = ++switching;
   const kind = next.renderer;
+  if (first) mark('boot');
   const m = await fetchRenderer(kind);
+  if (first) mark('code');
   if (turn !== switching) return look;       // another was asked for meanwhile
   if (!renderers[kind]) {
     const c = stageFor(kind);
@@ -872,6 +916,7 @@ async function useLook(id, first = false) {
               : kind === 'pencil' ? new m.RendererPencil(c)
               : kind === 'oil' ? new m.RendererOil(c)
             : new m.Renderer3D(c, { real: next.id === '3d' });
+      if (first) mark('built');
     } catch (err) {
       // a canvas that failed to give a context is no use to a second try
       if (c !== canvas) { c.remove(); delete stages[kind]; }
