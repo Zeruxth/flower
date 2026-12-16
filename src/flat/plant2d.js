@@ -73,8 +73,10 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
   // stems out for a look that makes its own, and keeps every head and bud;
   // `opts.stemScale` draws every stem that much thicker; `opts.forge` adds what
   // a smith adds to a bar: a collar at each joint and a scroll where a branch
-  // leaves (with `tip: 'finial'`, a spear point on each growing tip).
-  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false, tip = 'bud', headScale = 1, stemScale = 1, forge = false } = opts;
+  // leaves (with `tip: 'finial'`, a spear point on each growing tip);
+  // `opts.skipKinds`, a set of head kinds, leaves those heads out for a look
+  // that paints them itself.
+  const { pick = (rgb) => inkFor(rgb, PLANT_SET, true), stems = true, whole = false, tip = 'bud', headScale = 1, stemScale = 1, forge = false, skipKinds = null } = opts;
   const shapes = new Shapes(pick);
   shapes.whole = whole;
   const flowerHue = flowerHueFor(plant);
@@ -214,6 +216,7 @@ export function buildFlatPlant(plant, reveal = null, which = 'all', opts) {
     const carry = () => { if (pendingPart) carryClear(shapes, pendingPart); pendingPart = null; };
     for (const node of section.nodes) {
       carry();
+      if (skipKinds && skipKinds.has(node.kind)) continue;
       const OPEN_OVER = 2.2;
       const open = growing ? clamp01((kMax - Math.max(0, node.k - OPEN_OVER)) / OPEN_OVER) : 1;
       if (open <= 0) continue;

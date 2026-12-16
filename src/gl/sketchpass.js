@@ -13,11 +13,11 @@ import { unchanged } from './still.js';
 import { Sketch } from '../gradient/gradient.js';
 import { paletteFor, valuesOf, easePalette, curatedRamp } from '../flat/palette.js';
 
-const VS = `#version 300 es
+export const VS = `#version 300 es
 in vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
 
-function program(gl, vs, fs) {
+export function program(gl, vs, fs) {
   const make = (type, src) => {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
@@ -73,6 +73,8 @@ export class SketchPass {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    // the direction map: which way a look's strokes run, where it has said (see oil/flowers.js)
+    this.texDir = tex();
     this.resize();
   }
 
@@ -141,12 +143,14 @@ export class SketchPass {
     up(0, this.texWorld, this.hidden, false);
     up(1, this.texPlant, this.sketch.plantSheet, true);
     if (this.wantsLayer && this.sketch.layerSheet) up(2, this.texLayer, this.sketch.layerSheet, false, false);
+    if (this.wantsDir && this.sketch.dirSheet) up(3, this.texDir, this.sketch.dirSheet, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.useProgram(this.prog);
     const U = (n) => gl.getUniformLocation(this.prog, n);
     gl.uniform1i(U('uWorld'), 0);
     gl.uniform1i(U('uPlant'), 1);
     gl.uniform1i(U('uLayer'), 2);
+    gl.uniform1i(U('uDir'), 3);
     gl.uniform2f(U('uRes'), this.pw, this.ph);
     gl.uniform1f(U('uPx'), this.dpr);
     // The paper, the wall, the canvas stay where the screen is: the camera
@@ -169,6 +173,14 @@ export class SketchPass {
       gl.uniform3fv(U('uKey'), this.palette.key);
     }
     this.uniforms(gl, U);
+    // (a look that works something out from the sheets first, into a texture
+    // of its own, does it here, and the page is drawn after)
+    if (this.prepass) {
+      this.prepass(gl);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.useProgram(this.prog);
+      gl.viewport(0, 0, this.pw, this.ph);
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     const a = gl.getAttribLocation(this.prog, 'aPos');
     gl.enableVertexAttribArray(a);

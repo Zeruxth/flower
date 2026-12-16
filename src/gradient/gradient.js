@@ -248,6 +248,8 @@ export class Sketch extends Renderer2D {
   }
 
   plantColour(ink, over) {
+    // (a look that colours the plant itself: oil, in real colour)
+    if (this.inkHook) return this.inkHook(ink.rgb, partOf(ink.rgb));
     // pixel gothic and iron read only which part each ink is: one pure channel for each
     if (this.mode === 'pixel') return PART_KEY[partOf(ink.rgb)];
     // (iron: the lines green, everything with an area to it red, to be drawn as its outline)
@@ -282,6 +284,10 @@ export class Sketch extends Renderer2D {
     const s0 = v.s(0);
     // where the world's origin is on the screen: the board's texture is pinned there
     this.anchor = [v.X(0, s0), v.Y(0, s0)];
+    // (and the one point no layer's motion moves, and the plant's scale: for
+    // a look whose strokes stay on the things they paint, near and far)
+    this.centre = [v.W / 2, v.H / 2 - v.tilt];
+    this.s0 = s0;
     const moving = this.moving.at(time * 0.001, plant, v);
     const ctx = this.ctx;
     this.drawSky(ctx, v);
@@ -334,6 +340,8 @@ export class Sketch extends Renderer2D {
       }
     } else {
       this.drawPlant(pc, v);
+      // (a look that paints some of the plant itself does it here, over the rest)
+      this.afterPlant?.(pc, v, plant, reveal);
       // iron is a sigil: the plant again, mirrored about its root
       if (this.mode === 'iron' && plant?.sections?.length) {
         const rootX = plant.sections[0].segments?.[0]?.points?.[0]?.x ?? 0;
