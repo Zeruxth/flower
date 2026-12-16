@@ -32,8 +32,8 @@
   <p id="state">starting…</p>
   <button id="copy">copy result</button>
   <script type="module">
-    import { SHADER_SOURCES as GL } from './src/gl/renderer3d.js';
-    import { SHADER_SOURCES as V1 } from './versions/v1/src/gl/renderer3d.js';
+    import { SHADER_SOURCES as GL, Renderer3D as GLRenderer } from './src/gl/renderer3d.js';
+    import { SHADER_SOURCES as V1, Renderer3D as V1Renderer } from './versions/v1/src/gl/renderer3d.js';
 
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2');
@@ -78,9 +78,20 @@
       ['noise cut down', cheapNoise],
       ['both', (s) => dynamicLoops(cheapNoise(s))[0]],
     ];
+    const cards = (s) => s.replace('#version 300 es\n', '#version 300 es\n#define CARDS 1\n');
+    // every program each renderer builds, one at a time
+    const each = [
+      ['3d / riso (v1) scene', V1.SCENE_VS, V1.SCENE_FS],
+      ['3d / riso (v1) shadow', V1.DEPTH_VS, V1.DEPTH_FS],
+      ['3d / riso (v1) camera', V1.POST_VS, V1.POST_FS],
+      ['print scene', GL.SCENE_VS, GL.SCENE_FS],
+      ['print scene, cards', GL.SCENE_VS, cards(GL.SCENE_FS)],
+      ['print shadow', GL.DEPTH_VS, GL.DEPTH_FS],
+      ['print camera', GL.POST_VS, GL.POST_FS],
+    ];
+    // and the heavy one, changed, to see what is left in it
     const shaders = [
-      ['3d / riso (v1)', V1.SCENE_VS, V1.SCENE_FS],
-      ['print', GL.SCENE_VS, GL.SCENE_FS],
+      ['3d / riso (v1) scene', V1.SCENE_VS, V1.SCENE_FS],
     ];
 
     const rows = document.getElementById('rows');
@@ -112,11 +123,40 @@
       return { ms, ok, log };
     }
 
+    function row(name, label, ok, ms, log) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${name}</td><td>${label}</td><td class="ms ${ok ? '' : 'bad'}">${ok ? ms : 'failed'}</td>`;
+      rows.append(tr);
+      lines.push(`${name} | ${label} | ${ok ? ms + ' ms' : 'failed: ' + String(log).slice(0, 200)}`);
+    }
+
     async function run() {
       if (!gl) { state.textContent = 'WebGL 2 is not available here.'; return; }
       lines.push(`loops made dynamic: v1 ${dynamicLoops(V1.SCENE_FS)[1]}, print ${dynamicLoops(GL.SCENE_FS)[1]}`);
+      for (const [name, vs, fs] of each) {
+        state.textContent = `building ${name}…`;
+        await frame();
+        const t0 = performance.now();
+        let r;
+        try { r = time(vs, fs); } catch (err) { r = { ok: false, log: String(err) }; }
+        row(name, 'alone', r.ok, Math.round(performance.now() - t0), r.log);
+      }
+      // the whole renderer, as the game makes it (each on a canvas of its own)
+      for (const [name, R] of [['print', GLRenderer], ['3d / riso (v1)', V1Renderer]]) {
+        state.textContent = `building the whole ${name} renderer…`;
+        await frame();
+        const c = document.createElement('canvas');
+        const t0 = performance.now();
+        let ok = true, log = '';
+        try {
+          const r = new R(c);
+          r.gl.readPixels(0, 0, 1, 1, r.gl.RGBA, r.gl.UNSIGNED_BYTE, new Uint8Array(4));
+          r.gl.getExtension('WEBGL_lose_context')?.loseContext();
+        } catch (err) { ok = false; log = err; }
+        row(name, 'whole renderer', ok, Math.round(performance.now() - t0), log);
+      }
       for (const [name, vs, fs] of shaders) {
-        for (const [label, f] of variants) {
+        for (const [label, f] of variants.slice(1)) {
           state.textContent = `building ${name}, ${label}…`;
           await frame();
           const t0 = performance.now();
@@ -124,10 +164,7 @@
           try { r = time(vs, f(fs)); } catch (err) { r = { ms: 0, ok: false, log: String(err) }; }
           // the build may happen at compile rather than at link: count both
           r.ms = Math.round(performance.now() - t0);
-          const tr = document.createElement('tr');
-          tr.innerHTML = `<td>${name}</td><td>${label}</td><td class="ms ${r.ok ? '' : 'bad'}">${r.ok ? r.ms : 'failed'}</td>`;
-          rows.append(tr);
-          lines.push(`${name} | ${label} | ${r.ok ? r.ms + ' ms' : 'failed: ' + r.log.slice(0, 200)}`);
+          row(name, label, r.ok, r.ms, r.log);
         }
       }
       state.textContent = 'done.';
