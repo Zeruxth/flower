@@ -21,7 +21,8 @@ import { boundsOf } from './shapes.js';
 
 // The 3D camera's lens, kept so that every framing rule agrees (renderer3d.js).
 const FOV = 0.30;
-const EYE_FLOOR = 90;
+const EYE_FLOOR = 30;
+const EYE_OVER_GROUND = 30;
 const LOOK_FLOOR = -300;
 const CAM_X_DAMP = 0.4;
 
@@ -128,7 +129,7 @@ export class Renderer2D {
     const dist = F / zoom;
     const place = this.world ? this.world.place : PLACES[(this.worldKind ?? 0) % PLACES.length];
     const ex = cam.x * CAM_X_DAMP;
-    const ey = Math.max(cam.y, EYE_FLOOR, groundAt(ex, dist, place) + 60);
+    const ey = Math.max(cam.y, EYE_FLOOR, groundAt(ex, dist, place) + EYE_OVER_GROUND);
     const lookY = Math.max(cam.y, LOOK_FLOOR);
     return { F, zoom, dist, ex, ey, lookY, tilt: (ey - lookY) * zoom };
   }

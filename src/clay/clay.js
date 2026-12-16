@@ -691,16 +691,19 @@ export class RendererClay {
   setWorld(kind, nightness) { this.kind = kind; this.night = nightness; this.flat.setWorld(kind, nightness); }
 
   /**
-   * The camera: the flat look's framing of the plant's plane, taken with a
-   * normal lens from a little above, so the ground runs away into the set.
+   * The camera: the flat look's framing of the plant's plane, taken face on.
+   * It used to sit a fifth of its distance above the plant and look down; now
+   * the eye is the flat look's own, level, and a framing under it slides the
+   * picture (a shift lens) instead of tilting the camera at the ground.
    */
   camera(cam) {
     const l = this.flat.lens(cam);
     const dist = (this.h / 2) / Math.tan(FOV / 2) / l.zoom;
     const target = [l.ex, l.lookY, 0];
-    const eye = [l.ex, l.lookY + dist * 0.20, dist * 0.98];
-    const view = lookAt(eye, target, [0, 1, 0]);
+    const eye = [l.ex, l.ey, dist];
+    const view = lookAt(eye, [l.ex, l.ey, 0], [0, 1, 0]);
     const proj = perspective(FOV, this.w / this.h, NEAR, FAR);
+    proj[9] = -2 * l.tilt / this.h;
     const viewProj = mat4mul(proj, view);
     return { eye, target, dist: Math.hypot(...sub(eye, target)), viewProj };
   }

@@ -1592,16 +1592,16 @@ export class Renderer3D {
   get eyeFloor() { return this.eyeFloorAt ?? EYE_FLOOR; }
 
   /**
-   * Eye height and where it looks. As v1 stood, the camera is level and the eye
-   * stops at the floor. A wrapper (the riso press) may set `eyeFloorAt` higher
-   * and `lookFloorAt` below it, and the camera then tilts down to framings under
-   * the eye instead of refusing them, as the later 3D renderer does. Unset, the
-   * picture is v1's to the pixel.
+   * Eye height and where the framing asked to look. As v1 stood, the camera
+   * ignores a framing under the eye floor and the seedling sits on a horizon at
+   * mid-screen. A wrapper (the riso press) may set `lookFloorAt`: the camera
+   * stays level and the picture slides (a shift lens) so the plant sits where
+   * the framing asked. Unset, the picture is v1's to the pixel.
    */
   eyeAndLook(cam) {
     const eyeY = Math.max(cam.y, this.eyeFloor);
     const lookY = this.lookFloorAt == null ? eyeY : Math.max(cam.y, this.lookFloorAt);
-    return { eyeY, lookY };
+    return { eyeY, lookY, shift: 2 * (eyeY - lookY) * Math.max(0.05, cam.zoom) / this.h };
   }
 
   /** World point to screen pixels, for the history inspector. */
@@ -1609,11 +1609,11 @@ export class Renderer3D {
     const aspect = this.w / this.h;
     const fov = 0.30;
     const dist = (this.h / Math.max(0.05, cam.zoom)) / (2 * Math.tan(fov / 2));
-    const { eyeY, lookY } = this.eyeAndLook(cam);
+    const { eyeY, shift } = this.eyeAndLook(cam);
     const eye = [cam.x * CAM_X_DAMP, eyeY, dist];
-    const vp = mat4.multiply(
-      mat4.perspective(fov, aspect, dist * 0.05, farPlane(dist)),
-      mat4.lookAt(eye, [cam.x * CAM_X_DAMP, lookY, 0], [0, 1, 0]));
+    const pj = mat4.perspective(fov, aspect, dist * 0.05, farPlane(dist));
+    pj[9] = -shift;
+    const vp = mat4.multiply(pj, mat4.lookAt(eye, [cam.x * CAM_X_DAMP, eyeY, 0], [0, 1, 0]));
     const o = [0, 0, 0, 0];
     for (let i = 0; i < 4; i++) {
       o[i] = vp[0 * 4 + i] * x + vp[1 * 4 + i] * y + vp[2 * 4 + i] * z + vp[3 * 4 + i];
@@ -1700,11 +1700,12 @@ export class Renderer3D {
     // whole lower frame became the underside of the sweep — a hard horizon with
     // black beneath it. Height above the floor is a property of the set, not a
     // framing preference, so it is held here rather than left to the caller.
-    const { eyeY, lookY } = this.eyeAndLook(cam);
+    const { eyeY, shift } = this.eyeAndLook(cam);
     const eye = [cam.x * CAM_X_DAMP, eyeY, dist];
-    const target = [cam.x * CAM_X_DAMP, lookY, 0];
+    const target = [cam.x * CAM_X_DAMP, eyeY, 0];
     const view = mat4.lookAt(eye, target, [0, 1, 0]);
     const proj = mat4.perspective(fov, aspect, dist * 0.05, farPlane(dist));
+    proj[9] = -shift;
     const viewProj = mat4.multiply(proj, view);
 
     // ---- light ----
