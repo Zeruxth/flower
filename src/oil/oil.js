@@ -671,10 +671,6 @@ export class RendererOil extends SketchPass {
     this.sketch.inkHook = realInk;
     // (and nothing moves in the field: birds and butterflies in paint were noise round the flower)
     this.sketch.noCreatures = true;
-    // the plant grows slowly, as paint is laid: over nearly three seconds,
-    // starting gently and settling (not shooting out and stopping)
-    this.growMs = 2800;
-    this.growEase = (t) => t * t * (3 - 2 * t);
     this.sketch.afterPlant = (pc, v, plant, reveal) => {
       const sheet = (name) => {
         const c = this.sketch.sheet(name).getContext('2d');

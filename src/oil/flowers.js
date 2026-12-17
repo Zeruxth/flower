@@ -181,20 +181,29 @@ function dirColour(dx, dy) {
 let dirs = null;
 
 /**
- * The paint still to be laid while a flower or a leaf is being painted, one
- * stroke (or plane) at a time, in the order a painter lays them: null when
- * all of it is laid. `left` is how many strokes more go down (a fraction: the
- * one under the brush, part laid); `count` counts them.
+ * The painting of a flower or a leaf under way, as a painter lays it: its
+ * strokes (and planes) in order, each dragged out over a stretch of the
+ * painting's time of its own, the stretches overlapping, so that several are
+ * under way at once, each at a brush's pace (not laid one after another
+ * whole, which ticked them on). `f` is how far on the painting is (0..1),
+ * `total` how many strokes it takes (Infinity when counting them), `count`
+ * the strokes so far; null when all of it is laid.
  */
 let ink = null;
+// (each stroke's stretch, as a share of the painting)
+const STROKE_SPAN = 0.14;
 /** The next stroke: how much of it is laid (0 none yet, 1 all). */
 function take(weight = 1) {
   if (!ink) return 1;
+  const at = ink.count;
   ink.count += weight;
-  if (ink.left === Infinity) return 1;
-  const v = Math.max(0, Math.min(1, ink.left / weight));
-  ink.left -= weight;
-  return v;
+  if (ink.total === Infinity) return 1;
+  const free = 1 - STROKE_SPAN;
+  const a = (at / ink.total) * free;
+  const b = (ink.count / ink.total) * free + STROKE_SPAN;
+  const x = Math.max(0, Math.min(1, (ink.f - a) / (b - a)));
+  // (the brush slowing as it lifts)
+  return 1 - (1 - x) * (1 - x);
 }
 /**
  * A plane of colour, laid when its turn comes, fading in as it is laid (a
@@ -218,7 +227,7 @@ const NOWHERE = new Proxy({}, {
 function strokesOf(paintIt) {
   const keep = dirs;
   dirs = null;
-  ink = { left: Infinity, count: 0 };
+  ink = { f: 1, total: Infinity, count: 0 };
   try { paintIt(NOWHERE, null); return ink.count; } finally { ink = null; dirs = keep; }
 }
 
@@ -473,7 +482,7 @@ function petal(pc, dc, o) {
  * shadow colour; and a dark line down its shadow side. `pass` 'ground' or
  * 'strokes' for one of the two alone.
  */
-function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both', reach = Infinity) {
+function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both', reach = Infinity, trail = 1) {
   const n = pts.length - 1;
   if (n < 1) return;
   const nrm = [], acc = [0];
@@ -494,7 +503,8 @@ function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both', reach = Infinity
   };
   // A stem growing is painted as it grows: its line is the grown stem's,
   // laid as far as it has got (`reach`, a length along it), as a brush drags
-  // it; its ground first, its strokes a little behind.
+  // it; its ground first, its strokes a little behind (by `trail` of their
+  // lag, which closes as the growth ends, so they catch up, not snap on).
   const STEP = 4;
   const run = (ctx, style, width, upTo) => {
     ctx.lineCap = 'round';
@@ -523,7 +533,7 @@ function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both', reach = Infinity
   for (let i = 0; i <= n; i += Math.max(1, n >> 3)) mw = Math.max(mw, w(i));
   const len = Math.max(mw * 6, 5);
   [-0.62, 0, 0.62].forEach((f, lane) => {
-    const upTo = reach - len * (0.3 + lane * 0.2);
+    const upTo = reach - len * (0.3 + lane * 0.2) * trail;
     let s = -hash(seed + f * 7 + 1.3) * len * 0.8;
     let q = 0;
     while (s < total && s < upTo) {
@@ -554,7 +564,7 @@ function stemLine(pc, dc, pts, w, col, seed = 0, pass = 'both', reach = Infinity
   // the dark line down its shadow side: strokes with gaps between, not a
   // line drawn all along it
   const dl = len * 2.2;
-  const darkTo = reach - len * 0.9;
+  const darkTo = reach - len * 0.9 * trail;
   for (let s = -hash(seed + 5.5) * dl * 0.5, q = 0; s < total && s < darkTo; s += dl * (1.05 + hash(seed + q * 1.3) * 0.4), q++) {
     const i0 = idx(Math.max(0, s)), i1 = idx(Math.min(total, s + dl));
     if (i1 - i0 < 2 || hash(seed + q * 2.9 + 0.7) < 0.3) continue;
@@ -1245,14 +1255,13 @@ export function paintPlant(pc, dc, uc, plant, v, reveal, scale = 1.5, lean = 0.1
           const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
           if (pts[i][3] > kMax) { reach += d * clamp01((kMax - pts[i - 1][3]) / Math.max(1e-6, pts[i][3] - pts[i - 1][3])); break; }
           reach += d;
-          if (i === pts.length - 1) reach = Infinity;
         }
       }
       const isBranch = (seg.depth || 0) > 0;
       // (as wide as the growth has it, flaring where a branch leaves its stem;
       // not tapered segment by segment, which ringed the stem at every joint)
       const wAt = (i) => pts[i][2] * 0.5 * STEM_DRAWN * 2.6 * (isBranch ? 1 + 0.6 * Math.exp(-i * 3 / 13) : 1);
-      stems.push([pts.map((p) => [p[0], p[1]]), wAt, stemCol, section.step * 7.7 + (seg.depth || 0) * 3.1 + raw[0].k, reach]);
+      stems.push([pts.map((p) => [p[0], p[1]]), wAt, stemCol, section.step * 7.7 + (seg.depth || 0) * 3.1 + raw[0].k, reach, growing ? 1 - reveal.progress : 0]);
     }
 
     for (const n of section.nodes || []) {
@@ -1279,18 +1288,18 @@ export function paintPlant(pc, dc, uc, plant, v, reveal, scale = 1.5, lean = 0.1
     let count = strokeCount.get(n);
     if (count === undefined) { count = strokesOf((ctx, d) => paintIt(ctx, d)); strokeCount.set(n, count); }
     // (eased: it begins with a few strokes, not a rush of them, and settles)
-    ink = { left: count * f * f * (3 - 2 * f), count: 0 };
+    ink = { f: f * f * (3 - 2 * f), total: Math.max(1, count), count: 0 };
     try { paintIt(); } finally { ink = null; }
   };
-  for (const [pts, w, col, seed, reach] of stems) stemLine(uc, dc, pts, w, col, seed, 'ground', reach);
-  for (const [pts, w, col, seed, reach] of stems) stemLine(uc, dc, pts, w, col, seed, 'strokes', reach);
+  for (const [pts, w, col, seed, reach, trail] of stems) stemLine(uc, dc, pts, w, col, seed, 'ground', reach, trail);
+  for (const [pts, w, col, seed, reach, trail] of stems) stemLine(uc, dc, pts, w, col, seed, 'strokes', reach, trail);
   for (const [h, wide, f] of blades) laid(h.node, f, (ctx = uc, d = dc) => blade(ctx, d, h, wide));
   // the flowers, over everything, each on its short stalk
   for (const fl of flowers) {
     const stalk = curve([fl.n.x, fl.n.y], fl.u, fl.size * 0.45, fl.s, 0.15, 4);
     // (its stalk first, then the head)
     const sf = Math.min(1, fl.f / 0.15);
-    stemLine(pc, dc, stalk, () => Math.max(fl.size * 0.035, 0.8), P.sap, fl.seed, 'both', sf >= 1 ? Infinity : sf * fl.size * 0.45);
+    stemLine(pc, dc, stalk, () => Math.max(fl.size * 0.035, 0.8), P.sap, fl.seed, 'both', sf >= 1 ? Infinity : sf * fl.size * 0.45, 1 - sf);
     if (fl.f <= 0.15 && fl.f < 1) continue;
     const c = stalk[stalk.length - 1];
     const h = { c, u: fl.u, s: fl.s, size: fl.size, seed: fl.seed, col: flowerColour(fl.kind, lean, fl.seed) };
