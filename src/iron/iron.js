@@ -37,7 +37,7 @@ ${PALETTE_GLSL}
 
 vec2 uvAt(vec2 p) {
   vec2 uv = p * uPx / uRes;
-  return vec2(clamp(uv.x, 0.001, 0.999), clamp(1.0 - uv.y, 0.001, 0.999));
+  return vec2(clamp(uv.x, 0.001, 0.999), clamp(uv.y, 0.001, 0.999));   // (the sheets go up unflipped, top row first)
 }
 float lod(float cssPx) { return log2(max(1.0, cssPx * uPx)); }
 vec4 plant(vec2 p, float l) { return textureLod(uPlant, uvAt(p), l); }

@@ -203,7 +203,7 @@ float fbm(vec2 p) {
 
 vec2 uvAt(vec2 p) {
   vec2 uv = p * uPx / uRes;
-  return vec2(clamp(uv.x, 0.001, 0.999), clamp(1.0 - uv.y, 0.001, 0.999));
+  return vec2(clamp(uv.x, 0.001, 0.999), clamp(uv.y, 0.001, 0.999));   // (the sheets go up unflipped, top row first)
 }
 vec2 hash22(vec2 p) { return vec2(hash21(p), hash21(p + 17.31)); }
 /**
@@ -1188,7 +1188,10 @@ export class RendererCollage {
     gl.viewport(0, 0, this.pw, this.ph);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    // Unflipped: the shaders read the sheets top row first instead. Turning a
+    // canvas over on its way to the graphics card is a slow path (in Firefox,
+    // through the processor), and it was most of what a frame here cost.
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texWorld);

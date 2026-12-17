@@ -130,7 +130,10 @@ export class SketchPass {
     gl.viewport(0, 0, this.pw, this.ph);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    // Unflipped: the shaders read the sheets top row first instead. Turning a
+    // canvas over on its way to the graphics card is a slow path (in Firefox,
+    // through the processor), and it was most of what a frame here cost.
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     const up = (unit, t, src, premul, mip = true) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t);

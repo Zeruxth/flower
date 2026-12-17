@@ -174,6 +174,7 @@ uniform sampler2D uWorld;
 uniform sampler2D uPlant;   // premultiplied
 uniform vec2 uRes;
 uniform float uPx;
+uniform float uTexPx;   // the sheets' own pixels to a CSS pixel (fewer than the screen's: see SHEET_DPR)
 uniform float uDrift;   // how far the plant has come: the light's colours turn with it
 uniform float uTime;    // seconds: the light moves on its own, slowly
 uniform vec2 uAnchor;   // where the world's origin is on the screen, so grain and light ride with the picture
@@ -199,7 +200,7 @@ float vnoise(vec2 p) {
 }
 vec2 uvAt(vec2 p) {
   vec2 uv = p * uPx / uRes;
-  return vec2(clamp(uv.x, 0.001, 0.999), clamp(1.0 - uv.y, 0.001, 0.999));
+  return vec2(clamp(uv.x, 0.001, 0.999), clamp(uv.y, 0.001, 0.999));   // (the sheets go up unflipped, top row first)
 }
 vec3 world(vec2 p, float lod) { return textureLod(uWorld, uvAt(p), lod).rgb; }
 vec4 plant(vec2 p, float lod) { return textureLod(uPlant, uvAt(p), lod); }
@@ -245,7 +246,7 @@ vec2 dyeAt(float y, float soft) {
  * of taps from a finer level, so a blob comes out round, not boxy.
  */
 vec4 softPlant(vec2 p, float lod) {
-  float r = exp2(lod) / uPx * 0.85;
+  float r = exp2(lod) / uTexPx * 0.85;
   vec4 acc = plant(p, lod - 1.0) * 1.5;
   float w = 1.5;
   for (int i = 0; i < 10; i++) {
@@ -288,7 +289,7 @@ void main() {
   // soft fields, lightened, the hills and the ground still where they are
   // (less the colour of the whole place: a forest is green from edge to
   // edge, and the glass would be green with it, the plant lost in it)
-  vec3 w = world(p, 5.2 + uDream * 1.6 + log2(max(uPx, 1.0)));
+  vec3 w = world(p, 5.2 + uDream * 1.6 + log2(uTexPx));
   vec3 whole = world(p, 12.0);
   w = clamp(w + (vec3(0.86) - whole) * 0.55, 0.0, 1.0);
   vec3 wf = mix(hueTurn(sat(w, 1.3), dr * 0.6), cream, 0.42);
@@ -299,9 +300,9 @@ void main() {
   // Pressed against frosted glass: every shape soft, its colour spread
   // past it. (uSoft at 0 is the glass wiped clear, the plant's edges kept.)
   float far = vnoise(q * 0.0045 + 3.0);
-  // (in levels of the sheet, which has uPx pixels to a CSS pixel: the blur
+  // (in levels of the sheet, which has uTexPx pixels to a CSS pixel: the blur
   // is as wide on a retina screen as on any other, not half as wide)
-  float lb = mix(1.4 + far * 0.6, 3.2 + far * 1.8, uSoft) + uDream * 1.3 + log2(max(uPx, 1.0));
+  float lb = mix(1.4 + far * 0.6, 3.2 + far * 1.8, uSoft) + uDream * 1.3 + log2(uTexPx);
   vec4 a1 = softPlant(p, lb);
   vec4 a2 = softPlant(p, lb + 1.2);
   vec4 a3 = softPlant(p, lb + 2.4);
@@ -319,7 +320,7 @@ void main() {
   // where in its shape this is, top to bottom, from the coverage above and
   // below: near a top edge there is more of it below than above
   float lg = mix(lb + 2.2, lb + 0.4, uSoft);
-  float rr = exp2(lg) / uPx * 1.1;
+  float rr = exp2(lg) / uTexPx * 1.1;
   float aU = softPlant(p - vec2(0.0, rr), lg).a;
   float aD = softPlant(p + vec2(0.0, rr), lg).a;
   float top = clamp((aD - aU) * 2.2, -1.0, 1.0);
@@ -343,7 +344,7 @@ void main() {
   // and the dye the answers have put into it, at this height: the plant can
   // go from one colour to another partway up, slowly or all at once
   float wy = (uAnchor.y - p.y) / max(uScale, 1e-4);
-  vec2 dye = dyeAt(wy, exp2(lb + 1.5) / uPx / max(uScale, 1e-4));
+  vec2 dye = dyeAt(wy, exp2(lb + 1.5) / uTexPx / max(uScale, 1e-4));
   // (all of a flower takes the flowers' turn, its cooler heart too: the
   // stems' turn on it made a green heart in an orange flower;
   // and where the stems' turn would come out khaki, the flowers' turn instead)
@@ -361,7 +362,7 @@ void main() {
   vec4 halo = softPlant(p, lb + mix(3.0, 3.4, uSoft) - uDream * 0.6);
   vec3 hTint = halo.rgb / max(halo.a, 1e-3);
   float hw = smoothstep(-0.05, 0.35, hTint.r - hTint.b);
-  vec2 hd = dyeAt(wy, exp2(lb + 4.0) / uPx / max(uScale, 1e-4));
+  vec2 hd = dyeAt(wy, exp2(lb + 4.0) / uTexPx / max(uScale, 1e-4));
   vec3 haze = mix(hueTurn(vec3(0.80, 0.74, 1.0), hd.x), hueTurn(vec3(1.0, 0.76, 0.80), hd.y), hw);
   haze = mix(haze, vec3(1.0) - (vec3(1.0) - haze) * 0.6, smoothstep(0.8, 0.45, luma(haze)) * uDream);
   float breath = 0.85 + 0.15 * sin(t * 0.9 + q.y * 0.004);
@@ -370,10 +371,46 @@ void main() {
   // (and the plant is not quite solid: the light comes through it)
   col = mix(col, body, cover * mix(0.92, 0.86, uDream));
   col = mix(col, cream, 0.08 * (1.0 - uv.y));
-  float g2 = hash21(floor(q * uPx) + 17.3) - 0.5;
-  col += (grain + g2) * 0.045;
+  // (the grain is the one sharp thing, and is laid on at full size: see GRAIN_FS)
   outColour = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
+
+/**
+ * The finished picture at the screen's own size: the soft one, drawn at half
+ * size, filtered up, and the grain laid over it a pixel at a time.
+ *
+ * Everything in aura is behind frosted glass, eight pixels of blur and more,
+ * so working it out for every pixel was four times the work for nothing the
+ * eye could find — some hundred and twenty texture reads a pixel. The grain is
+ * the only detail finer than that, and it is cheap.
+ */
+const GRAIN_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uHalf;
+uniform vec2 uRes;
+uniform float uPx;
+uniform vec2 uAnchor;
+out vec4 outColour;
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+void main() {
+  vec3 col = texture(uHalf, gl_FragCoord.xy / uRes).rgb;
+  vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
+  vec2 q = floor((p - uAnchor) * uPx);
+  float grain = (hash21(q + 0.5) - 0.5) + (hash21(q + 17.3) - 0.5);
+  outColour = vec4(clamp(col + grain * 0.045, 0.0, 1.0), 1.0);
+}`;
+
+/**
+ * How many of its own pixels the sheets aura reads are drawn with, to a CSS
+ * pixel. Read through eight pixels of blur and more, a sheet at the screen's
+ * full size was drawn eleven times a frame (the plant round a ring) and sent
+ * to the graphics card whole, for detail the glass then took away.
+ */
+const SHEET_DPR = 0.5;
 
 function program(gl, vs, fs) {
   const make = (type, src) => {
@@ -536,7 +573,17 @@ export class RendererGradient {
     (canvas.parentNode || document.body).insertBefore(hidden, canvas);
     this.hidden = hidden;
     try { this.sketch = new Sketch(hidden); } catch (err) { hidden.remove(); throw err; }
+    this.sketch.opts = { ...this.sketch.opts, dpr: SHEET_DPR };
+    this.sketch.resize();
     this.prog = program(gl, VS, FS);
+    this.grainProg = program(gl, VS, GRAIN_FS);
+    this.halfTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.halfTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.halfFbo = gl.createFramebuffer();
     this.quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -569,6 +616,16 @@ export class RendererGradient {
       this.canvas.width = this.pw;
       this.canvas.height = this.ph;
     }
+    const hw = Math.max(1, Math.ceil(this.pw / 2)), hh = Math.max(1, Math.ceil(this.ph / 2));
+    if (hw !== this.hw || hh !== this.hh) {
+      this.hw = hw; this.hh = hh;
+      const gl = this.gl;
+      gl.bindTexture(gl.TEXTURE_2D, this.halfTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, hw, hh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.halfFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.halfTex, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
     this.sketch.resize();
   }
 
@@ -599,7 +656,10 @@ export class RendererGradient {
     gl.viewport(0, 0, this.pw, this.ph);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    // Unflipped: the shaders read the sheets top row first instead. Turning a
+    // canvas over on its way to the graphics card is a slow path (in Firefox,
+    // through the processor), and it was most of what a frame here cost.
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     const up = (unit, t, src, premul, mip) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t);
@@ -636,7 +696,9 @@ export class RendererGradient {
   /** The shader pass alone, over the sheets as last uploaded. */
   shade() {
     const gl = this.gl;
-    gl.viewport(0, 0, this.pw, this.ph);
+    // the soft picture, at half size
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.halfFbo);
+    gl.viewport(0, 0, this.hw, this.hh);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texWorld);
     gl.activeTexture(gl.TEXTURE1);
@@ -645,8 +707,9 @@ export class RendererGradient {
     const U = (n) => gl.getUniformLocation(this.prog, n);
     gl.uniform1i(U('uWorld'), 0);
     gl.uniform1i(U('uPlant'), 1);
-    gl.uniform2f(U('uRes'), this.pw, this.ph);
-    gl.uniform1f(U('uPx'), this.dpr);
+    gl.uniform2f(U('uRes'), this.hw, this.hh);
+    gl.uniform1f(U('uPx'), this.dpr * this.hw / this.pw);
+    gl.uniform1f(U('uTexPx'), this.sketch.dpr || 1);
     gl.uniform1f(U('uDrift'), this.drift ?? 0);
     gl.uniform1f(U('uTime'), (this.time ?? 0) * 0.001);
     const an = this.sketch.anchor || [0, 0];
@@ -661,6 +724,22 @@ export class RendererGradient {
     gl.enableVertexAttribArray(a);
     gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // then up to the screen's size, with the grain
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.pw, this.ph);
+    gl.useProgram(this.grainProg);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.halfTex);
+    const G = (n) => gl.getUniformLocation(this.grainProg, n);
+    gl.uniform1i(G('uHalf'), 2);
+    gl.uniform2f(G('uRes'), this.pw, this.ph);
+    gl.uniform1f(G('uPx'), this.dpr);
+    gl.uniform2f(G('uAnchor'), an[0], an[1]);
+    const ag = gl.getAttribLocation(this.grainProg, 'aPos');
+    gl.vertexAttribPointer(ag, 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(ag);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disableVertexAttribArray(ag);
     gl.disableVertexAttribArray(a);
   }
 }
