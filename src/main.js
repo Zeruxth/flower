@@ -531,8 +531,10 @@ let last = performance.now();
  */
 let lastDrawn = 0;
 let lastTouch = 0;
+// ?busy keeps every frame coming, for measuring how fast a look can draw
+const BUSY = QUERY.has('busy');
 function idle(now) {
-  return !growing && !drag && now - lastTouch > 800
+  return !BUSY && !growing && !drag && now - lastTouch > 800
     && Math.abs(cam.x - cam.tx) < 0.5 && Math.abs(cam.y - cam.ty) < 0.5 && Math.abs(cam.zoom - cam.tz) < 0.001;
 }
 
@@ -632,6 +634,8 @@ let firstFrameMs = null;   // since the page was opened, for ?stats
 // the rest says whether it is drawing into anything.
 window.flower = {
   get frames() { return frames; },
+  /** How the start went (marks only under ?stats), for bench.html. */
+  get timing() { return { firstFrameMs, marks: marks.slice(), shaderMs: Math.round(waits.ms), shaders: waits.n }; },
   get target() { return renderer ? [renderer.pw, renderer.ph] : null; },
   get canvas() { const c = renderer?.canvas || canvas; return [c.width, c.height]; },
   get look() { return look.id; },
