@@ -26,7 +26,7 @@ const vec3 INK2 = vec3(0.835, 0.455, 0.720);   // pink
 
 vec2 uvAt(vec2 p) {
   vec2 uv = p * uPx / uRes;
-  return vec2(clamp(uv.x, 0.001, 0.999), clamp(1.0 - uv.y, 0.001, 0.999));
+  return vec2(clamp(uv.x, 0.001, 0.999), clamp(uv.y, 0.001, 0.999));   // (the sheets go up unflipped, top row first)
 }
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 

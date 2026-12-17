@@ -36,7 +36,7 @@ const vec3 PAPER = vec3(0.968, 0.958, 0.932);
 
 vec2 uvAt(vec2 p) {
   vec2 uv = p * uPx / uRes;
-  return vec2(clamp(uv.x, 0.001, 0.999), clamp(1.0 - uv.y, 0.001, 0.999));
+  return vec2(clamp(uv.x, 0.001, 0.999), clamp(uv.y, 0.001, 0.999));   // (the sheets go up unflipped, top row first)
 }
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 float lod(float cssPx) { return log2(max(1.0, cssPx * uPx)); }
