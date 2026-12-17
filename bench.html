@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flower — every look, timed on this machine</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 24px; background: #0b0b0e; color: #f2ece0;
+         font: 14px/1.6 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font: 400 24px/1.3 Georgia, serif; margin: 0 0 6px; }
+  p { color: rgba(242,236,224,0.6); max-width: 72ch; margin: 0 0 14px; }
+  table { border-collapse: collapse; margin: 0 0 14px; }
+  td, th { padding: 4px 18px 4px 0; text-align: right; border-bottom: 1px solid rgba(242,236,224,0.09); }
+  td:first-child, th:first-child { text-align: left; }
+  th { color: rgba(242,236,224,0.5); font-weight: 400; }
+  td { font: 13px ui-monospace, monospace; }
+  .bad { color: #ef8a7a; }
+  button { font: inherit; padding: 7px 16px; border-radius: 7px; cursor: pointer;
+           border: 1px solid rgba(242,236,224,0.25); background: rgba(242,236,224,0.08); color: inherit; }
+  iframe { width: 1000px; height: 620px; max-width: 100%; border: 0; display: block; margin-top: 14px; background: #000; }
+</style>
+</head>
+<body>
+  <h1>Every look, timed on this machine</h1>
+  <p>
+    Opens the game in each look in turn, below, and times how long it took to
+    show its first picture, how much of that was the graphics driver building
+    shaders, and how many frames a second it draws while moving. Your saved
+    game is used as it is and not changed. Keep this tab in front until it
+    says done — a few minutes — then copy the result.
+  </p>
+  <table><thead><tr><th>look</th><th>first frame ms</th><th>shaders ms</th><th>fps</th><th>size</th></tr></thead>
+    <tbody id="rows"></tbody></table>
+  <p id="state">starting…</p>
+  <button id="copy">copy result</button>
+  <div id="stage"></div>
+  <script type="module">
+    import { LOOKS, LOOK_KEY } from './src/looks.js';
+
+    const rows = document.getElementById('rows');
+    const state = document.getElementById('state');
+    const lines = [navigator.userAgent];
+    const keptLook = localStorage.getItem(LOOK_KEY);   // put back afterwards
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (ok, ms) => {
+      const end = performance.now() + ms;
+      while (performance.now() < end) { try { if (ok()) return true; } catch { /* not there yet */ } await wait(100); }
+      return false;
+    };
+
+    async function one(look) {
+      const f = document.createElement('iframe');
+      document.getElementById('stage').replaceChildren(f);
+      f.src = `index.html?look=${look.id}&stats&busy`;
+      const w = () => f.contentWindow;
+      const started = await until(() => w().flower && w().flower.frames > 0, 240000);
+      if (!started) return { look: look.id, failed: 'no frame in four minutes' };
+      const t = w().flower.timing;
+      // the first frames are still settling; then count for five seconds
+      await wait(1500);
+      const f0 = w().flower.frames;
+      const t0 = performance.now();
+      await wait(5000);
+      const fps = (w().flower.frames - f0) / ((performance.now() - t0) / 1000);
+      const size = w().flower.target;
+      let chip = '';
+      try {
+        const gl = w().document.querySelector('canvas')?.getContext('webgl2');
+        const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+        chip = gl ? String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '';
+      } catch { /* a 2D look */ }
+      return { look: look.id, first: t.firstFrameMs, shaderMs: t.shaderMs, fps, size: size ? size.join('×') : '', chip };
+    }
+
+    async function run() {
+      for (const look of LOOKS) {
+        state.textContent = `opening ${look.name}…`;
+        const r = await one(look);
+        if (r.chip && lines.length === 1) lines.push(r.chip);
+        const tr = document.createElement('tr');
+        tr.innerHTML = r.failed
+          ? `<td>${r.look}</td><td class="bad" colspan="4">${r.failed}</td>`
+          : `<td>${r.look}</td><td>${r.first}</td><td>${r.shaderMs}</td><td>${r.fps.toFixed(0)}</td><td>${r.size}</td>`;
+        rows.append(tr);
+        lines.push(r.failed ? `${r.look} | ${r.failed}`
+          : `${r.look} | first ${r.first} ms | shaders ${r.shaderMs} ms | ${r.fps.toFixed(1)} fps | ${r.size}`);
+      }
+      document.getElementById('stage').replaceChildren();
+      if (keptLook === null) localStorage.removeItem(LOOK_KEY); else localStorage.setItem(LOOK_KEY, keptLook);
+      state.textContent = 'done.';
+    }
+    document.getElementById('copy').onclick = () => navigator.clipboard.writeText(lines.join('\n'));
+    run();
+  </script>
+</body>
+</html>
