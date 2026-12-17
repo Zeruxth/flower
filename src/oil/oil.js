@@ -37,7 +37,7 @@ const FLOW_ANGLE = `/**
  * on the ground they rise, leaning with a wind, upright near and flatter far.
  */
 float flowAngle(vec2 c, bool sky, float near) {
-  vec2 b = canvasAt(c, near);
+  vec2 b = worldAt(c, near);
   if (sky) {
     vec2 q = b * 0.0055;
     float e = 0.35;
@@ -72,6 +72,13 @@ uniform float uPx;
 uniform vec2 uAnchor;   // where the world's origin is on the page, at the plant's depth
 uniform vec2 uCentre;   // the one point on the page no layer's motion moves (see gradient.js)
 uniform float uScale;   // how much bigger than when they were laid the strokes are now (the camera's zoom)
+// (the canvas being painted over, while the strokes are laid afresh at a new
+// zoom: uFade of them are the new canvas's, the rest still the old's)
+uniform vec2 uAnchor0;
+uniform float uScale0;
+uniform float uFade;
+uniform vec2 uD;        // where the world's origin is on the page at the plant's depth, from uCentre (never laid afresh)
+uniform float uS0;      // the camera's zoom
 out vec4 outColour;
 ${PALETTE_GLSL}
 
@@ -96,9 +103,15 @@ float nearness(vec2 p) {
  * canvasUniforms), so a field of many strips has no seams between them;
  * they part only as far as the camera has since moved them apart.
  */
-vec2 anchorOf(float k) { return uCentre + k * (uAnchor - uCentre); }
-vec2 canvasAt(vec2 p, float k) { return (p - anchorOf(k)) / uScale; }
-vec2 pageAt(vec2 b, float k) { return b * uScale + anchorOf(k); }
+int canvasNo = 1;      // which canvas: 1 the one laid now, 0 the one being painted over
+vec2 anchorOf(float k) { return uCentre + k * ((canvasNo == 1 ? uAnchor : uAnchor0) - uCentre); }
+float scaleNow() { return canvasNo == 1 ? uScale : uScale0; }
+vec2 canvasAt(vec2 p, float k) { return (p - anchorOf(k)) / scaleNow(); }
+vec2 pageAt(vec2 b, float k) { return b * scaleNow() + anchorOf(k); }
+/** Where p is in the world at layer k, in the world's own lengths: never laid afresh, so what is read there does not jump. */
+// (its lengths change with the zoom more gently than the world's do: a swirl
+// of the sky stays about a swirl's size on the page, near or far)
+vec2 worldAt(vec2 p, float k) { return (p - (uCentre + k * uD)) / pow(uS0, 0.2); }
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -254,7 +267,7 @@ float plantAngle(vec2 c) {
 }
 
 /** A stroke as strokeAt finds it: its colour, its paint height, its place in the pile (-1 for none). */
-struct Stroke { vec3 col; float h; float seed; };
+struct Stroke { vec3 col; float h; float seed; float k; };  // k: the nearness of the layer it lies on
 
 /**
  * The plant as a form, lit from the upper left: where its edge faces the
@@ -303,14 +316,19 @@ float partAngle(vec2 c) {
  * (A stroke may be up to three cells long: the 3x3 of cells round b is all
  * that is looked at.)
  */
+vec2 gate = vec2(0.0, 1.0);
 Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wid, int kind, int per) {
   bool isPlant = kind == 2;
-  Stroke best = Stroke(vec3(0.0), 0.0, -1.0);
+  Stroke best = Stroke(vec3(0.0), 0.0, -1.0, layer);
+  vec2 page = pageAt(b, layer);    // where this is on the page
   vec2 g = floor(b / cellPx);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) for (int k = 0; k < 2; k++) {
     if (k >= per) break;
     vec2 cell = g + vec2(float(i), float(j));
     vec2 key = cell + float(k) * vec2(57.3, 31.9);
+    // (while the canvas is painted over: this canvas's share of the strokes)
+    float gz = hash21(key + 5.1 + float(kind));
+    if (gz < gate.x || gz >= gate.y) continue;
     vec2 r = hash22(key + float(kind) * 91.0);
     float r3 = hash21(key + float(kind) * 13.0 + 2.9);
     vec2 cb = (cell + r) * cellPx;     // on the canvas
@@ -319,6 +337,8 @@ Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wi
     vec3 col, col2, raw = vec3(0.0);
     bool sky = false;
     float sz = 1.0;    // a stroke's length, as a part of the full one
+    vec2 bs = b;       // here, on the stroke's own canvas
+    float ks = layer;
     if (isPlant) {
       // (the colour of the area the stroke is in, not of a vein or a spot in it:
       // a stroke is as broad here as in the field behind)
@@ -338,6 +358,12 @@ Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wi
       ang = (laid ? partAngle(c) : plantAngle(c)) + (r.x - 0.5) * 0.35;
     } else {
       float near = nearness(c);
+      // (a stroke moves as one with the layer it lies on, where it lies: taken
+      // pixel by pixel, the nearness of each, a stroke across a receding
+      // field was sheared and torn apart as the camera moved)
+      ks = near;
+      c = pageAt(cb, ks);
+      bs = canvasAt(page, ks);
       // (a stroke of this layer only: one of a nearer thing does not hang over a farther)
       sky = near < 0.0005;
       vec3 w = world(c, lod(kind == 1 ? 1.5 : 4.0));
@@ -382,7 +408,7 @@ Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wi
       ang = worldAngle(c) + (r.y - 0.5) * (kind == 1 ? 0.3 : 0.2);
     }
     vec2 d = vec2(cos(ang), sin(ang));
-    vec2 q = b - cb;
+    vec2 q = bs - cb;
     float along = dot(q, d);
     float across = dot(q, vec2(-d.y, d.x));
     float L = len * sz * (0.8 + 0.4 * r.y), W = wid * mix(1.3, 1.0, sz) * (0.8 + 0.4 * r.x);
@@ -412,9 +438,29 @@ Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wi
     // a loaded brush: a streak of its second colour running its length
     float streak = smoothstep(0.55, 0.75, vnoise(vec2(across * 0.55 + r.y * 30.0, along * 0.03)));
     vec3 c2 = mix(col, col2, streak * 0.85);
-    best = Stroke(c2, h * on, z);
+    best = Stroke(c2, h * on, z, ks);
   }
   return best;
+}
+
+/**
+ * The stroke at p on layer k. While the strokes are being laid afresh at a
+ * new zoom (uFade < 1) they are painted over one by one, not all at once:
+ * uFade of them are the new canvas's, the rest still the old one's.
+ */
+Stroke strokeAcross(vec2 p, float k, vec3 own, float cellPx, float len, float wid, int kind, int per) {
+  canvasNo = 1;
+  gate = vec2(0.0, uFade);
+  Stroke a = strokeAt(canvasAt(p, k), k, own, cellPx, len, wid, kind, per);
+  if (uFade < 1.0) {
+    canvasNo = 0;
+    gate = vec2(uFade, 1.0);
+    Stroke o = strokeAt(canvasAt(p, k), k, own, cellPx, len, wid, kind, per);
+    if (o.seed >= 0.0 && (a.seed < 0.0 || o.seed > a.seed)) a = o;
+  }
+  canvasNo = 1;
+  gate = vec2(0.0, 1.0);
+  return a;
 }
 
 void main() {
@@ -427,16 +473,17 @@ void main() {
   // shows where no stroke lands (not a dark one: it broke the sky into
   // speckle, louder than the flower)
   float weave = canvasWeave(bw);
+  float kw = k;     // the layer the paint here lies on
   vec3 wu = world(p, lod(5.0));
   vec3 under = turn(vg(wu, clamp((luma(wu) - 0.5) * 1.3 + 0.48, 0.0, 0.92)), 0.0, -0.06, 1.0);
   vec3 col = under * (0.95 + 0.05 * weave);
   float h = 0.06 * weave;
 
   // long strokes, two to a cell, then the broken colour over them
-  Stroke s = strokeAt(bw, k, vec3(0.0), 22.0, 56.0, 14.0, 0, 2);
-  if (s.seed >= 0.0) { col = s.col; h = s.h; }
-  Stroke s2 = strokeAt(bw, k, vec3(0.0), 14.0, 36.0, 8.5, 1, 1);
-  if (s2.seed >= 0.0) { col = s2.col; h = s2.h + 0.2; }
+  Stroke s = strokeAcross(p, k, vec3(0.0), 22.0, 56.0, 14.0, 0, 2);
+  if (s.seed >= 0.0) { col = s.col; h = s.h; kw = s.k; }
+  Stroke s2 = strokeAcross(p, k, vec3(0.0), 14.0, 36.0, 8.5, 1, 1);
+  if (s2.seed >= 0.0) { col = s2.col; h = s2.h + 0.2; kw = s2.k; }
   // (the field's paint is thinner than the flower's: the thick paint is where the eye should go)
   h *= 0.55;
 
@@ -460,7 +507,7 @@ void main() {
       col = laid ? pl.rgb / pa : plantColourAt(p, plant(p, lod(1.5)));
       h = 0.06 * weave;
     }
-    Stroke sp = strokeAt(bp, 1.0, inside ? pl.rgb / pa : vec3(-1.0), 10.0, 34.0, 8.5, 2, 2);
+    Stroke sp = strokeAcross(p, 1.0, inside ? pl.rgb / pa : vec3(-1.0), 10.0, 34.0, 8.5, 2, 2);
     if (sp.seed >= 0.0 && (inside || sp.seed > 0.5)) { col = sp.col; h = sp.h + 0.2; }
     if (inside) h *= 0.7;
   }
@@ -468,9 +515,12 @@ void main() {
   // the canvas, through the paint: plain in the thin of it and between the
   // strokes, the threads catching the light and the paint lying in the
   // gaps between them; under thick paint hardly at all
-  vec2 cq = inside ? bp : bw;
+  // (the canvas goes with the paint on it)
+  vec2 cq = inside ? bp : canvasAt(p, kw);
   // (faded out where its threads are too fine for the screen, or they beat)
-  float wv = mix(0.6, canvasWeave(cq), 1.0 - smoothstep(0.3, 0.5, fwidth(cq.x) / 3.0));
+  float weaveHere = canvasWeave(cq);
+  if (uFade < 1.0) { canvasNo = 0; vec2 cq0 = inside ? canvasAt(p, 1.0) : canvasAt(p, kw); weaveHere = mix(canvasWeave(cq0), weaveHere, uFade); canvasNo = 1; }
+  float wv = mix(0.6, weaveHere, 1.0 - smoothstep(0.3, 0.5, fwidth(cq.x) / 3.0));
   float thin = 1.0 - 0.75 * smoothstep(0.25, 0.75, h);
   col *= 1.0 - 0.1 * thin * (1.0 - wv);
   h += 0.07 * thin * wv;
@@ -516,14 +566,17 @@ void main() {
   outColour = vec4(col, 1.0);
 }`;
 
+/** How long the strokes take to be laid afresh at a new zoom, painted over one by one (ms). */
+const RELAY_MS = 1200;
+
 export class RendererOil extends SketchPass {
   render(plant, cam, time, sections, reveal = null) {
     // (the time, for the flowers painted stroke by stroke as they open)
     this.now = time;
     super.render(plant, cam, time, sections, reveal);
   }
-  /** Whether a flower is still being painted: the picture is not still while one is. */
-  get busy() { return stillPainting(); }
+  /** Whether a flower is still being painted, or the canvas painted over: the picture is not still while one is. */
+  get busy() { return stillPainting() || !!this.oldAt; }
   uniforms(gl, U) {
     gl.uniform1i(U('uFlow'), 4);
     this.canvasUniforms(gl, U);
@@ -541,12 +594,29 @@ export class RendererOil extends SketchPass {
     const an = sk.anchor || [0, 0], ce = sk.centre || [0, 0];
     // (how far the plant's depth is from the still point: the parallax a camera move gives each layer)
     const d = [an[0] - ce[0], an[1] - ce[1]];
-    if (!this.laidAt || s0 / this.laidAt > 1.25 || s0 / this.laidAt < 0.8) { this.laidAt = s0; this.laidD = d; }
+    const now = this.now ?? 0;
+    if (!this.laidAt) { this.laidAt = s0; this.laidD = d; }
+    else if (s0 / this.laidAt > 1.25 || s0 / this.laidAt < 0.8) {
+      // laid afresh, the old canvas painted over stroke by stroke (all at once, the whole picture jumped)
+      this.oldAt = this.laidAt; this.oldD = this.laidD; this.fadeFrom = now;
+      this.laidAt = s0; this.laidD = d;
+    }
     const k = s0 / this.laidAt;
     // the plant's canvas: where it was when laid, carried with it since
     gl.uniform2f(U('uAnchor'), ce[0] + d[0] - this.laidD[0] * k, ce[1] + d[1] - this.laidD[1] * k);
     gl.uniform2f(U('uCentre'), ce[0], ce[1]);
     gl.uniform1f(U('uScale'), k);
+    let fade = 1;
+    if (this.oldAt) {
+      fade = now < this.fadeFrom ? 1 : Math.min(1, (now - this.fadeFrom) / RELAY_MS);
+      if (fade >= 1) this.oldAt = null;
+    }
+    const k0 = this.oldAt ? s0 / this.oldAt : k, d0 = this.oldAt ? this.oldD : this.laidD;
+    gl.uniform2f(U('uAnchor0'), ce[0] + d[0] - d0[0] * k0, ce[1] + d[1] - d0[1] * k0);
+    gl.uniform1f(U('uScale0'), k0);
+    gl.uniform1f(U('uFade'), fade);
+    gl.uniform2f(U('uD'), d[0], d[1]);
+    gl.uniform1f(U('uS0'), s0);
   }
 
   prepass(gl) {
@@ -601,9 +671,9 @@ export class RendererOil extends SketchPass {
     this.sketch.inkHook = realInk;
     // (and nothing moves in the field: birds and butterflies in paint were noise round the flower)
     this.sketch.noCreatures = true;
-    // the plant grows slowly, as paint is laid: over four and a half seconds,
+    // the plant grows slowly, as paint is laid: over nearly three seconds,
     // starting gently and settling (not shooting out and stopping)
-    this.growMs = 4500;
+    this.growMs = 2800;
     this.growEase = (t) => t * t * (3 - 2 * t);
     this.sketch.afterPlant = (pc, v, plant, reveal) => {
       const sheet = (name) => {

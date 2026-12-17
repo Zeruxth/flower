@@ -188,17 +188,20 @@ let dirs = null;
  */
 let ink = null;
 /** The next stroke: how much of it is laid (0 none yet, 1 all). */
-function take() {
+function take(weight = 1) {
   if (!ink) return 1;
-  ink.count++;
+  ink.count += weight;
   if (ink.left === Infinity) return 1;
-  const v = Math.max(0, Math.min(1, ink.left));
-  ink.left -= 1;
+  const v = Math.max(0, Math.min(1, ink.left / weight));
+  ink.left -= weight;
   return v;
 }
-/** A plane of colour, laid when its turn comes (fading in as it is laid); false if not yet. */
+/**
+ * A plane of colour, laid when its turn comes, fading in as it is laid (a
+ * plane takes as long as a few strokes: it is a broad one); false if not yet.
+ */
 function lay(ctx, draw) {
-  const v = take();
+  const v = take(3);
   if (v <= 0) return false;
   ctx.save();
   ctx.globalAlpha *= v;
@@ -385,14 +388,15 @@ function petal(pc, dc, o) {
   // its ground: its own colour, deep, which shows between the strokes; a
   // little inside its outline, so that its edge is its strokes' (ragged,
   // blunt where they land and dry where they lift), not a cut-out's
-  const inner = new Path2D();
-  inner.moveTo(...lane(0.8, 0));
-  for (let i = 1; i <= N; i++) inner.lineTo(...lane(0.8, i / N));
-  for (let i = N; i >= 0; i--) inner.lineTo(...lane(-0.8, i / N));
-  inner.closePath();
-  if (lay(pc, () => { pc.fillStyle = paint(col, o.g0 - 0.04); pc.fill(inner); }) && dc) {
-    dc.fillStyle = dirColour(dir[0], dir[1]);
-    dc.fill(outline);
+  // (laid from its base out to its tip, as a broad brush lays it, over
+  // as long as a few strokes take, not put down whole)
+  const laidTo = take(4);
+  if (laidTo > 0) {
+    const M = Math.max(2, Math.ceil(laidTo * N));
+    const band = (f) => { const p = new Path2D(); p.moveTo(...lane(f, 0)); for (let i = 1; i <= M; i++) p.lineTo(...lane(f, laidTo * i / M)); for (let i = M; i >= 0; i--) p.lineTo(...lane(-f, laidTo * i / M)); p.closePath(); return p; };
+    pc.fillStyle = paint(col, o.g0 - 0.04);
+    pc.fill(band(0.8));
+    if (dc) { dc.fillStyle = dirColour(dir[0], dir[1]); dc.fill(laidTo >= 1 ? outline : band(1)); }
   }
 
   // which side is away from the light (f > 0 is the left)
@@ -1175,7 +1179,7 @@ function poppy(pc, dc, h) {
 const PAINTERS = { lily, tulip, iris, sunflower, rose, lilac, oleander, cornflower, gladiolus, poppy };
 
 /** How long a head or a leaf takes to paint, from when its stem reaches it (ms). */
-export const PAINT_MS = 6000;
+export const PAINT_MS = 8000;
 // when each head and leaf began to be painted (-1: painted, before it was seen)
 const begun = new WeakMap();
 // how many strokes each takes
@@ -1274,7 +1278,8 @@ export function paintPlant(pc, dc, uc, plant, v, reveal, scale = 1.5, lean = 0.1
     if (f >= 1) { paintIt(); return; }
     let count = strokeCount.get(n);
     if (count === undefined) { count = strokesOf((ctx, d) => paintIt(ctx, d)); strokeCount.set(n, count); }
-    ink = { left: count * f, count: 0 };
+    // (eased: it begins with a few strokes, not a rush of them, and settles)
+    ink = { left: count * f * f * (3 - 2 * f), count: 0 };
     try { paintIt(); } finally { ink = null; }
   };
   for (const [pts, w, col, seed, reach] of stems) stemLine(uc, dc, pts, w, col, seed, 'ground', reach);
