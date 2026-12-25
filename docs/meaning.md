@@ -1,7 +1,9 @@
 # Meaning, stages and cultivar names
 
-A planning document. Steps 1, 2 and 4 of the order of work at the bottom are
-done; the rest is not implemented yet.
+A planning document. Steps 1, 2, 4, 5 and 6 of the order of work at the bottom are
+done (5 and 6 as `src/journey.js` and the reflection screen). Step 3, returning
+questions, is not built, and neither is the condition override in the seasons
+list; both wait on a decision.
 
 ## What the game is about
 
@@ -197,10 +199,11 @@ fields) → specimen card.
 
 ## Order of work
 
-1. Add `season` tags to all prompts and make `pickPrompt` season-aware. This is
+1. (Done.) Add `season` tags to all prompts and make `pickPrompt` season-aware. This is
    playable and testable in `tools/simulate.js`.
-2. Write new prompts for Giving, joy and conflict.
-3. Returning questions.
-4. Name generator (genus table and word banks), testable in Node.
-5. Journey text.
-6. Changes to the reflection screen.
+2. (Done.) Write new prompts for Giving, joy and conflict.
+3. Returning questions. **Not built; undecided.**
+4. Name generator (genus table and word banks), testable in Node. **Done.**
+5. Journey text. **Done** (`src/journey.js`; the returns paragraph waits on step 3).
+6. Changes to the reflection screen. **Done:** the account is shown, the name comes
+   filled in, the account can be left off the specimen card.

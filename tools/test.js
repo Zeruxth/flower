@@ -9,6 +9,8 @@ import { makeRng } from '../src/rng.js';
 import { ValueState, VALUE_KEYS, resolveEffects } from '../src/values.js';
 import { PROMPTS, SEASONS, ROOTS_TURNS, seasonAt } from '../src/prompts.js';
 import { cultivarName, WORDS, GENERA } from '../src/names.js';
+import { journeyText } from '../src/journey.js';
+import { PROMPTS_BY_ID } from '../src/prompts.js';
 import { TUNING } from '../src/vitality.js';
 import { MATERIALS } from '../src/materials.js';
 import { wordsOf, LOOKS, LOOK_BY_ID } from '../src/looks.js';
@@ -422,6 +424,37 @@ check('names are nearly always different, and some journeys are steady', () => {
   }
   if (seen.size / games < 0.95) return `only ${seen.size} different names in ${games} games`;
   if (steady / games < 0.05 || steady / games > 0.4) return `${Math.round(100 * steady / games)}% steady`;
+  return null;
+});
+
+check('the journey text quotes only what was answered, and is the same every time', () => {
+  for (let s = 0; s < 60; s++) {
+    const e = playGame('jt' + s, 'jtg' + s,
+      (p, i) => (p.options ? { index: (i * 5 + s * 3) % p.options.length } : { t: ((i * 37 + s * 11) % 100) / 100 }),
+      3 + (s % 35));
+    if (e.step >= 4 && s % 3 === 0 && !e.finished) e.finish('voluntary');
+    const a = journeyText(e), b = journeyText(e);
+    if (JSON.stringify(a.paragraphs) !== JSON.stringify(b.paragraphs)) return 'the text changed between two calls';
+    const all = a.paragraphs.join(' ');
+    for (const m of all.matchAll(/\u201c([^\u201d]+)\u201d/g)) {
+      const q = m[1];
+      const known = e.history.some((h) => {
+        const p = PROMPTS_BY_ID[h.promptId];
+        return (p && p.text === q) || String(h.label).replace(/[.?!]+$/, '') === q;
+      });
+      const word = a.name.epithet && a.name.epithet.split(' ').concat(a.name.closing || '').some((w) => q.includes(w) || w.includes(q));
+      if (!known && !word && !/^at |^in /.test(q)) return `quotes “${q}”, which was never asked or answered`;
+    }
+    if (!a.paragraphs.length) return 'no text';
+    if (/undefined|NaN|null/.test(all)) return `bad text: ${all}`;
+  }
+  return null;
+});
+
+check('a journey with nothing in it says so and does not make anything up', () => {
+  const e = new Engine('empty'); e.start();
+  const j = journeyText(e);
+  if (j.paragraphs.length !== 1 || !/never asked/.test(j.paragraphs[0])) return j.paragraphs.join(' ');
   return null;
 });
 

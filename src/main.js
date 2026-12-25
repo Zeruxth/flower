@@ -1,6 +1,7 @@
 // Bootstrap, camera, input, and the turn loop.
 
 import { Engine, SAVE_KEY, ARCHIVE_KEY } from './engine.js';
+import { journeyText } from './journey.js';
 import { support } from './gl/glutil.js';
 import { UI } from './ui.js';
 import { clamp, lerp } from './rng.js';
@@ -142,7 +143,7 @@ const ui = new UI({
   onFinish: () => { engine.finish('voluntary'); enterEnding(); },
   onReturnToNow: () => { cam.free = false; ui.setReturnVisible(false); aimCamera(1.4); },
   onRestart: () => startFresh(),
-  onEndingContinue: () => { mode = 'reflection'; ui.showReflection(); },
+  onEndingContinue: () => { mode = 'reflection'; ui.showReflection(journeyText(engine)); },
   onSeal: handleSeal,
   onLookAtIt: () => {
     mode = 'looking';
@@ -199,8 +200,8 @@ function enterEnding() {
   ui.showEnding(engine);
 }
 
-function handleSeal(name, reflection) {
-  engine.archive = { name: name || 'Unnamed', reflection };
+function handleSeal(name, reflection, journey) {
+  engine.archive = { name: name || 'Unnamed', reflection, journey: journey || null };
   const stats = engine.stats();
   saveToArchive(engine, stats);
   clearSave();
@@ -753,6 +754,7 @@ function saveToArchive(e, stats) {
       at: Date.now(),
       name: e.archive?.name,
       reflection: e.archive?.reflection,
+      journey: e.archive?.journey,
       seed: e.seed,
       stats: {
         age: stats.age, height: Math.round(stats.height), length: Math.round(stats.length),

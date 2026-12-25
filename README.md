@@ -47,6 +47,12 @@ Nothing else ever changes it.
 | **Crochet** | one piece of knitting with the picture and the plant worked into it (`src/yarn/fabric.js`): real stocking stitch, loops through loops, every stitch relief under a light; in real yarns, every colour a shade off the Scheepjes Catona card (`?yarn=boho`, the default, `dusk` or `tide`). It never glides or zooms by itself: to rise, the cloth is let down off the needles a whole row at a time, like a scarf, so the plant keeps its stitches; a new zoom is knitted up over the old picture row by row; and the growth is knitted in after it a stitch at a time |
 | **Riso** | the lit 3D scene taken apart into three drums, blue, fluorescent pink and yellow, each screened into dots, slipped off register and laid on cream paper (`src/riso/press.js`) |
 | **Clay** | a stop-motion plasticine set in real 3D (`src/clay/clay.js`): its own set of rounded solids in candy plasticine (a lilac meadow, mint trees, a peach sky) and the plant as hand-rolled coils, pressed petals and beads, each ray-traced exactly, lit by a soft lamp with shadows and occlusion, seen through a lens with depth of field; moved a frame at a time |
+| **Collage** | one cut piece of paper per thing, snipped edges, a tooth to the paper; flowers put together petal by petal as paper flowers, everything shot on twos like stop motion (`src/collage/`) |
+| **Aura** | the whole scene in gradients, a plant seen through frosted glass; the answers dye it up its height (`src/gradient/gradient.js`) |
+| **Pixel Gothic** | big square pixels in three inks, midnight, olive and pink, tones as checkerboards, framed in an ornamental border (`src/pixel/pixel.js`) |
+| **Cast Iron** | the plant as a sigil of black liquid chrome on a flat ground, drawn in line only (`src/iron/iron.js`) |
+| **Coloured Pencil** | a sketchbook: two pencils, a blue for the world and a red for the plant, wax on the tops of the paper's grain, and unfinished at the edges (`src/pencil/pencil.js`) |
+| **Oil Paint** | short strokes of a loaded brush on canvas, turned to follow the shapes they paint, the plant in smaller strokes from the tube (`src/oil/oil.js`) |
 
 Each look has a colour story of its own, so no two read as one picture in
 another texture. The made looks used to wear the place's print inks, the same
@@ -162,7 +168,7 @@ node tools/simulate.js 60 24
 | `/guide.html` | the field guide: every botanical kind, material and scene. `?only=kinds`, `?cell=155`, `?snap=1` saves a contact sheet |
 | `/mat.html` | the materials sheet: one plant, every substance, side by side |
 | `/selftest.html` | browser checks (23), all against the 3D path the game actually uses |
-| `node tools/test.js` | rule-level assertions (46 of them, five of them on v4) |
+| `node tools/test.js` | rule-level assertions (49 of them, five of them on v4) |
 | `node tools/names.js` | plays games and prints the cultivar names they end with, and where each word came from |
 | `node tools/simulate.js` | plays thousands of games and reports the balance |
 | `node tools/tune.js` | raw strain distributions with damage switched off, for setting thresholds |
@@ -1345,13 +1351,13 @@ the first is the game working. The two random streams are kept independent (one
 picks the questions, one wanders the stems) precisely so this can be measured:
 
 ```
-same script + noise, different answers : 1.216
-same answers, different noise stream   : 0.540
-signal / noise                         : 2.25x
+same script + noise, different answers : 1.220
+same answers, different noise stream   : 0.751
+signal / noise                         : 1.62x
 deterministic replay                   : yes
 ```
 
-Answers move the shape roughly **three times** as much as luck does. `/dev.html`
+Answers move the shape roughly **one and a half times** as much as luck does (it was three times before plants began to climb and branch more freely; the figure the system needs is 1.3). `/dev.html`
 shows the same comparison visually — flip the mode dropdown to see the noise-only
 version, where the six plants are recognisably siblings.
 
@@ -1494,10 +1500,14 @@ A few notes on how specific requirements were met:
 - **A dead plant stays faithful to its final state.** Each section stores the
   vitality it had when it grew, so old healthy growth keeps its colour while
   recent growth dries out. Nothing is retouched at the end.
-- **The game never interprets for you.** The only lines it ever volunteers are
-  four short condition notes ("It is turning away from the light."), which
-  describe and never explain. The final card lists what the plant is made of and
-  how big it got. What it means is left alone.
+- **The game offers, the player decides.** While you play, the only lines it
+  volunteers are four short condition notes ("It is turning away from the
+  light."), which describe and never explain. At the end it offers a cultivar
+  name and a short account of the journey (`src/names.js`, `src/journey.js`):
+  every sentence quotes a question you were asked and what you answered, and
+  nothing in it would be true of anyone else. The name comes filled in on the
+  reflection screen; keep it, change it or write your own, and leave the
+  account off the specimen card if you like.
 
 ## Files
 
@@ -1506,12 +1516,20 @@ index.html  styles.css        the game
 dev.html                      six plants, six answer sequences
 guide.html                    the field guide: kinds, materials, scenes
 mat.html                      one plant in every material, side by side
+bench.html                    every look opened in turn and timed
+shaders.html                  how long each shader program takes to build
+support.html                  what the browser can do, and what the saved game says
 selftest.html                 browser checks
 
 src/rng.js                    seeded random, value noise
 src/values.js                 the six hidden values and their second-order readings
 src/prompts.js                80 prompts, their seasons, and the rules for choosing them
 src/names.js                  cultivar names: genera, the words behind every answer, the turning point
+src/journey.js                the account of the journey offered at the end, quoted from the answers
+src/looks.js                  the twelve looks and which renderer draws each
+src/bloom.js                  how a flower opens from a bud
+src/clay/ collage/ yarn/ riso/ pixel/ iron/ pencil/ oil/ gradient/
+                              one folder per look that has a renderer of its own
 src/growth.js                 geometry: tips, branching, thickening, structure
 src/vitality.js               strain, wilting, recovery, death
 src/materials.js              35 materials, palettes, node shapes
@@ -1560,22 +1578,21 @@ harnesses play thousands of games headlessly under node.
 - **The plant sways as one piece.** The sway is applied per cached section, so it
   is kept deliberately small — a larger amplitude would shear the joins between
   sections.
-- **Sound, the specimen gallery, and mobile gesture polish are not built.** The
-  archive is written to `localStorage` but nothing reads it back yet.
-- **Signal-to-noise sits at 2.2x, down from 3.6x before growth went discrete.**
+- **The specimen gallery and mobile gesture polish are not built.** The archive
+  is written to `localStorage` (name, reflection, journey text, facts) but
+  nothing reads it back yet. Sound is deliberately not planned.
+- **Signal-to-noise sits at 1.6x, down from 3.6x before growth went discrete.**
   Choosing between five turns is coarser than nudging a heading, the per-run
   angle deviation adds draw on top, and lengthening the members added more.
-  Still well clear of the 1.3x the system needs, but it is the figure to watch
-  if the members get any longer.
+  It is clear of the 1.3x the system needs, but it is the figure to watch: an
+  earlier build measured 1.27x, under the line, before the climbing plants
+  brought it back up (`node tools/simulate.js 60 24`).
 - **Framing is better but not solved.** The camera now frames the last three
   sections rather than the newest tip, which stopped most of the empty-screen
   cases, but a sparse plant can still sit low in the frame. A seedling in the
   first few turns is also very small against a lot of empty sweep — the camera
   no longer falls through the floor there, but it does not move in close either.
   Framing on the nearest bloom would finish both.
-- **Framing still lands low on a sparse plant.** Better since it frames the last
-  three sections rather than the newest tip, but a thin organism can sit at the
-  bottom of the frame with empty backdrop above it.
 - **Nothing casts a shadow onto anything else.** Each section is lit and cached
   independently, so a branch passing in front of a stem does not darken it. Real
   contact shadows would mean giving up per-section caching, which is what keeps
