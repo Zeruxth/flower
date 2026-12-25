@@ -16,7 +16,7 @@ Kept by hand; last checked against `main` on 2026-12-25.
   (signal / noise 1.63x, wants > 1.3), `bench.html`, `shaders.html`, `?stats`.
 
 ## Open
-- **Coloured Pencil** was built again on 25 Dec from real strokes (the earlier versions guessed them per pixel, and read as scribble). Waiting for the verdict. Not yet seen on a real graphics card: check how it runs, above all while the camera moves.
+- **Coloured Pencil** was built again on 25 Dec from real strokes (the earlier versions guessed them per pixel, and read as scribble). The flowers were then redrawn with far fewer marks (they looked generated), with more bare paper and the sheet's grain visible. Waiting for the verdict. Not yet seen on a real graphics card: check how it runs, above all while the camera moves.
 - **The design is not closed.** The working file is "Visual Development" in
   Figma (https://www.figma.com/design/lXuTIkNilpR0Wnvh8ewYyJ/Visual-Developement,
   page "UI"): the looks board is there, and below it nine screens of the game

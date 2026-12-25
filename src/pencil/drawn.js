@@ -1,14 +1,14 @@
 // The plant, drawn in coloured pencil: every stroke of it.
 //
 // The world's strokes are worked out from a flat picture (pencil.js); the
-// plant is the subject, and is drawn the way somebody would draw it. A flower
-// is not a shape filled in: each petal is laid by itself, back ones first, in
-// long strokes from where it is joined to where it ends, light ones over the
-// whole of it, the middle pencil over those, the deep one up from its base,
-// a line of the deepest here and there along an edge, and bare paper left
-// where the light is. And a line in a pencil that has nothing to do with it
-// (yellow by a red flower, pink by a blue one) runs beside it a little out of
-// true, as if the outline had been tried once before in another colour.
+// plant is the subject, and is drawn the way somebody would draw it: quickly,
+// with a blunt point, and with as few marks as will do. A petal is two or
+// three pressed strokes from the middle out, that stop where they stop. It is
+// not a shape: nothing goes round it, nothing is shaded, no light falls on it.
+// What there is of colour is one pencil put down and another picked up, so a
+// red flower has a crimson petal, two vermilion ones and a pink. No two petals
+// are as long, one may be missing, one may be a bare line, and between them
+// is paper. A flower turns its face where it likes, and is seen from there.
 //
 // A stroke is sixteen numbers (see STROKE_VS in pencil.js): a curve through
 // three points, in the plant's own lengths; its width and a seed; its colour
@@ -30,19 +30,20 @@ export const FLOATS = 16;
 
 const set = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? hex(v) : v]));
 /**
- * A flower's pencils: the light one, its own, the deep one, the line; the
- * stray line beside it; and the colour of its heart.
+ * A flower's pencils: the light one, its own, the deep one, the darkest; `kin`,
+ * the one next to it in the box; a stray one that has nothing to do with it;
+ * and the colour of its heart.
  */
 export const FLOWERS = [
-  { hue: 2, light: '#ff8a63', base: '#ee2e27', deep: '#b3122e', line: '#7c0f2c', stray: '#ffe01f', heart: '#ffd21c', dot: '#54162c' },
-  { hue: 20, light: '#ffb347', base: '#fb6f1c', deep: '#d63c1a', line: '#9c2a1c', stray: '#ff86b4', heart: '#7a3118', dot: '#3d1a1c' },
-  { hue: 36, light: '#ffd84a', base: '#ffa51c', deep: '#ee6a1c', line: '#b8431c', stray: '#f3588f', heart: '#8c3c1a', dot: '#4a1f1c' },
-  { hue: 54, light: '#fff271', base: '#ffdb14', deep: '#f7981d', line: '#d2661b', stray: '#ff8fb8', heart: '#9a4a1c', dot: '#54261c' },
-  { hue: 300, light: '#f2a1dc', base: '#cf3fae', deep: '#8c1f86', line: '#5a1a70', stray: '#ffd91f', heart: '#ffcf1f', dot: '#54185c' },
-  { hue: 330, light: '#ffa6cb', base: '#f4508f', deep: '#c81f63', line: '#931a55', stray: '#ffe01f', heart: '#ffd21c', dot: '#7a1748' },
-  { hue: 345, light: '#ff9aa8', base: '#f23a5e', deep: '#bd1645', line: '#82123c', stray: '#ffd91f', heart: '#ffcb1c', dot: '#5e1236' },
-  { hue: 272, light: '#c4adf6', base: '#7f55d6', deep: '#4c2ba2', line: '#31207c', stray: '#ff86bb', heart: '#ffd21c', dot: '#2c1a5e' },
-  { hue: 225, light: '#94c4ff', base: '#3d79e8', deep: '#2348b6', line: '#1c2d86', stray: '#ffe01f', heart: '#ffd21c', dot: '#1d2466' },
+  { hue: 2, kin: '#ff7a1c', light: '#ff8a63', base: '#ee2e27', deep: '#b3122e', line: '#7c0f2c', stray: '#ffe01f', heart: '#ffd21c', dot: '#54162c' },
+  { hue: 20, kin: '#ee3a3a', light: '#ffb347', base: '#fb6f1c', deep: '#d63c1a', line: '#9c2a1c', stray: '#ff86b4', heart: '#7a3118', dot: '#3d1a1c' },
+  { hue: 36, kin: '#f9743a', light: '#ffd84a', base: '#ffa51c', deep: '#ee6a1c', line: '#b8431c', stray: '#f3588f', heart: '#8c3c1a', dot: '#4a1f1c' },
+  { hue: 54, kin: '#ffb01c', light: '#fff271', base: '#ffdb14', deep: '#f7981d', line: '#d2661b', stray: '#ff8fb8', heart: '#9a4a1c', dot: '#54261c' },
+  { hue: 300, kin: '#7a4fd0', light: '#f2a1dc', base: '#cf3fae', deep: '#8c1f86', line: '#5a1a70', stray: '#ffd91f', heart: '#ffcf1f', dot: '#54185c' },
+  { hue: 330, kin: '#f2413c', light: '#ffa6cb', base: '#f4508f', deep: '#c81f63', line: '#931a55', stray: '#ffe01f', heart: '#ffd21c', dot: '#7a1748' },
+  { hue: 345, kin: '#ff6a2c', light: '#ff9aa8', base: '#f23a5e', deep: '#bd1645', line: '#82123c', stray: '#ffd91f', heart: '#ffcb1c', dot: '#5e1236' },
+  { hue: 272, kin: '#3f6fe0', light: '#c4adf6', base: '#7f55d6', deep: '#4c2ba2', line: '#31207c', stray: '#ff86bb', heart: '#ffd21c', dot: '#2c1a5e' },
+  { hue: 225, kin: '#5a49c8', light: '#94c4ff', base: '#3d79e8', deep: '#2348b6', line: '#1c2d86', stray: '#ffe01f', heart: '#ffd21c', dot: '#1d2466' },
 ].map(set);
 const GREENS = [
   { hue: 95, light: '#c6d63a', base: '#7da12c', deep: '#47691f', line: '#263f1e', stray: '#ffe01f' },
@@ -115,62 +116,72 @@ export class Part {
   get long() { return (Math.hypot(this.c[0] - this.a[0], this.c[1] - this.a[1]) + Math.hypot(this.b[0] - this.c[0], this.b[1] - this.c[1])); }
 }
 
+/** A petal's reach: narrow where it is joined, and as wide at its end as anywhere. */
+class Fan extends Part {
+  constructor(a, c, b, wide, foot = 0.3) { super(a, c, b, wide, 1.5, 0.5); this.foot = foot; }
+  half(u) { return this.wide * (this.foot + (1 - this.foot) * Math.sin(Math.min(1, u * 1.25) * Math.PI / 2)); }
+}
+
 /** A stroke lying in a part, along it: from u0 to u1 at v across (v may drift to v1). */
 function lane(h, p, u0, u1, v0, v1, wide, ink, press, lift) {
   h.through(p.at(u0, v0), p.at((u0 + u1) / 2, (v0 + v1) / 2), p.at(u1, v1), wide, ink, press, lift);
 }
 
-/** Which side of a part is towards the light (from the upper left): the sign of v. */
-const litSide = (p) => { const n = p.out(0.5); return n[0] * -0.6 + n[1] * 0.8 >= 0 ? 1 : -1; };
+/** The point of a pencil worn blunt, in the plant's lengths. */
+const PEN = 5.6;
+/** And one just sharpened, for what is only a line. */
+const FINE = 1.7;
 
-/** The point of a pencil, in the plant's lengths: the same one the world is drawn with. */
-const PEN = 4.6;
+const any = (r, list) => list[Math.floor(r() * list.length)];
+const shuffled = (r, n) => { const q = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [q[i], q[j]] = [q[j], q[i]]; } return q; };
+
+/** Bare paper kept under a part, a little less than its size: its strokes go over the edge of it. */
+const keep = (h, p, k = 0.78) => h.curve(p.a, p.c, p.b, p.wide * 2 * k, [p.p, p.q, 0], 1, 1, 1);
+
+/** Which pencil a petal is drawn in: mostly the flower's own, but one is put down and another picked up. */
+const pick = (r, ink) => { const k = r(); return k < 0.52 ? ink.base : k < 0.70 ? ink.deep : k < 0.86 ? ink.light : ink.kin || ink.base; };
 
 /**
- * One petal, start to finish: a few broad strokes from where it is joined to
- * its end, not a shape filled in. `o`: how much deep pencil at its base
- * (0..1), how much of an outline, whether the stray line runs beside it,
- * `tone` -1..1 for a petal further back or nearer.
+ * A petal: strokes side by side from where it is joined to its end, each as
+ * long as it happens to be. `end` is how much shorter the outer ones are;
+ * `main` the pencil; `over` how likely a second one goes over part of it.
  */
 export function petal(h, p, ink, o = {}) {
-  const { deep = 0.5, line = 0.5, stray = true, tone = 0, vein = false, bare = 0.5 } = o;
-  const pen = o.pen ?? clamp(p.wide * 0.62, 2.4, PEN);
   const r = h.rng;
-  const lit = litSide(p);
-  // the stray line first, a little out of true: what the petal does not cover of it shows
-  if (stray) {
-    const s = r() < 0.5 ? 1 : -1, k = p.wide + 3.4;
-    const q = new Part(p.a, p.c, p.b, k, p.p, p.q);
-    const from = 0.10 + r() * 0.2, to = 0.9 + r() * 0.1;
-    lane(h, q, from, to, s, s, 2.5, ink.stray, 0.88, 0.7);
+  const { end = 0.2, over = 0.45, rough = 1, paper = true } = o;
+  const pen = Math.min(o.pen ?? PEN, Math.max(2, p.wide * 1.5));
+  const main = o.main || pick(r, ink);
+  if (paper) keep(h, p);
+  const n = Math.max(p.wide > 3.4 ? 2 : 1, Math.round((p.wide * 2) / (pen * 0.80)));
+  const V = (i) => (n === 1 ? (r() - 0.5) * 0.3 : -0.82 + (1.64 * i) / (n - 1) + (r() - 0.5) * (0.9 / n));
+  for (const i of shuffled(r, n)) {
+    const v = V(i);
+    const far = 1.02 - end * v * v - r() * r() * 0.34 * rough, near = r() * 0.14 + (r() < 0.16 ? 0.22 : 0);
+    const c = r() < 0.14 ? pick(r, ink) : main;
+    const w = pen * (0.86 + r() * 0.34), press = 0.92 + r() * 0.22;
+    if (r() < 0.66) lane(h, p, near, far, v * 0.9, v, w, c, press, 0.72);
+    else lane(h, p, far, near, v, v * 0.9, w, c, press, 0.66);
   }
-  // the paper it is drawn on
-  h.curve(p.a, p.c, p.b, p.wide * 2 + 1.6, [p.p, p.q, 0], 1, 1, 1);
-  const n = Math.max(2, Math.round((p.wide * 2) / (pen * 0.80)));
-  const base = tone < 0 ? mixc(ink.base, ink.deep, -tone) : mixc(ink.base, ink.light, tone);
-  const slit = r() < bare && n > 3 ? Math.round((n - 1) * (0.5 + lit * 0.22)) : -1;
-  for (let i = 0; i < n; i++) {
-    const v = (-0.80 + (1.6 * i) / (n - 1)) + (r() - 0.5) * 0.12, sun = v * lit;
-    const u0 = 0.05 + 0.10 * Math.abs(v) + r() * 0.05, u1 = 0.99 - 0.10 * Math.abs(v) - r() * 0.10;
-    const c = sun > 0.30 ? (r() < 0.65 ? ink.light : base) : sun < -0.45 && r() < 0.55 ? mixc(base, ink.deep, 0.55) : base;
-    if (i === slit) { lane(h, p, u0, 0.34 + r() * 0.14, v, v, pen * 0.9, c, 0.95, 0.5); continue; }
-    if (r() < 0.5) lane(h, p, u0, u1, v, v, pen, c, 0.84 + r() * 0.18, 0.80);
-    else lane(h, p, u1, u0, v, v, pen, c, 0.84 + r() * 0.18, 0.80);
+  if (r() < over) {
+    const c = main === ink.deep ? ink.line : ink.deep, m = 1 + Math.floor(r() * Math.min(3, n)), s = r() < 0.5 ? 1 : -1;
+    for (let i = 0; i < m; i++) {
+      const v = s * (0.75 - i * 0.42) + (r() - 0.5) * 0.2, u = r() * 0.12;
+      lane(h, p, u, u + 0.28 + r() * 0.4, v, v * 0.9, pen * (0.5 + r() * 0.35), c, 0.86, 0.45);
+    }
   }
-  // the deep one, up from its base and up the side away from the light
-  const m = Math.max(1, Math.round(n * (0.25 + deep * 0.6)));
-  for (let i = 0; i < m; i++) {
-    const v = (i / Math.max(1, m - 1) - 0.5) * 1.3 * (m > 1 ? 1 : 0) + (r() - 0.5) * 0.2 - lit * 0.12;
-    const reach = (0.18 + deep * 0.42) * (0.6 + r() * 0.6) * (v * lit < 0 ? 1.4 : 0.8);
-    lane(h, p, 0.03 + r() * 0.03, Math.min(0.88, 0.06 + reach), v * 0.8, v, Math.max(2.1, pen * 0.72), ink.deep, 0.98, 0.45);
-  }
-  if (vein) lane(h, p, 0.05, 0.8, 0, 0, 2.2, ink.deep, 0.9, 0.4);
-  // a line of the darkest along an edge, in places
+}
+
+/** A petal that is only a line: once round it, not quite closed, and a mark or two inside. */
+function outline(h, p, c, o = {}) {
+  const r = h.rng;
+  if (o.paper !== false) keep(h, p);
+  const lens = new Part(p.a, p.c, p.b, p.wide * 0.95, 1.35, 0.6);
   for (const s of [1, -1]) {
-    if (r() > (s === lit ? line * 0.45 : line * 1.2)) continue;
-    const from = r() * 0.35;
-    lane(h, p, 0.04 + from, Math.min(0.99, 0.62 + from + r() * 0.1), s * 0.98, s * 0.96, 2.2, ink.line, 0.92, 0.55);
+    const m = 0.45 + r() * 0.1;
+    lane(h, lens, 0.02, m, s * 1.0, s * 1.02, FINE, c, 0.95, 0.9);
+    lane(h, lens, m - 0.03, s > 0 ? 1.0 : 0.93, s * 1.02, s * 0.9, FINE, c, 0.92, 0.6);
   }
+  for (let i = 0; i < 2; i++) { const v = (r() - 0.5) * 1.0; lane(h, p, 0.05, 0.3 + r() * 0.35, v * 0.6, v, FINE, c, 0.85, 0.4); }
 }
 
 /** A dab: a short pressed mark. */
@@ -179,51 +190,89 @@ export const dab = (h, c, a, len, wide, ink, press = 1) => {
   h.curve([c[0] - d[0], c[1] - d[1]], c, [c[0] + d[0], c[1] + d[1]], wide, ink, press, 0.85);
 };
 
-/** A ball (a berry, a bud, a flower's heart): strokes bent round it, a slit of paper where it shines. */
-function ball(h, c, R, ink, o = {}) {
-  const { line = 1, stray = false } = o;
+/** The way this hand hatches, up from level. */
+const WRIST = 1.08;
+
+/**
+ * A round thing (a berry, a flower's heart) filled in: back and forth across it,
+ * the way the wrist goes, not turning with its outline. `full` < 1 leaves off
+ * before it is done.
+ */
+export function round(h, c, Rx, Ry, ink, o = {}) {
   const r = h.rng;
-  const p = new Part([c[0] - R * 0.5, c[1] - R * 0.86], c, [c[0] + R * 0.5, c[1] + R * 0.86], R, 1, 0.5);
-  const lit = litSide(p);
-  if (stray) {
-    const q = new Part(add(p.a, unit([-0.5, -0.86]), 3), c, add(p.b, unit([0.5, 0.86]), 3), R + 3.2, 1, 0.5);
-    lane(h, q, 0.08, 0.92, r() < 0.5 ? 1 : -1, r() < 0.5 ? 1 : -1, 2.5, ink.stray, 0.88, 0.7);
+  const a = (o.turn ?? WRIST) + (r() - 0.5) * 0.35, d = [Math.cos(a), Math.sin(a)], n = [-d[1], d[0]];
+  const pen = Math.min(o.pen ?? PEN, Math.max(1.8, Math.min(Rx, Ry) * 0.75));
+  const R = Math.min(Rx, Ry) + Math.abs(Rx - Ry) * 0.5;
+  const long = 1 / Math.hypot(d[0] / Rx, d[1] / Ry), wide = 1 / Math.hypot(n[0] / Rx, n[1] / Ry);
+  if (o.paper !== false) h.curve(add(c, d, -long * 0.9), c, add(c, d, long * 0.9), wide * 1.7, [1, 0.5, 0], 1, 1, 1);
+  const m = Math.max(2, Math.round((wide * 2) / (pen * 0.86))), stop = Math.ceil(m * (o.full ?? 1));
+  const side = r() < 0.5 ? 1 : -1;
+  for (let i = 0; i < stop; i++) {
+    const v = side * (-0.80 + (1.6 * i) / (m - 1)), L = Math.sqrt(Math.max(0.05, 1 - v * v)) * long;
+    const s = i % 2 ? 1 : -1, q = add(c, n, v * wide);
+    const e0 = add(q, d, -s * L * (0.74 + r() * 0.24)), e1 = add(add(q, d, s * L * (0.74 + r() * 0.24)), n, side * pen * 0.3);
+    h.curve(e0, add(q, n, -v * R * 0.10), e1, pen * (0.88 + r() * 0.3), r() < 0.1 && ink.kin ? ink.kin : o.main || ink.base, 0.86 + r() * 0.24, 0.8);
   }
-  h.curve(p.a, p.c, p.b, R * 2 + 1.6, [1, 0.5, 0], 1, 1, 1);
-  const pen = clamp(R * 0.5, 2.2, PEN);
-  const n = Math.max(3, Math.round((R * 2) / (pen * 0.78)));
-  const slit = R > 7 ? Math.round((n - 1) * (0.5 + lit * 0.24)) : -1;
-  for (let i = 0; i < n; i++) {
-    const v = -0.84 + (1.68 * i) / (n - 1), sun = v * lit;
-    const c0 = sun > 0.4 ? ink.light : sun < -0.45 ? mixc(ink.base, ink.deep, 0.6) : ink.base;
-    if (i === slit) { lane(h, p, 0.06, 0.40, v, v, pen, c0, 0.95, 0.6); lane(h, p, 0.95, 0.78, v, v, pen * 0.8, ink.light, 0.85, 0.6); }
-    else lane(h, p, 0.05 + r() * 0.05, 0.95 - r() * 0.05, v, v, pen, c0, 0.96, 0.85);
+  // the deep one over a side of it
+  const over = o.over ?? 2;
+  for (let i = 0; i < over; i++) {
+    const v = -side * (0.62 - i * 0.34), L = Math.sqrt(Math.max(0.05, 1 - v * v)) * long, q = add(c, n, v * wide);
+    h.curve(add(q, d, -L * 0.8), q, add(q, d, L * (0.1 + r() * 0.5)), pen * 0.62, ink.deep, 0.88, 0.5);
   }
-  for (let i = 0; i < 2 + R * 0.1; i++) lane(h, p, 0.06, 0.45 + r() * 0.25, -lit * (0.35 + r() * 0.5), -lit * (0.5 + r() * 0.35), Math.max(2, pen * 0.7), ink.deep, 0.95, 0.5);
-  if (r() < line * 0.8) lane(h, p, 0.06, 0.8, -lit, -lit, 2.1, ink.line, 0.9, 0.55);
 }
 
-/** A stalk: a few strokes from a to b, bending by `bow`, `wide` across. */
+/** A stalk: a stroke or two from a to b, bending by `bow`. */
 function stalk(h, a, b, wide, ink, bow = 0) {
+  const r = h.rng;
   const t = unit([b[0] - a[0], b[1] - a[1]]), n = [-t[1], t[0]];
-  const m = add([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], n, bow);
-  h.through(a, m, b, wide + 2.6, [1, 1, 1], 1, 1, 2);
-  const lit = n[0] * -0.6 + n[1] * 0.8 >= 0 ? 1 : -1;
-  for (const [v, c, w] of [[0.28, ink.light, 0.6], [-0.05, ink.base, 0.62], [-0.32, ink.deep, 0.46]]) {
-    const o = v * wide * lit;
-    h.through(add(a, n, o), add(m, n, o), add(b, n, o * 0.8), Math.max(1.5, wide * w), c, 0.95, 0.85);
-  }
+  const m = add([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], n, bow + (r() - 0.5) * 2);
+  h.through(a, m, b, wide * 0.8, [1, 1, 1], 1, 1, 2);
+  const main = r() < 0.6 ? ink.base : ink.deep;
+  h.through(a, m, b, Math.max(2, wide * 0.8), main, 0.98, 0.85);
+  const s = r() < 0.5 ? 1 : -1, k = 0.4 + r() * 0.4;
+  if (wide > 3) h.through(add(a, n, s * wide * 0.36), add(lerp2(a, m, k), n, s * wide * 0.4), add(lerp2(a, b, k), n, s * wide * 0.34), Math.max(1.6, wide * 0.45), main === ink.base ? ink.deep : ink.light, 0.92, 0.5);
 }
+const lerp2 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
 
-/** A leaf from a, along d, `len` long; it falls over to one side as it goes. */
+/**
+ * A leaf from a, along d, `len` long; it falls over to one side as it goes.
+ * One of three ways, as it comes: pressed down whole in a few strokes; one half
+ * solid and the other a few ribs; or nothing but a line round it.
+ */
 function leaf(h, a, d, len, wide, ink, o = {}) {
   const r = h.rng;
   const n = [-d[1], d[0]];
   const droop = o.droop ?? (r() - 0.5) * 0.7;
   const p = new Part(a, add(add(a, d, len * 0.55), n, -len * droop * 0.22), add(add(a, d, len), n, len * droop * 0.5), wide, o.p ?? 0.82, o.q ?? 0.95);
-  petal(h, p, ink, { deep: 0.45, line: 0.45, stray: o.stray ?? r() < 0.4, tone: o.tone ?? 0, bare: 0.4 });
-  // its rib
-  lane(h, p, 0.02, 0.84, 0.05, 0, 2.2, ink.line, 0.92, 0.45);
+  const way = o.way ?? (len < 26 ? 0 : r() < 0.42 ? 0 : r() < 0.72 ? 1 : 2);
+  const main = o.main || (r() < 0.5 ? ink.base : r() < 0.6 ? ink.deep : ink.light);
+  const pen = Math.min(PEN, Math.max(2.2, wide * 1.1));
+  if (way < 2) keep(h, p, 0.72);
+  if (way === 0) {
+    const m = Math.max(2, Math.round((wide * 2) / (pen * 0.95)));
+    for (const i of shuffled(r, m)) {
+      const v = (m === 1 ? 0 : -0.7 + (1.4 * i) / (m - 1)) + (r() - 0.5) * 0.2;
+      lane(h, p, 0.02 + r() * 0.1, 0.99 - r() * r() * 0.4, v, v, pen * (0.85 + r() * 0.3), r() < 0.2 ? any(r, [ink.light, ink.deep]) : main, 0.86 + r() * 0.24, 0.62);
+    }
+    if (r() < 0.6 && len > 18) lane(h, p, 0.04, 0.4 + r() * 0.35, -0.3 + r() * 0.6, 0, pen * 0.5, main === ink.deep ? ink.line : ink.deep, 0.92, 0.5);
+  } else if (way === 1) {
+    const s = r() < 0.5 ? 1 : -1, dark = main === ink.light ? ink.base : ink.deep;
+    const m = Math.max(1, Math.round(wide / (pen * 0.9)));
+    for (let i = 0; i < m; i++) lane(h, p, 0.02 + r() * 0.06, 0.98 - r() * 0.12, s * (0.28 + (0.55 * i) / m), s * (0.22 + (0.55 * i) / m), pen * (0.9 + r() * 0.25), dark, 0.95 + r() * 0.12, 0.7);
+    const k = Math.max(3, Math.round(len / 8.5)), thin = clamp(wide * 0.3, 1.9, 3.8);
+    for (let i = 0; i < k; i++) {
+      const u = 0.08 + (0.78 * (i + r() * 0.5)) / k;
+      h.through(p.at(u, -s * 0.05), p.at(u + 0.07, -s * 0.5), p.at(Math.min(0.99, u + 0.12), -s * (0.8 + r() * 0.2)), thin, r() < 0.8 ? ink.base : ink.light, 0.92, 0.55);
+    }
+  } else {
+    const c = r() < 0.6 ? ink.deep : ink.line;
+    h.curve(p.a, p.c, p.b, p.wide * 1.7, [p.p, p.q, 0], 1, 1, 1);
+    lane(h, p, 0.0, 0.52, 1, 1, FINE, c, 0.95, 0.9); lane(h, p, 0.49, 1.0, 1.02, 1, FINE, c, 0.92, 0.7);
+    lane(h, p, 0.02, 0.5, -1, -1, FINE, c, 0.95, 0.9); lane(h, p, 0.53, 0.96, -1, -0.9, FINE, c, 0.92, 0.6);
+    lane(h, p, 0.0, 0.8, 0.02, 0, FINE, c, 0.9, 0.5);
+    const s = r() < 0.5 ? 1 : -1, k = Math.max(3, Math.round(len / 10));
+    for (let i = 0; i < k; i++) { const u = 0.12 + (0.6 * i) / k; lane(h, p, u, u + 0.13, s * 0.12, s * 0.75, 2.4, ink.base, 0.85, 0.5); }
+  }
 }
 
 // --------------------------------------------------------------- flowers --
@@ -234,280 +283,323 @@ function frameOf(n, S) {
   return { d, s, at: (x, y) => [n.x + (s[0] * x + d[0] * y) * S, n.y + (s[1] * x + d[1] * y) * S], S };
 }
 
-/** Petals round a face seen a little from the side. */
-function rays(h, F, c, count, len, wide, ink, o = {}) {
-  const r = h.rng;
-  const { tilt = 0.86, from = 0.16, turn = r() * TAU, p = 1.35, q = 0.6, curl = 0.10, tone = 0, deep = 0.5, line = 0.55, stray = 1 } = o;
-  const [cx, cy] = c;
-  const idx = [...Array(count).keys()];
-  // (each lies over the last, but for a few: nothing is dealt round like cards)
-  if (count > 6) idx.sort((a, b) => a - b + (r() - 0.5) * 3);
-  for (const i of idx) {
-    const a = turn + (i / count) * TAU + (r() - 0.5) * (1.4 / count);
-    const L = len * (0.90 + r() * 0.18);
-    const pt = (ang, k) => F.at(cx + Math.cos(ang) * k, cy + Math.sin(ang) * k * tilt);
-    const bend = (r() - 0.5) * curl * 2;
-    const part = new Part(pt(a, from), pt(a + bend, (from + L) * 0.55), pt(a + bend * 0.4, L), wide * F.S * (0.9 + r() * 0.2), p, q);
-    petal(h, part, ink, { deep, line, stray: r() < stray, tone: tone + (r() - 0.5) * 0.3 });
-  }
+/** How a flower happens to be turned: how flat its round is seen, and to which side it looks. */
+function turned(r, least = 0.5) {
+  const tilt = least + (0.96 - least) * r();
+  return { tilt, lean: (r() - 0.5) * 1.1 };
 }
 
-/** The heart of an open flower: dabs round and round, a dark ring, a light top. */
-function heart(h, F, c, R, ink, tilt = 0.86) {
+/**
+ * Petals round a face. The face is a round seen from the side: `tilt` high to
+ * its width, turned by `lean`; the petals at the far side are drawn first, and
+ * the near ones, which point at us, are shorter. The angles are nobody's
+ * twelfths of a circle.
+ */
+function rays(h, F, c, count, len, wide, ink, o = {}) {
   const r = h.rng;
-  const at = (a, k) => F.at(c[0] + Math.cos(a) * k, c[1] + Math.sin(a) * k * tilt);
-  const mid = F.at(c[0], c[1]);
-  const top = mixc(ink.heart, [1, 0.9, 0.3], 0.25);
-  ball(h, mid, R * F.S * 0.93, { light: top, base: ink.heart, deep: mixc(ink.heart, ink.dot, 0.45), line: ink.dot, stray: ink.stray }, { line: 0 });
-  const n = Math.round(12 + R * F.S * 0.9);
+  const { tilt = 0.8, lean = 0, from = 0.14, turn = r() * TAU, foot = 0.35, curl = 0.16, end = 0.2, over = 0.45, uneven = 1, bare = 0.12, point = false } = o;
+  const cl = Math.cos(lean), sl = Math.sin(lean);
+  const list = [];
+  for (let i = 0; i < count; i++) list.push(turn + ((i + (r() - 0.5) * 0.62 * uneven) / count) * TAU);
+  if (o.gap ?? (count > 7 && r() < 0.5)) list.splice(Math.floor(r() * list.length), 1);
+  list.sort((a, b) => Math.sin(b) - Math.sin(a) + (r() - 0.5) * 0.9);
+  const line = r() < 0.5 ? Math.floor(r() * list.length) : -1;
+  // one pencil for most of it, and another picked up for one side
+  const own = o.main || (r() < 0.68 ? ink.base : ink.deep), second = r() < 0.45 ? ink.kin || ink.light : own === ink.deep ? ink.base : r() < 0.7 ? ink.deep : ink.light;
+  const side = r() * TAU, much = 0.25 + r() * 0.65;
+  list.forEach((a, i) => {
+    const near = Math.sin(a) < 0 ? 1 - (1 - tilt) * 0.45 * -Math.sin(a) : 1;
+    const L = len * near * (1 - 0.30 * uneven * r() * r() + 0.10 * r());
+    const pt = (ang, k) => { const x = Math.cos(ang) * k, y = Math.sin(ang) * k * tilt; return F.at(c[0] + x * cl - y * sl, c[1] + x * sl + y * cl); };
+    const bend = (r() - 0.5) * curl * 2;
+    // (a petal across the way we look is seen narrower)
+    const flat = lerp(1, tilt, Math.abs(Math.cos(a)) * 0.8);
+    const w = wide * F.S * flat * (0.78 + r() * 0.44);
+    const A = pt(a, from), C = pt(a + bend, (from + L) * 0.55), B = pt(a + bend * 0.3, L);
+    const p = point ? new Part(A, C, B, w, 0.8, 0.85) : new Fan(A, C, B, w, foot);
+    if (i === line && r() < bare * 5) outline(h, p, r() < 0.5 ? ink.deep : ink.kin || ink.line);
+    else petal(h, p, ink, { end, over, pen: o.pen, main: r() < 0.1 ? pick(r, ink) : Math.cos(a - side) > much ? second : own });
+  });
+}
+
+/** The heart of an open flower: a scribble of one pencil, and dots of a darker to one side. */
+function heart(h, F, c, R, ink, o = {}) {
+  const r = h.rng;
+  const { tilt = 0.8, lean = 0 } = o;
+  const mid = F.at(c[0], c[1]), S = R * F.S;
+  round(h, mid, S, S * (0.6 + tilt * 0.4), { base: ink.heart, deep: mixc(ink.heart, ink.dot, 0.55), kin: null }, { pen: Math.max(2.4, S * 0.5), over: 0 });
+  const n = Math.round(4 + r() * 4 + S * 0.25), a0 = r() * TAU;
   for (let i = 0; i < n; i++) {
-    const a = r() * TAU, k = R * (0.55 + 0.5 * Math.sqrt(r()));
-    dab(h, at(a, k), a + F.d[0], 3.6 + r() * 2, 2.2, r() < 0.62 ? ink.dot : mixc(ink.heart, ink.dot, 0.5), 0.95);
+    const a = a0 + (r() - 0.3) * 3.4, k = S * (0.55 + 0.75 * r());
+    dab(h, [mid[0] + Math.cos(a) * k, mid[1] + Math.sin(a) * k * tilt], r() < 0.6 ? a : r() * 3, 1.5 + r() * 3.4, 1.7 + r() * 1.2, ink.dot, 0.98);
   }
-  for (let i = 0; i < n * 0.4; i++) dab(h, at(r() * TAU, R * 0.5 * r()), r() * 3, 2.6, 1.9, r() < 0.5 ? top : ink.dot, 0.9);
 }
 
 /** A flower's own leaf or two, low on its stalk. */
 function skirt(h, F, green, y, len, count = 2) {
   const r = h.rng;
   const first = r() < 0.5 ? 1 : -1;
+  if (count > 1 && r() < 0.35) count = 1;
   for (let i = 0; i < count; i++) {
-    const s = i ? -first : first;
-    const d = unit([F.d[0] * 0.75 + F.s[0] * s * (0.8 + r() * 0.3), F.d[1] * 0.75 + F.s[1] * s * (0.8 + r() * 0.3)]);
-    leaf(h, F.at(0, y + i * 0.05), d, len * F.S * (0.85 + r() * 0.3), len * F.S * (0.19 + r() * 0.05), green, { droop: s * (0.5 + r() * 0.5) });
+    const s = i ? -first : first, out = 0.55 + r() * 0.75;
+    const d = unit([F.d[0] * 0.75 + F.s[0] * s * out, F.d[1] * 0.75 + F.s[1] * s * out]);
+    const L = len * F.S * (0.7 + r() * 0.5);
+    leaf(h, F.at(0, y + i * 0.1 + r() * 0.06), d, L, L * (0.15 + r() * 0.09), green, { droop: s * (0.2 + r() * 0.9) });
   }
 }
 
 const HEADS = {
-  // a daisy, a gerbera, a sunflower: which, by its seed
+  // a daisy, a cosmos, a coneflower, a sunflower: which, by its seed
   disc(h, F, ink, green, n) {
     const r = h.rng;
-    const way = n.seed % 3;
-    skirt(h, F, green, 0.10, 0.62, 2);
-    stalk(h, F.at(0, 0), F.at(0, 0.82), F.S * 0.075, green, F.S * 0.04 * (r() - 0.5));
-    const c = [0, 0.98];
+    const way = n.seed % 4;
+    skirt(h, F, green, 0.10, 0.66, 2);
+    const top = [(r() - 0.5) * 0.1, 0.96];
+    stalk(h, F.at(0, 0), F.at(top[0], 0.86), F.S * 0.085, green, F.S * 0.10 * (r() - 0.5));
+    const t = turned(r, 0.55);
     if (way === 0) {
-      rays(h, F, c, 13, 0.80, 0.135, ink, { tone: -0.25, line: 0.4, stray: 0.6 });
-      rays(h, F, c, 11, 0.72, 0.125, ink, { tone: 0.12, stray: 0.25 });
-      heart(h, F, c, 0.235, ink);
+      rays(h, F, top, 11, 0.80, 0.15, ink, { ...t, end: 0.22, over: 0.35, foot: 0.4 });
+      heart(h, F, top, 0.19, ink, t);
     } else if (way === 1) {
-      rays(h, F, c, 8, 0.80, 0.24, ink, { p: 1.5, q: 0.55, deep: 0.62, stray: 0.8 });
-      heart(h, F, c, 0.20, ink);
+      rays(h, F, top, 7, 0.80, 0.25, ink, { ...t, foot: 0.3, over: 0.6 });
+      heart(h, F, top, 0.13, ink, t);
+    } else if (way === 2) {
+      // from the side: petals hanging, the cone up
+      const c = [top[0], 1.0];
+      for (const i of shuffled(r, 8)) {
+        const x = (i / 7 - 0.5) * 2 + (r() - 0.5) * 0.12, L = 0.62 * (0.85 + r() * 0.25);
+        const A = F.at(c[0] + x * 0.18, c[1] + 0.02), B = F.at(c[0] + x * 0.68, c[1] - L * (0.92 - Math.abs(x) * 0.55)), C = F.at(c[0] + x * 0.56, c[1] - 0.02);
+        petal(h, new Fan(A, C, B, 0.095 * F.S, 0.4), ink, { end: 0.12, over: 0.4 });
+      }
+      round(h, F.at(c[0], c[1] + 0.1), 0.25 * F.S, 0.21 * F.S, { base: ink.heart, deep: ink.dot }, { over: 3, pen: 4.4 });
+      for (let i = 0; i < 11; i++) dab(h, F.at(c[0] + (r() - 0.5) * 0.44, c[1] + 0.08 + r() * 0.24), WRIST + r() * 0.8, 3.4, 2, r() < 0.7 ? ink.dot : ink.kin, 0.98);
     } else {
-      rays(h, F, c, 15, 0.84, 0.115, ink, { p: 0.9, q: 0.85, tone: -0.2, line: 0.5, stray: 0.6 });
-      rays(h, F, c, 14, 0.72, 0.105, ink, { p: 0.9, q: 0.85, tone: 0.15, stray: 0.2 });
-      heart(h, F, c, 0.30, ink);
+      rays(h, F, top, 15, 0.86, 0.075, ink, { ...t, point: true, over: 0.25, uneven: 1.3 });
+      rays(h, F, top, 9, 0.66, 0.075, ink, { ...t, point: true, over: 0.4, uneven: 1.4, main: ink.deep });
+      heart(h, F, top, 0.27, { ...ink, heart: ink.dot, dot: ink.heart }, t);
     }
   },
-  // a buttercup, an anemone: five or six broad petals and a big dark eye
+  // a poppy, an anemone: a few broad petals, each hatched across, and a dark eye
   button(h, F, ink, green) {
-    skirt(h, F, green, 0.12, 0.55, 1);
-    stalk(h, F.at(0, 0), F.at(0, 0.8), F.S * 0.07, green);
-    rays(h, F, [0, 0.95], 6, 0.70, 0.31, ink, { p: 1.4, q: 0.5, deep: 0.7, line: 0.5, stray: 0.9 });
-    heart(h, F, [0, 0.95], 0.19, ink);
+    const r = h.rng;
+    skirt(h, F, green, 0.12, 0.6, 1);
+    stalk(h, F.at(0, 0), F.at(0, 0.8), F.S * 0.08, green, F.S * 0.12 * (r() - 0.5));
+    const c = [0, 0.95], t = turned(r, 0.62), t0 = r() * TAU, main = r() < 0.6 ? ink.base : ink.deep;
+    for (const i of [0, 2, 4, 1, 3]) {
+      const a = t0 + (i / 5) * TAU + (r() - 0.5) * 0.5, k = 0.37 + r() * 0.07;
+      round(h, F.at(c[0] + Math.cos(a) * k, c[1] + Math.sin(a) * k * t.tilt), F.S * (0.32 + r() * 0.07), F.S * (0.32 + r() * 0.06) * (0.5 + t.tilt * 0.5), ink, { turn: a + 0.25, main: r() < 0.3 ? pick(r, ink) : main, over: r() < 0.6 ? 2 : 0 });
+    }
+    heart(h, F, c, 0.13, { ...ink, heart: ink.dot, dot: ink.line }, t);
   },
-  // a tulip: three petals behind, three in front, closing over each other
+  // a tulip: fat upright strokes, and a top that is only where they ended
   cup(h, F, ink, green) {
     const r = h.rng;
-    skirt(h, F, green, -0.02, 0.98, 2);
-    stalk(h, F.at(0, 0), F.at(0, 0.52), F.S * 0.085, green);
-    const y0 = 0.44, y1 = 1.52, open = 0.9 + r() * 0.35;
-    const P = (x0, xc, yc, x1, yt, w, p = 1.0, q = 0.62) => new Part(F.at(x0, y0), F.at(xc, yc), F.at(x1, yt), w * F.S, p, q);
-    petal(h, P(-0.04, -0.24, 1.0, -0.20 * open, y1 + 0.02, 0.21, 1.15), ink, { tone: -0.55, deep: 0.8, line: 0.7 });
-    petal(h, P(0.04, 0.24, 1.0, 0.22 * open, y1 - 0.02, 0.21, 1.15), ink, { tone: -0.6, deep: 0.8, line: 0.7 });
-    petal(h, P(0, 0.02, 1.0, 0.02, y1 + 0.05, 0.22, 1.15), ink, { tone: -0.4, deep: 0.8, stray: false });
-    petal(h, P(-0.03, -0.50 * open, 0.92, -0.34 * open, y1 - 0.06, 0.225), ink, { tone: 0.05, deep: 0.45, line: 0.8 });
-    petal(h, P(0.03, 0.50 * open, 0.92, 0.36 * open, y1 - 0.10, 0.225), ink, { tone: -0.12, deep: 0.55, line: 0.8 });
-    petal(h, P(0, -0.03, 0.95, 0.01, y1 - 0.13, 0.32, 1.0, 0.6), ink, { tone: 0.12, deep: 0.4, line: 0.85, stray: false, vein: false });
+    skirt(h, F, green, -0.02, 1.0, 2);
+    stalk(h, F.at(0, 0), F.at(0, 0.56), F.S * 0.095, green, F.S * 0.06 * (r() - 0.5));
+    const y0 = 0.46, top = 1.42 + r() * 0.1, open = 0.75 + r() * 0.5;
+    const P = (x0, xc, x1, yt, w) => new Fan(F.at(x0, y0), F.at(xc * open, y0 + (yt - y0) * 0.45), F.at(x1 * open, yt), w * F.S, 0.45);
+    const main = r() < 0.7 ? ink.base : ink.light;
+    petal(h, P(0, 0.02, (r() - 0.5) * 0.3, top - 0.02, 0.20), ink, { main: ink.deep, end: 0.3, over: 0 });
+    const pair = r() < 0.5 ? [1, -1] : [-1, 1];
+    for (const s of pair) petal(h, P(s * 0.05, s * 0.52, s * 0.36, top - r() * 0.16, 0.16), ink, { main: r() < 0.7 ? main : ink.kin, end: 0.35, over: 0.5 });
+    petal(h, P(0.02, -0.03, (r() - 0.5) * 0.14, top - 0.12 - r() * 0.12, 0.23), ink, { main: main === ink.base ? (r() < 0.5 ? ink.base : ink.light) : ink.base, end: 0.35, over: 0.5 });
   },
-  // a lily: six long tepals curling back, freckled, its stamens out
+  // a lily: long strokes that swing out and over, its stamens
   lily(h, F, ink, green) {
     const r = h.rng;
-    skirt(h, F, green, 0.05, 0.8, 1);
-    stalk(h, F.at(0, 0), F.at(0, 0.62), F.S * 0.08, green);
-    const c = [0, 0.74];
-    const T = [[2.75, 0.96], [0.4, 0.96], [1.57, 1.0], [3.7, 0.86], [5.72, 0.86], [4.71, 0.66]];
-    T.forEach(([a0, k], i) => {
-      const a = a0 + (r() - 0.5) * 0.14;
+    skirt(h, F, green, 0.05, 0.85, 1);
+    stalk(h, F.at(0, 0), F.at(0, 0.66), F.S * 0.085, green, F.S * 0.08 * (r() - 0.5));
+    const c = [0, 0.74], t = (r() - 0.5) * 0.5;
+    const T = [[2.55, 1.0], [0.55, 0.92], [1.5, 0.96], [3.5, 0.84], [5.9, 0.88], [4.6, 0.56]];
+    T.forEach(([a0, k0], i) => {
+      const a = a0 + t + (r() - 0.5) * 0.3, k = k0 * (0.86 + r() * 0.24);
       const pt = (ang, q) => F.at(c[0] + Math.cos(ang) * q, c[1] + Math.sin(ang) * q * 0.9);
-      const back = Math.cos(a) >= 0 ? -0.34 : 0.34;
-      const p = new Part(pt(a, 0.05), pt(a - back * 0.5, k * 0.62), pt(a + back * 0.45, k), 0.165 * F.S, 0.95, 0.85);
-      petal(h, p, ink, { tone: i < 3 ? -0.2 : 0.15, deep: 0.5, line: 0.75, vein: true, stray: i % 2 === 0 });
-      for (let j = 0; j < 7; j++) { const q = p.at(0.12 + r() * 0.36, (r() - 0.5) * 1.3); dab(h, q, r() * 3, 2, 1.8, ink.line, 0.95); }
+      const back = Math.cos(a) >= 0 ? -0.42 : 0.42;
+      const p = new Part(pt(a, 0.03), pt(a - back * 0.6, k * 0.62), pt(a + back * 0.5, k), 0.13 * F.S, 0.9, 0.8);
+      if (i === 3 && r() < 0.5) outline(h, p, ink.deep); else petal(h, p, ink, { end: 0, over: 0.6, rough: 0.5 });
     });
     const eye = F.at(...c);
-    for (let i = 0; i < 6; i++) {
-      const a = 0.5 + i * 0.42 + (r() - 0.5) * 0.2, L = 0.42 + r() * 0.12;
+    for (let i = 0; i < 5; i++) {
+      const a = 0.6 + i * 0.5 + (r() - 0.5) * 0.35, L = 0.30 + r() * 0.24;
       const tip = F.at(c[0] + Math.cos(a) * L, c[1] + Math.sin(a) * L);
-      h.through(eye, F.at(c[0] + Math.cos(a) * L * 0.55, c[1] + Math.sin(a) * L * 0.5 + 0.03), tip, 1.6, GREENS[0].light, 0.95, 0.9);
-      dab(h, tip, a + 1.57, 6, 3, mixc(ink.dot, STEMS[3].base, 0.6), 1);
+      h.through(eye, F.at(c[0] + Math.cos(a) * L * 0.55, c[1] + Math.sin(a) * L * 0.45 + 0.04), tip, FINE, green.deep, 0.95, 0.9);
+      dab(h, tip, a + 1.4, 4.5, 2.8, ink.dot, 1);
     }
   },
   // a spray of berries
   globe(h, F, ink, green) {
     const r = h.rng;
-    skirt(h, F, green, 0.12, 0.66, 2);
-    const hub = [0, 0.56];
-    stalk(h, F.at(0, 0), F.at(...hub), F.S * 0.07, green);
-    const at = [[-0.42, 0.80], [0.42, 0.84], [-0.22, 1.12], [0.24, 1.16], [0, 1.40], [0.02, 0.88]];
-    const B = at.map(([x, y], i) => ({ x: x + (r() - 0.5) * 0.08, y: y + (r() - 0.5) * 0.08, R: (i === 5 ? 0.215 : 0.175 + r() * 0.045) }));
-    for (const b of B) stalk(h, F.at(...hub), F.at(b.x * 0.92, b.y - b.R * 0.4), F.S * 0.035, green, F.S * 0.05 * Math.sign(b.x || 1));
+    skirt(h, F, green, 0.12, 0.7, 2);
+    const hub = [0, 0.5];
+    stalk(h, F.at(0, 0), F.at(...hub), F.S * 0.08, green);
+    const at = [[-0.46, 0.74], [0.40, 0.90], [-0.20, 1.10], [0.18, 1.26], [-0.04, 1.50], [0.06, 0.82], [-0.52, 1.16]];
+    if (r() < 0.6) at.splice(Math.floor(r() * 7), 1);
+    const B = at.map(([x, y]) => ({ x: x + (r() - 0.5) * 0.16, y: y + (r() - 0.5) * 0.14, R: 0.12 + r() * 0.085 }));
+    for (const b of B) h.through(F.at(...hub), F.at(b.x * 0.55 + (r() - 0.5) * 0.1, lerp(hub[1], b.y, 0.6)), F.at(b.x, b.y), 2.1, r() < 0.6 ? green.base : green.deep, 0.95, 0.9);
     for (const b of B) {
-      const c = F.at(b.x, b.y);
-      ball(h, c, b.R * F.S, ink, { line: 0.9, stray: r() < 0.7 });
-      // the dry star at its end
-      const e = F.at(b.x * 1.04, b.y + b.R * 0.62);
-      for (let k = 0; k < 3; k++) dab(h, e, Math.PI * 0.5 + (k - 1) * 0.9, 4.2, 1.6, ink.line, 0.95);
+      const c = F.at(b.x, b.y), main = pick(r, ink);
+      round(h, c, b.R * F.S, b.R * F.S * (0.9 + r() * 0.2), ink, { main, full: r() < 0.4 ? 0.8 : 1, over: r() < 0.6 ? 1 : 0 });
+      if (r() < 0.7) dab(h, F.at(b.x + (r() - 0.5) * 0.08, b.y + b.R * 0.7), r() * 3, 2.6, 2, ink.line, 1);
     }
   },
   pansy(h, F, ink, green) {
-    skirt(h, F, green, 0.1, 0.55, 1);
-    stalk(h, F.at(0, 0), F.at(0, 0.8), F.S * 0.07, green);
-    const c = [0, 0.92];
-    const other = nearest(FLOWERS, ink.hue + 150);
-    const P = (a, k, w) => new Part(F.at(c[0], c[1]), F.at(c[0] + Math.cos(a) * k * 0.5, c[1] + Math.sin(a) * k * 0.5), F.at(c[0] + Math.cos(a) * k, c[1] + Math.sin(a) * k), w * F.S, 1.5, 0.48);
-    petal(h, P(2.05, 0.68, 0.33), ink, { tone: -0.35, deep: 0.5 });
-    petal(h, P(1.08, 0.68, 0.33), ink, { tone: -0.3, deep: 0.5 });
-    const two = { ...other, deep: ink.line, line: ink.line, stray: ink.stray };
-    petal(h, P(3.45, 0.62, 0.30), two, { deep: 0.8, tone: 0.1 });
-    petal(h, P(-0.3, 0.62, 0.30), two, { deep: 0.8, tone: 0.1 });
-    petal(h, P(4.71, 0.60, 0.36), two, { deep: 0.95, tone: 0.15 });
-    ball(h, F.at(...c), F.S * 0.06, { light: [1, 0.94, 0.3], base: ink.heart, deep: ink.dot, line: ink.dot }, {});
+    const r = h.rng;
+    skirt(h, F, green, 0.1, 0.6, 1);
+    stalk(h, F.at(0, 0), F.at(0, 0.8), F.S * 0.08, green, F.S * 0.1 * (r() - 0.5));
+    const c = [0, 0.92], other = nearest(FLOWERS, ink.hue + 150);
+    const P = (a, k, w) => new Fan(F.at(...c), F.at(c[0] + Math.cos(a) * k * 0.5, c[1] + Math.sin(a) * k * 0.5), F.at(c[0] + Math.cos(a) * k, c[1] + Math.sin(a) * k), w * F.S, 0.2);
+    const j = () => (r() - 0.5) * 0.3;
+    petal(h, P(2.05 + j(), 0.72, 0.28), ink, { end: 0.4, main: ink.deep });
+    petal(h, P(1.0 + j(), 0.66, 0.28), ink, { end: 0.4, main: ink.base });
+    for (const [a, k, w] of [[3.4, 0.62, 0.24], [-0.28, 0.58, 0.24], [4.71, 0.58, 0.30]]) {
+      const p = P(a + j(), k, w);
+      petal(h, p, other, { end: 0.4, over: 0, main: r() < 0.75 ? other.base : other.light });
+      for (let i = 0; i < 3; i++) { const v = (i - 1) * 0.55; lane(h, p, 0.02, 0.36 + r() * 0.26, v * 0.8, v, 2.6, ink.line, 0.96, 0.4); }
+    }
+    dab(h, F.at(...c), 0.4, 3, 4.4, ink.heart, 1);
   },
   star(h, F, ink, green) {
-    stalk(h, F.at(0, 0), F.at(0, 0.8), F.S * 0.07, green);
-    rays(h, F, [0, 0.95], 7, 0.86, 0.14, ink, { p: 0.72, q: 1.0, deep: 0.6, line: 0.7, stray: 0.8 });
-    heart(h, F, [0, 0.95], 0.10, ink);
+    const r = h.rng;
+    skirt(h, F, green, 0.1, 0.5, 1);
+    stalk(h, F.at(0, 0), F.at(0, 0.85), F.S * 0.08, green, F.S * 0.1 * (r() - 0.5));
+    const t = turned(r, 0.6);
+    rays(h, F, [0, 0.95], 6, 0.88, 0.11, ink, { ...t, point: true, over: 0.7, gap: false });
+    heart(h, F, [0, 0.95], 0.09, ink, t);
   },
   spider(h, F, ink, green) {
-    stalk(h, F.at(0, 0), F.at(0, 0.8), F.S * 0.07, green);
-    rays(h, F, [0, 0.98], 17, 0.88, 0.06, ink, { p: 1.2, q: 0.6, curl: 0.4, tone: -0.2, line: 0.3, stray: 0.4 });
-    rays(h, F, [0, 0.98], 13, 0.58, 0.06, ink, { p: 1.2, q: 0.6, curl: 0.4, tone: 0.2, line: 0.3, stray: 0 });
-    heart(h, F, [0, 0.98], 0.08, ink);
+    const r = h.rng;
+    stalk(h, F.at(0, 0), F.at(0, 0.8), F.S * 0.08, green);
+    for (let i = 0; i < 34; i++) {
+      const a = r() * TAU, L = 0.45 + r() * 0.5, b = (r() - 0.5) * 1.2;
+      const pt = (q, k) => F.at(Math.cos(q) * k, 0.98 + Math.sin(q) * k * 0.86);
+      h.curve(pt(a, 0.06), pt(a, L * 0.7), pt(a + b, L), 2.6 + r() * 1.8, pick(r, ink), 0.95, 0.6);
+    }
+    round(h, F.at(0, 0.98), F.S * 0.07, F.S * 0.07, { base: ink.heart, deep: ink.dot }, { over: 0, paper: false });
   },
   bell(h, F, ink, green) {
+    const r = h.rng;
     const low = F.s[1] <= 0 ? 1 : -1;
     const d = unit([F.d[0] * 0.2 + F.s[0] * low * 0.6, F.d[1] * 0.2 + F.s[1] * low * 0.6 - 0.75]);
     const n = [-d[1], d[0]];
-    const neck = F.at(low * 0.16, 0.62);
-    skirt(h, F, green, 0.05, 0.6, 1);
-    h.through(F.at(0, 0), F.at(-0.02, 0.44), neck, F.S * 0.07 + 2.4, [1, 1, 1], 1, 1, 2);
-    h.through(F.at(0, 0), F.at(-0.02, 0.44), neck, F.S * 0.06, green.base, 0.95, 0.9);
-    h.through(F.at(0.01, 0), F.at(0, 0.42), neck, F.S * 0.03, green.deep, 0.9, 0.7);
+    const neck = F.at(low * 0.18, 0.64);
+    skirt(h, F, green, 0.05, 0.7, 1);
+    h.through(F.at(0, 0), F.at(-0.03, 0.46), neck, F.S * 0.075, r() < 0.5 ? green.base : green.deep, 0.98, 0.9);
     const at = (x, y) => add(add(neck, d, y * F.S), n, x * F.S);
-    const P = (x, w, y, p = 0.98, q = 0.45) => new Part(at(x * 0.1, 0), at(x * 0.55, y * 0.45), at(x * 1.5, y), w * F.S, p, q);
-    petal(h, P(0, 0.30, 0.9), ink, { tone: -0.7, deep: 0.9, stray: false });
-    petal(h, P(-0.24, 0.17, 1.0), ink, { tone: 0.05, line: 0.8 });
-    petal(h, P(0.24, 0.17, 1.0), ink, { tone: -0.1, line: 0.8 });
-    petal(h, P(0, 0.2, 1.04), ink, { tone: 0.15, line: 0.8, stray: false });
-    for (const s of [-1, 1]) leaf(h, neck, unit([d[0] + n[0] * s * 1.1, d[1] + n[1] * s * 1.1]), F.S * 0.24, F.S * 0.06, green, { stray: false });
+    const P = (x, w, y) => new Fan(at(x * 0.25, 0), at(x * 1.15, y * 0.5), at(x * 1.5, y), w * F.S, 0.5);
+    petal(h, P(0, 0.2, 0.74), ink, { main: ink.line, over: 0, end: 0.1 });
+    for (const s of r() < 0.5 ? [1, -1] : [-1, 1]) petal(h, P(s * 0.2, 0.12, 0.84 + r() * 0.12), ink, { end: 0.25 });
+    petal(h, P(0.02, 0.13, 0.82 + r() * 0.1), ink, { end: 0.3, main: ink.light });
+    for (const s of [-0.8, 0.1, 0.9]) dab(h, add(add(neck, d, F.S * 0.05), n, s * F.S * 0.10), Math.atan2(d[1], d[0]) + s * 0.6, F.S * 0.16, 3, green.deep, 0.98);
   },
   trumpet(h, F, ink, green) {
-    skirt(h, F, green, 0.02, 0.8, 1);
-    stalk(h, F.at(0, 0), F.at(0, 0.4), F.S * 0.08, green);
-    petal(h, new Part(F.at(0, 0.34), F.at(0, 0.8), F.at(0, 1.24), 0.24 * F.S, 1.9, 0.75), ink, { tone: -0.05, deep: 0.6, line: 0.9 });
-    rays(h, F, [0, 1.2], 6, 0.52, 0.2, ink, { tilt: 0.5, from: 0.08, p: 1.2, q: 0.6, turn: 0.4, tone: 0.1, deep: 0.8 });
-    for (let i = 0; i < 4; i++) h.through(F.at(0, 1.2), F.at((i - 1.5) * 0.05, 1.3), F.at((i - 1.5) * 0.1, 1.44), 1.7, ink.heart, 0.95, 0.9);
+    const r = h.rng;
+    skirt(h, F, green, 0.02, 0.9, 1);
+    stalk(h, F.at(0, 0), F.at(0, 0.44), F.S * 0.085, green);
+    const t = { tilt: 0.42 + r() * 0.16, lean: (r() - 0.5) * 0.4 };
+    petal(h, new Fan(F.at(0, 0.38), F.at(0, 0.8), F.at(0, 1.2), 0.20 * F.S, 0.35), ink, { main: ink.deep, end: 0 });
+    rays(h, F, [0, 1.2], 6, 0.56, 0.17, ink, { ...t, from: 0.05, over: 0.4 });
+    for (let i = 0; i < 4; i++) h.through(F.at(0, 1.18), F.at((i - 1.5) * 0.05, 1.28), F.at((i - 1.5) * 0.12 + (r() - 0.5) * 0.05, 1.38 + r() * 0.1), FINE + 0.5, ink.heart, 1, 0.9);
   },
   pod(h, F, ink, green) {
-    skirt(h, F, green, 0.02, 0.7, 1);
-    stalk(h, F.at(0, 0), F.at(0, 0.44), F.S * 0.08, green);
-    const p = new Part(F.at(0, 0.36), F.at(0.05, 0.95), F.at(0, 1.58), 0.36 * F.S, 0.86, 0.8);
-    petal(h, p, ink, { deep: 0.7, line: 1, vein: true });
-    for (const v of [-0.6, -0.3, 0.3, 0.6]) lane(h, p, 0.05, 0.95, v, v, 1.6, ink.line, 0.85, 0.6);
-    for (const s of [-1, 0, 1]) leaf(h, F.at(0, 0.38), unit([F.d[0] + F.s[0] * s * 0.7, F.d[1] + F.s[1] * s * 0.7]), F.S * 0.34, F.S * 0.07, green, { stray: false });
+    const r = h.rng;
+    skirt(h, F, green, 0.02, 0.8, 1);
+    stalk(h, F.at(0, 0), F.at(0, 0.44), F.S * 0.085, green);
+    const p = new Part(F.at(0, 0.38), F.at(0.08 * (r() - 0.5), 0.95), F.at(0, 1.54), 0.31 * F.S, 0.86, 0.8);
+    petal(h, p, ink, { end: 0, over: 1, main: ink.base });
+    for (const v of [-0.62, -0.1, 0.45]) lane(h, p, 0.06 + r() * 0.1, 0.92 - r() * 0.2, v, v, FINE + 0.4, ink.line, 0.95, 0.5);
+    for (const s of [-1, 0.2, 1]) leaf(h, F.at(0, 0.38), unit([F.d[0] + F.s[0] * s * 0.7, F.d[1] + F.s[1] * s * 0.7]), F.S * 0.36, F.S * 0.05, green, { way: 0 });
   },
   drumstick(h, F, ink, green) {
     const r = h.rng;
-    stalk(h, F.at(0, 0), F.at(0, 1.2), F.S * 0.065, green, F.S * 0.05);
-    const c = F.at(0, 1.38), R = 0.27 * F.S;
-    ball(h, c, R, ink, { line: 0.5, stray: true });
-    for (let i = 0; i < 46; i++) { const a = r() * TAU, k = R * Math.sqrt(r()) * 0.95; dab(h, [c[0] + Math.cos(a) * k, c[1] + Math.sin(a) * k], a, 3.4, 2.2, r() < 0.5 ? ink.light : r() < 0.6 ? ink.deep : ink.base, 0.9); }
+    stalk(h, F.at(0, 0), F.at(0, 1.2), F.S * 0.075, green, F.S * 0.12 * (r() - 0.5));
+    const c = F.at(0, 1.36), R = 0.27 * F.S;
+    round(h, c, R, R, ink, { over: 3 });
+    for (let i = 0; i < 20; i++) { const a = r() * TAU, k = R * (0.5 + 0.65 * r()); dab(h, [c[0] + Math.cos(a) * k, c[1] + Math.sin(a) * k], a, 5, 2.6, pick(r, ink), 0.95); }
   },
   allium(h, F, ink, green) {
     const r = h.rng;
-    stalk(h, F.at(0, 0), F.at(0, 0.7), F.S * 0.075, green);
+    stalk(h, F.at(0, 0), F.at(0, 0.72), F.S * 0.085, green, F.S * 0.1 * (r() - 0.5));
     const c = [0, 1.02];
-    h.curve(F.at(0, 0.50), F.at(0, 1.02), F.at(0, 1.54), F.S * 1.04, [1, 0.5, 0], 1, 1, 1);
-    for (let i = 0; i < 26; i++) {
-      const a = i * 2.39996, k = 0.52 * Math.sqrt((i + 0.5) / 26);
-      const q = F.at(c[0] + Math.cos(a) * k, c[1] + Math.sin(a) * k);
-      h.through(F.at(0, 0.8), F.at(Math.cos(a) * k * 0.5, c[1] + Math.sin(a) * k * 0.45), q, 1.2, ink.deep, 0.7, 0.8);
-      const t = r() * 3;
-      for (let j = 0; j < 5; j++) dab(h, add(q, [Math.cos(t + j * 1.257), Math.sin(t + j * 1.257)], F.S * 0.055), t + j * 1.257, F.S * 0.09, F.S * 0.052, j % 2 ? ink.base : r() < 0.5 ? ink.light : ink.deep, 0.95);
-      dab(h, q, 0, 2, 2.4, ink.heart, 1);
+    h.curve(F.at(0, 0.56), F.at(0, 1.02), F.at(0, 1.48), F.S * 0.8, [1, 0.5, 0], 1, 1, 1);
+    for (let i = 0; i < 12; i++) { const a = r() * TAU, k = 0.3 + r() * 0.2; h.through(F.at(0, 0.8), F.at(Math.cos(a) * k * 0.5, c[1] + Math.sin(a) * k * 0.4), F.at(Math.cos(a) * k, c[1] + Math.sin(a) * k), FINE, green.base, 0.85, 0.8); }
+    for (let i = 0; i < 92; i++) {
+      const a = i * 2.39996 + r() * 0.5, k = 0.56 * Math.sqrt((i + 0.5) / 92) * (0.9 + r() * 0.2);
+      dab(h, F.at(Math.cos(a) * k, c[1] + Math.sin(a) * k), a + (r() - 0.5) * 1.4, F.S * (0.06 + r() * 0.08), 3.4 + r() * 1.9, pick(r, ink), 0.98);
     }
   },
   umbel(h, F, ink, green) {
     const r = h.rng;
-    skirt(h, F, green, 0.08, 0.6, 1);
-    stalk(h, F.at(0, 0), F.at(0, 0.5), F.S * 0.07, green);
-    for (let i = 0; i < 9; i++) {
-      const x = (i / 8 - 0.5) * 1.35, y = 1.18 - x * x * 0.55 + (r() - 0.5) * 0.08;
-      h.through(F.at(0, 0.5), F.at(x * 0.6, 0.78), F.at(x, y), 1.9, green.base, 0.95, 0.8);
-      for (let j = 0; j < 11; j++) {
-        const a = r() * TAU, k = 0.105 * Math.sqrt(r());
-        dab(h, F.at(x + Math.cos(a) * k, y + Math.sin(a) * k), a, 4.6, 3, r() < 0.4 ? ink.light : r() < 0.5 ? ink.deep : ink.base, 0.95);
-      }
+    skirt(h, F, green, 0.08, 0.7, 1);
+    stalk(h, F.at(0, 0), F.at(0, 0.5), F.S * 0.08, green);
+    for (let i = 0; i < 8; i++) {
+      const x = (i / 7 - 0.5) * 1.35 + (r() - 0.5) * 0.1, y = 1.16 - x * x * 0.55 + (r() - 0.5) * 0.18;
+      h.through(F.at(0, 0.5), F.at(x * 0.6, 0.76), F.at(x, y), 2, r() < 0.6 ? green.base : green.deep, 0.95, 0.8);
+      const m = 7 + Math.floor(r() * 4), c = pick(r, ink);
+      for (let j = 0; j < m; j++) { const a = r() * TAU, k = 0.12 * Math.sqrt(r()); dab(h, F.at(x + Math.cos(a) * k * 1.2, y + 0.03 + Math.sin(a) * k), WRIST + (r() - 0.5) * 1.4, 5 + r() * 5, 4.4, r() < 0.7 ? c : pick(r, ink), 0.98); }
     }
   },
   spike(h, F, ink, green) {
     const r = h.rng;
-    skirt(h, F, green, 0.0, 0.7, 2);
-    stalk(h, F.at(0, 0), F.at(0, 2.2), F.S * 0.06, green, F.S * 0.06);
-    for (let i = 0; i < 17; i++) {
-      const u = i / 16, y = 0.62 + u * 1.66, k = (1 - u * 0.72) * 0.21;
-      for (const s of [-1, 1, 0]) {
-        const a = F.at(s * 0.02, y - 0.05), b = F.at(s * k * (0.9 + r() * 0.3), y + 0.05 + r() * 0.03);
-        petal(h, new Part(a, F.at(s * k * 0.6, y - 0.01), s ? b : F.at(0, y + 0.09), F.S * 0.05 * (1.2 - u * 0.5), 1.4, 0.6), ink, { stray: s === 1 && i % 3 === 0, line: 0.3, tone: s ? -0.15 : 0.2, deep: 0.5 });
+    skirt(h, F, green, 0.0, 0.9, 2);
+    stalk(h, F.at(0, 0), F.at(0, 2.2), F.S * 0.065, green, F.S * 0.12 * (r() - 0.5));
+    for (let i = 0; i < 58; i++) {
+      const u = Math.pow(r(), 0.9), y = 0.62 + u * 1.66, k = (1 - u * 0.76) * 0.30, s = r() * 2 - 1;
+      h.curve(F.at(s * 0.03, y - 0.05), F.at(s * k * 0.7, y - 0.02), F.at(s * k, y + 0.05 + r() * 0.05), 3 + (1 - u) * 2.6, pick(r, ink), 0.96, 0.75);
+    }
+  },
+  // a dahlia, a chrysanthemum: dabs from the outside in, turning
+  pom(h, F, ink, green) {
+    const r = h.rng;
+    skirt(h, F, green, 0.1, 0.6, 1);
+    stalk(h, F.at(0, 0), F.at(0, 0.7), F.S * 0.08, green, F.S * 0.1 * (r() - 0.5));
+    h.curve(F.at(0, 0.5), F.at(0, 1), F.at(0, 1.5), F.S * 0.86, [1, 0.5, 0], 1, 1, 1);
+    for (const [n, k, L] of [[24, 0.50, 0.24], [19, 0.37, 0.21], [13, 0.24, 0.17], [7, 0.11, 0.12]]) {
+      const t0 = r() * TAU, c = pick(r, ink);
+      for (let i = 0; i < n; i++) {
+        const a = t0 + ((i + (r() - 0.5) * 0.7) / n) * TAU, q = k * (0.88 + r() * 0.24), l = L * (0.8 + r() * 0.5);
+        const pt = (b, m) => F.at(Math.cos(b) * m, 1.0 + Math.sin(b) * m * 0.92);
+        h.curve(pt(a - 0.05, q - l * 0.5), pt(a, q), pt(a + (r() - 0.4) * 0.22, q + l * 0.5), PEN * (0.9 + r() * 0.35), r() < 0.6 ? c : pick(r, ink), 0.98, 0.7);
       }
     }
   },
-  pom(h, F, ink, green) {
-    stalk(h, F.at(0, 0), F.at(0, 0.7), F.S * 0.07, green);
-    rays(h, F, [0, 1.0], 20, 0.62, 0.07, ink, { p: 1.4, q: 0.6, tilt: 0.95, tone: -0.25, line: 0.3, stray: 0.4 });
-    rays(h, F, [0, 1.0], 16, 0.44, 0.07, ink, { p: 1.4, q: 0.6, tilt: 0.95, tone: 0.05, line: 0.3, stray: 0 });
-    rays(h, F, [0, 1.0], 11, 0.26, 0.07, ink, { p: 1.4, q: 0.6, tilt: 0.95, from: 0.03, tone: 0.3, line: 0.3, stray: 0 });
-  },
+  // a thistle
   burr(h, F, ink, green) {
     const r = h.rng;
-    skirt(h, F, green, 0.08, 0.7, 2);
-    stalk(h, F.at(0, 0), F.at(0, 0.6), F.S * 0.075, green);
-    h.curve(F.at(0, 0.8), F.at(0, 1.2), F.at(0, 1.5), F.S * 0.86, [2.2, 0.8, 0], 1, 1, 1);
-    for (let i = 0; i < 40; i++) {
-      const a = (i / 39 - 0.5) * 1.7 + (r() - 0.5) * 0.1, L = 0.5 + r() * 0.16;
-      h.through(F.at(Math.sin(a) * 0.1, 0.92), F.at(Math.sin(a) * L * 0.5, 0.92 + Math.cos(a) * L * 0.6), F.at(Math.sin(a) * L, 0.92 + Math.cos(a) * L), 2.6, r() < 0.4 ? ink.light : r() < 0.6 ? ink.base : ink.deep, 0.95, 0.7);
+    skirt(h, F, green, 0.08, 0.8, 2);
+    stalk(h, F.at(0, 0), F.at(0, 0.6), F.S * 0.08, green);
+    h.curve(F.at(0, 0.8), F.at(0, 1.15), F.at(0, 1.4), F.S * 0.6, [2.2, 0.8, 0], 1, 1, 1);
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 21 - 0.5) * 1.6 + (r() - 0.5) * 0.2, L = 0.42 + r() * 0.24;
+      h.through(F.at(Math.sin(a) * 0.12, 0.9), F.at(Math.sin(a) * L * 0.5, 0.92 + Math.cos(a) * L * 0.6), F.at(Math.sin(a) * L, 0.92 + Math.cos(a) * L), 3.4 + r() * 1.4, pick(r, ink), 0.96, 0.6);
     }
-    const c = F.at(0, 0.78);
-    ball(h, c, F.S * 0.21, green, { line: 1, stray: true });
-    for (let j = 0; j < 16; j++) { const q = F.at((r() - 0.5) * 0.34, 0.66 + r() * 0.24); dab(h, q, Math.atan2(F.d[1], F.d[0]) + (r() - 0.5), 4.4, 1.5, green.line, 0.9); }
+    round(h, F.at(0, 0.78), F.S * 0.2, F.S * 0.2, green, { over: 2 });
+    for (let j = 0; j < 8; j++) dab(h, F.at((r() - 0.5) * 0.36, 0.64 + r() * 0.28), WRIST + 0.9 + (r() - 0.5) * 0.6, 4.6, 1.9, green.line, 0.95);
   },
   cactus(h, F, ink, green) {
     const r = h.rng;
-    const p = new Part(F.at(0, -0.02), F.at(0, 0.7), F.at(0, 1.42), 0.34 * F.S, 0.95, 0.5);
-    petal(h, p, green, { deep: 0.4, line: 1, stray: true });
-    for (const v of [-0.7, -0.35, 0, 0.35, 0.7]) lane(h, p, 0.04, 0.96, v, v, 1.8, green.deep, 0.9, 0.8);
-    for (let i = 0; i < 26; i++) { const q = p.at(0.08 + r() * 0.86, (Math.floor(r() * 5) - 2) * 0.35); dab(h, q, r() * 3, 3.6, 1.2, green.line, 0.9); }
-    rays(h, F, [0, 1.5], 8, 0.36, 0.09, ink, { tilt: 0.62, from: 0.06, stray: 0.5 });
-    heart(h, F, [0, 1.5], 0.075, ink, 0.62);
+    const p = new Part(F.at(0, -0.02), F.at(0, 0.7), F.at(0, 1.42), 0.32 * F.S, 0.95, 0.5);
+    petal(h, p, green, { end: 0, over: 1, main: green.base, rough: 0.5 });
+    for (let i = 0; i < 16; i++) dab(h, p.at(0.08 + r() * 0.86, (Math.floor(r() * 4) - 1.5) * 0.45), (r() - 0.5) * 1.2, 4.4, 1.7, green.line, 0.95);
+    rays(h, F, [0, 1.48], 7, 0.36, 0.08, ink, { tilt: 0.6, from: 0.05, over: 0.2 });
+    dab(h, F.at(0, 1.48), 0.3, 3, 4, ink.heart, 1);
   },
 };
 
 const LEAVES = {
-  leaf: (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.24), F.S * 0.06, g); leaf(h, F.at(0, 0.2), F.d, F.S * 1.6, F.S * 0.36, g); },
-  heart: (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.3), F.S * 0.06, g); leaf(h, F.at(0, 0.24), F.d, F.S * 1.3, F.S * 0.5, g, { p: 0.6, q: 0.72 }); },
-  strap: (h, F, g) => { for (const s of [-0.6, 0.5, 0]) leaf(h, F.at(s * 0.06, 0), unit([F.d[0] + F.s[0] * s * 0.6, F.d[1] + F.s[1] * s * 0.6]), F.S * (2.1 - Math.abs(s)), F.S * 0.11, g, { droop: s * 1.4, p: 0.8 }); },
-  fan: (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.4), F.S * 0.06, g); for (const a of [-1.1, 1.1, -0.55, 0.55, 0]) leaf(h, F.at(0, 0.36), unit([F.d[0] * Math.cos(a) + F.s[0] * Math.sin(a), F.d[1] * Math.cos(a) + F.s[1] * Math.sin(a)]), F.S * 1.05, F.S * 0.19, g, { p: 1.2 }); },
-  trefoil: (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.5), F.S * 0.05, g); for (const a of [-1.25, 1.25, 0]) leaf(h, F.at(0, 0.46), unit([F.d[0] * Math.cos(a) + F.s[0] * Math.sin(a), F.d[1] * Math.cos(a) + F.s[1] * Math.sin(a)]), F.S * 0.72, F.S * 0.27, g, { p: 1.4, q: 0.6, droop: 0 }); },
+  leaf: (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.24), F.S * 0.07, g); leaf(h, F.at(0, 0.2), F.d, F.S * 1.6, F.S * 0.32, g); },
+  heart: (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.3), F.S * 0.07, g); leaf(h, F.at(0, 0.24), F.d, F.S * 1.3, F.S * 0.44, g, { p: 0.6, q: 0.72 }); },
+  strap: (h, F, g) => { for (const s of [-0.6, 0.5, 0]) leaf(h, F.at(s * 0.06, 0), unit([F.d[0] + F.s[0] * s * 0.6, F.d[1] + F.s[1] * s * 0.6]), F.S * (2.1 - Math.abs(s)) * (0.8 + h.rng() * 0.3), F.S * 0.10, g, { droop: s * 1.4, p: 0.8, way: 0 }); },
+  fan: (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.4), F.S * 0.07, g); for (const a of [-1.1, 1.1, -0.55, 0.55, 0]) leaf(h, F.at(0, 0.36), unit([F.d[0] * Math.cos(a) + F.s[0] * Math.sin(a), F.d[1] * Math.cos(a) + F.s[1] * Math.sin(a)]), F.S * (0.85 + h.rng() * 0.3), F.S * 0.16, g, { p: 1.2 }); },
+  trefoil: (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.5), F.S * 0.06, g); for (const a of [-1.25, 1.25, 0]) leaf(h, F.at(0, 0.46), unit([F.d[0] * Math.cos(a) + F.s[0] * Math.sin(a), F.d[1] * Math.cos(a) + F.s[1] * Math.sin(a)]), F.S * 0.72, F.S * 0.24, g, { p: 1.4, q: 0.6, droop: 0 }); },
   frond: (h, F, g) => {
-    stalk(h, F.at(0, 0), F.at(0.05, 1.95), F.S * 0.05, g, F.S * 0.1);
-    for (let i = 0; i < 8; i++) for (const s of [-1, 1]) { const u = 0.14 + i * 0.105; leaf(h, F.at(0.02, u * 1.95), unit([F.d[0] * 0.7 + F.s[0] * s, F.d[1] * 0.7 + F.s[1] * s]), F.S * (0.62 - u * 0.42), F.S * 0.085, g, { droop: s * 0.4 }); }
+    stalk(h, F.at(0, 0), F.at(0.05, 1.95), F.S * 0.06, g, F.S * 0.1);
+    for (let i = 0; i < 8; i++) for (const s of [-1, 1]) { const u = 0.14 + i * 0.105 + h.rng() * 0.03; leaf(h, F.at(0.02, u * 1.95), unit([F.d[0] * 0.7 + F.s[0] * s, F.d[1] * 0.7 + F.s[1] * s]), F.S * (0.66 - u * 0.42) * (0.8 + h.rng() * 0.35), F.S * 0.07, g, { droop: s * 0.4, way: 0 }); }
   },
-  needle: (h, F, g) => { const r = h.rng; for (let i = 0; i < 15; i++) { const a = (r() - 0.5) * 1.9, L = F.S * (0.9 + r() * 0.6); const d = unit([F.d[0] * Math.cos(a) + F.s[0] * Math.sin(a), F.d[1] * Math.cos(a) + F.s[1] * Math.sin(a)]); h.through(F.at(0, 0), add(F.at(0, 0), d, L * 0.5), add(F.at(0, 0), d, L), 3, [g.light, g.base, g.deep][i % 3], 0.95, 0.5); } },
+  needle: (h, F, g) => { const r = h.rng; for (let i = 0; i < 15; i++) { const a = (r() - 0.5) * 1.9, L = F.S * (0.7 + r() * 0.8); const d = unit([F.d[0] * Math.cos(a) + F.s[0] * Math.sin(a), F.d[1] * Math.cos(a) + F.s[1] * Math.sin(a)]); h.through(F.at(0, 0), add(F.at(0, 0), d, L * 0.5), add(F.at(0, 0), d, L), 3.6, any(r, [g.light, g.base, g.deep]), 0.95, 0.5); } },
 };
-LEAVES.lobed = (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.3), F.S * 0.06, g); for (const [y, a, L] of [[0.4, -1, 0.6], [0.4, 1, 0.6], [0.8, -0.8, 0.55], [0.8, 0.8, 0.55], [0.3, 0, 1.35]]) leaf(h, F.at(0, y), unit([F.d[0] * Math.cos(a) + F.s[0] * Math.sin(a), F.d[1] * Math.cos(a) + F.s[1] * Math.sin(a)]), F.S * L, F.S * 0.17, g, { p: 1.1, q: 0.7 }); };
-LEAVES.saw = (h, F, g) => { leaf(h, F.at(0, 0.1), F.d, F.S * 1.75, F.S * 0.3, g); const r = h.rng; for (let i = 0; i < 9; i++) for (const s of [-1, 1]) { const y = 0.35 + i * 0.13; const w = 0.28 * Math.sin(Math.PI * (y / 1.85)); h.through(F.at(s * w, y), F.at(s * (w + 0.05), y + 0.05), F.at(s * (w + 0.07), y + 0.12 + r() * 0.02), 2.2, g.deep, 0.95, 0.5); } };
-LEAVES.arrow = (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.4), F.S * 0.06, g); for (const s of [-1, 1]) leaf(h, F.at(0, 0.42), unit([F.s[0] * s - F.d[0] * 0.5, F.s[1] * s - F.d[1] * 0.5]), F.S * 0.6, F.S * 0.15, g, { droop: 0 }); leaf(h, F.at(0, 0.36), F.d, F.S * 1.3, F.S * 0.3, g, { p: 0.7, droop: 0 }); };
+LEAVES.lobed = (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.3), F.S * 0.07, g); for (const [y, a, L] of [[0.4, -1, 0.6], [0.4, 1, 0.6], [0.8, -0.8, 0.55], [0.8, 0.8, 0.55], [0.3, 0, 1.35]]) leaf(h, F.at(0, y), unit([F.d[0] * Math.cos(a) + F.s[0] * Math.sin(a), F.d[1] * Math.cos(a) + F.s[1] * Math.sin(a)]), F.S * L, F.S * 0.15, g, { p: 1.1, q: 0.7, way: 0 }); };
+LEAVES.saw = (h, F, g) => { leaf(h, F.at(0, 0.1), F.d, F.S * 1.75, F.S * 0.26, g, { way: 1 }); const r = h.rng; for (let i = 0; i < 8; i++) for (const s of [-1, 1]) { const y = 0.35 + i * 0.15; const w = 0.24 * Math.sin(Math.PI * (y / 1.85)); h.through(F.at(s * w, y), F.at(s * (w + 0.05), y + 0.05), F.at(s * (w + 0.08), y + 0.12 + r() * 0.05), 2.4, r() < 0.7 ? g.deep : g.base, 0.95, 0.5); } };
+LEAVES.arrow = (h, F, g) => { stalk(h, F.at(0, 0), F.at(0, 0.4), F.S * 0.07, g); for (const s of [-1, 1]) leaf(h, F.at(0, 0.42), unit([F.s[0] * s - F.d[0] * 0.5, F.s[1] * s - F.d[1] * 0.5]), F.S * 0.6, F.S * 0.13, g, { droop: 0, way: 0 }); leaf(h, F.at(0, 0.36), F.d, F.S * 1.3, F.S * 0.27, g, { p: 0.7, droop: 0 }); };
 
 /** How much bigger than growth's own size a head is drawn: a flower here is the subject. */
 const HEAD = 1.4;
@@ -550,34 +642,26 @@ function stem(h, pts, ink, green, rng, steps) {
   };
   const STEP = 26;
   const R = spot(total / 2).r;
-  // the stray line beside it, in pieces, then the paper it is drawn on
-  const side = rng() < 0.5 ? 1 : -1;
-  for (let s = rng() * 40; s < total; s += 60 + rng() * 60) {
-    const e = Math.min(total, s + 34 + rng() * 40);
-    if (e - s > 12) lay(s, e, side * (1 + 3.0 / Math.max(2, spot(s).r)), 2.5, ink.stray, 0.88, 0.7);
-  }
-  for (let s = 0; s < total; s += STEP) lay(Math.max(0, s - 1), Math.min(total, s + STEP + 1), 0, spot(s + STEP / 2).r * 2 + 1.2, [1, 1, 1], 1, 1, 2);
-  // two or three broad strokes side by side, light to dark, each a new one
-  // every so often, and in places nothing: that is all a stem is here
-  const t0 = tangent(total / 2);
-  const lit = -t0[1] * -0.6 + t0[0] * 0.8 >= 0 ? 1 : -1;
-  const pen = clamp(R * 0.86, 2.4, PEN + 0.4);
-  const lanes = Math.max(2, Math.round((R * 2) / (pen * 0.80)));
+  for (let s = 0; s < total; s += STEP) lay(Math.max(0, s - 1), Math.min(total, s + STEP + 1), 0, spot(s + STEP / 2).r * 1.5, [1, 1, 1], 1, 1, 2);
+  // Two or three long strokes along it, one pencil and then another: where one
+  // runs out the next is begun, a little beside it.
+  const pen = clamp(R * 1.05, 2.6, PEN + 0.4);
+  const lanes = Math.max(2, Math.round((R * 2) / (pen * 0.95)));
+  const own = rng() < 0.7 ? ink.base : ink.deep;
   for (let i = 0; i < lanes; i++) {
-    const v = lanes === 1 ? 0 : -0.62 + (1.24 * i) / (lanes - 1), sun = v * lit;
-    for (let s = -rng() * 24; s < total;) {
-      const L = 34 + rng() * 34;
-      const k = rng();
-      const c = sun > 0.3 ? (k < 0.66 ? ink.light : ink.base) : sun < -0.3 ? (k < 0.62 ? ink.deep : ink.base) : k < 0.2 ? ink.light : k > 0.86 ? ink.deep : ink.base;
+    const v = -0.55 + (1.1 * i) / (lanes - 1);
+    for (let s = -rng() * 30; s < total;) {
+      const L = 38 + rng() * 60, k = rng();
+      const c = k < 0.62 ? own : k < 0.80 ? (own === ink.deep ? ink.base : ink.deep) : k < 0.93 ? ink.light : ink.line;
       const s0 = Math.max(0, s), s1 = Math.min(total, s + L);
-      if (s1 - s0 > 4) lay(s0, s1, v + (rng() - 0.5) * 0.22, pen, c, 0.9 + rng() * 0.14, 0.72);
-      s += sun > 0.3 && rng() < 0.3 ? L * 1.25 : L * (0.82 + rng() * 0.12);
+      if (s1 - s0 > 4) lay(s0, s1, v + (rng() - 0.5) * 0.26, pen * (0.9 + rng() * 0.3), c, 0.92 + rng() * 0.2, 0.74);
+      s += L * (rng() < 0.3 ? 1.1 : 0.86);
     }
   }
-  // the darkest up one side, here and there
-  for (let s = rng() * 30; s < total; s += 52 + rng() * 60) {
-    const e = Math.min(total, s + 20 + rng() * 26);
-    if (e - s > 8) lay(s, e, -lit * 0.86, 2.3, ink.line, 0.94, 0.5);
+  // and in places a thin line that was there first, not quite where it ended up
+  if (rng() < 0.55) {
+    const side = rng() < 0.5 ? 1 : -1, c = rng() < 0.6 ? ink.line : ink.stray;
+    for (let s = rng() * total * 0.5, n = 0; s < total && n < 3; n++) { const e = Math.min(total, s + 30 + rng() * 26); if (e - s > 10) lay(s, e, side * (1.15 + rng() * 0.35), FINE, c, 0.92, 0.7); s = e - 3; }
   }
   // a small leaf at some of its joints
   let which = rng() < 0.5 ? 1 : -1;
@@ -588,20 +672,18 @@ function stem(h, pts, ink, green, rng, steps) {
     which = -which;
     const d = unit([t[0] * 0.8 - t[1] * which, t[1] * 0.8 + t[0] * which]);
     const L = 24 + rng() * 16;
-    leaf(h, at(s, which * 0.7), d, L, L * 0.2, green, { droop: which * (0.2 + rng() * 0.6), stray: false });
+    leaf(h, at(s, which * 0.5), d, L, L * (0.14 + rng() * 0.08), green, { droop: which * (rng() * 0.9 - 0.1), way: 0 });
     h.time(from, clock(s), clock(s) + 0.16, 0.4);
   }
 }
 
-/** The bud on a growing tip. */
+/** The bud on a growing tip: three strokes of the flower's, two of green. */
 function bud(h, e, d, r0, ink, green) {
-  const L = Math.max(r0 * 5.4, 20), n = [-d[1], d[0]];
+  const r = h.rng;
+  const L = Math.max(r0 * 5.2, 20), n = [-d[1], d[0]];
   const a = [e.x - d[0] * 2, e.y - d[1] * 2];
-  petal(h, new Part(a, add(a, d, L * 0.6), add(add(a, d, L * 1.3), n, L * 0.06), L * 0.32, 0.9, 0.85), ink, { deep: 0.6, line: 0.8 });
-  for (const s of [-1, 1]) {
-    const c = add(add(a, d, L * 0.36), n, s * L * 0.30);
-    petal(h, new Part(a, c, add(add(a, d, L * 0.86), n, s * L * 0.18), L * 0.13, 0.85, 0.9), green, { deep: 0.5, line: 0.7, stray: false });
-  }
+  petal(h, new Part(a, add(a, d, L * 0.6), add(add(a, d, L * (1.1 + r() * 0.25)), n, L * 0.08 * (r() - 0.5)), L * 0.26, 0.9, 0.85), ink, { end: 0.1, over: 0.6, main: ink.base });
+  for (const s of [-1, 1]) h.curve(a, add(add(a, d, L * 0.3), n, s * L * 0.32), add(add(a, d, L * (0.6 + r() * 0.3)), n, s * L * 0.2), 3.2, s > 0 ? green.deep : green.base, 0.98, 0.6);
 }
 
 // ------------------------------------------------------------- a section --
@@ -649,7 +731,7 @@ function papers(data) {
   for (let i = 0; i < data.length; i += FLOATS) {
     const kind = data[i + 15];
     if (!kind) continue;
-    const p = new Part([data[i], data[i + 1]], [data[i + 2], data[i + 3]], [data[i + 4], data[i + 5]], data[i + 6] / 2, data[i + 8], data[i + 9]);
+    const p = new Part([data[i], data[i + 1]], [data[i + 2], data[i + 3]], [data[i + 4], data[i + 5]], (data[i + 6] / 2) * (kind === 1 ? 1.2 : 1.25), data[i + 8], data[i + 9]);
     const path = new Path2D(), N = 12;
     const half = kind === 1 ? (u) => p.half(u) : () => p.wide;
     for (let k = 0; k <= N * 2 + 1; k++) {
@@ -691,6 +773,24 @@ export class PlantStrokes {
       this.roomLive = live ? papers(live).map(([path, at]) => ({ path, at })) : [];
     }
     return { settled: this.roomSettled, live: this.roomLive, clock: liveClock };
+  }
+
+  /** Round what the drawing opens, and how much: each flower, and lightly along the stems. */
+  heads(plant, reveal) {
+    const out = [];
+    for (const sec of plant?.sections || []) {
+      const live = reveal && sec.step === reveal.step;
+      const clock = live ? reveal.bloom ?? reveal.progress * (1 + OPEN_SPAN) : 9;
+      const begun = (k) => clamp01((clock - (k ?? 0) / Math.max(1, sec.steps)) / 0.3);
+      for (const n of sec.nodes) {
+        const S = Math.max(15, n.size * HEAD), k = begun(n.k);
+        if (k > 0) out.push({ x: n.x + Math.sin(n.angle ?? 0) * S * 0.8, y: n.y + Math.cos(n.angle ?? 0) * S * 0.8, r: S * 1.75, k });
+      }
+      for (const seg of sec.segments) {
+        for (let i = 0; i < seg.points.length; i += 2) { const q = seg.points[i], k = begun(q.k); if (k > 0) out.push({ x: q.x, y: q.y, r: 30, k: k * 0.62 }); }
+      }
+    }
+    return out;
   }
 
   of(plant, reveal) {

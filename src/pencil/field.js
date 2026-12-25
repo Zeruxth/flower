@@ -2,8 +2,8 @@
 //
 // Most of the world is drawn from a flat picture of it (LAY in pencil.js), an
 // area at a time. These are not areas. A blade of grass is one stroke, pulled
-// up from the ground; a small flower is five petals of a stroke or two each
-// round a dab of another colour. So they are drawn here, from the same lists
+// up from the ground; a flower in it is a few pressed dabs that make a poppy, a
+// daisy, a tulip or a cornflower from where you stand, and close to it a few more. So they are drawn here, from the same lists
 // the flat picture draws them from, straight in the page's own pixels (y up).
 //
 // What stands in front of them is asked of the picture when they are drawn
@@ -13,7 +13,7 @@
 
 import { makeRng, clamp } from '../rng.js';
 import { nightPencil, pencilFor, linear } from './box.js';
-import { Hand, Part, petal, dab, FLOATS, FLOWERS, nearest } from './drawn.js';
+import { Hand, dab, FLOATS, FLOWERS, nearest } from './drawn.js';
 
 const srgb = (c) => c.map((v) => clamp(v, 0, 1) ** (1 / 2.2));
 const hueOf = ([r, g, b]) => {
@@ -24,10 +24,20 @@ const hueOf = ([r, g, b]) => {
 };
 
 /** A white flower is the paper, shaded in lavender. */
-const WHITE = { light: '#fdfbf4', base: '#f4eedd', deep: '#bcb8d6', line: '#8f8ab8' };
+const WHITE = { light: '#fffdf6', base: '#fbf6e9', deep: '#c4bfdf', line: '#8f8ab8' };
 /** Grass: bottle green to yellow, and where there is no lawn, the dry sort. */
 const GRASS = ['#2c4a20', '#3d6424', '#5c8228', '#35551f', '#a9bf34', '#22401f'];
 const DRY = ['#6f7a2c', '#8f8a34', '#56652a', '#b89a3c', '#4a5a28'];
+
+/** How big a flower at the edge of the field is drawn (its radius on the page): the nearest are not let grow into the subject. */
+export const flowerSize = (R) => (R < 15 ? R : 15 + (R - 15) * 0.34);
+
+/** Which flower each colour is: they come up in kinds, as in a field. */
+const kindOf = (rgb, pale) => {
+  if (pale) return 'daisy';
+  const h = hueOf(srgb(rgb));
+  return h < 16 || h > 350 ? 'poppy' : h < 45 ? 'daisy' : h < 80 ? 'cup' : h < 290 ? 'corn' : 'cup';
+};
 
 export class Field {
   constructor() { this.inks = new Map(); this.night = -1; }
@@ -78,7 +88,7 @@ export class Field {
           at++;
           const s = v.s(f.z);
           if (!s) continue;
-          const x = v.X(f.x, s), y0 = -v.Y(f.g, s), y = -v.Y(f.top, s), R = f.s * s;
+          const x = v.X(f.x, s), y0 = -v.Y(f.g, s), y = -v.Y(f.top, s), R = flowerSize(f.s * s);
           if (R < 1.4 || x < -R * 2 || x > v.W + R * 2 || y < -v.H - R * 2 || y0 > R * 2) continue;
           const r = h.rng = makeRng(((f.x * 11) | 0) * 5 + ((f.z * 7) | 0));
           const name = f.petal.rgb.join();
@@ -90,32 +100,48 @@ export class Field {
             const hx = (c) => '#' + c.map((u) => Math.round(u * 255).toString(16).padStart(2, '0')).join('');
             return { light: hx(q.light), base: toHex(p), deep: hx(q.deep), line: hx(q.line) };
           }, night);
-          const eye = this.ink('e' + f.eye.rgb.join(), () => ({ c: toHex(e), d: '#8a4a1e' }), night);
+          const eye = this.ink('e' + f.eye.rgb.join(), () => ({ c: toHex(e), d: '#8a3a1e', y: '#ffcf1c' }), night);
           const green = this.ink('stem', () => ({ c: GRASS[1] }), night).c;
+          const kind = kindOf(p, pale);
           let from = h.count;
           if (y - y0 > R * 0.6) {
-            h.curve([x, y0], [x + (r() - 0.5) * R * 0.5, (y + y0) / 2], [x, y - R * 0.5], clamp(R * 0.16, 1.6, 4), green, 1, 0.9);
+            h.curve([x + (r() - 0.5) * 2, y0], [x + (r() - 0.5) * R * 0.9, (y + y0) / 2], [x, y - R * 0.4], clamp(R * 0.14, 1.6, 3.4), green, 1, 0.9);
             mark(h, from, -Math.max(1e-3, sk.nearOf(it.z)));
           }
           from = h.count;
-          const turn = 0.31 + (r() - 0.5) * 0.5;
-          const pt = (a, k) => [x + Math.cos(a) * k * R, y + Math.sin(a) * k * R * 0.94];
-          for (let k = 0; k < 5; k++) {
-            const a = turn + (k / 5) * Math.PI * 2 + (r() - 0.5) * 0.12;
-            if (R > 13) {
-              petal(h, new Part(pt(a, 0.16), pt(a + 0.05, 0.6), pt(a, 1.04), R * 0.33, 1.3, 0.55), inks, { deep: 0.55, line: 0.4, stray: false, bare: 0.6 });
-            } else if (R > 5) {
-              const c = r() < 0.3 ? inks.light : inks.base;
-              for (const o of [-0.17, 0.17]) h.curve(pt(a + o, 0.38), pt(a + o * 1.3, 0.7), pt(a + o * 1.1, 0.96), clamp(R * 0.32, 2, 4.4), o > 0 ? inks.base : c, 1, 0.85);
-              h.curve(pt(a, 0.3), pt(a, 0.44), pt(a, 0.6), clamp(R * 0.18, 1.6, 2.6), inks.deep, 0.9, 0.5);
-            } else h.curve(pt(a, 0.4), pt(a, 0.6), pt(a, 0.85), clamp(R * 0.6, 1.5, 3), k % 2 ? inks.base : inks.light, 1, 0.9);
-          }
-          if (R > 13) {
-            // its heart: a round of the light one, and dots of the dark about it
-            for (let k = 0; k < 6; k++) dab(h, pt(k * 2.4, 0.055 * Math.sqrt(k)), k * 1.3, R * 0.17, clamp(R * 0.15, 2.4, 8), eye.c, 1);
-            for (let k = 0; k < 9; k++) dab(h, pt(k * 0.698 + r() * 0.3, 0.17 + r() * 0.05), r() * 3, clamp(R * 0.05, 1, 4), clamp(R * 0.055, 1.5, 3), eye.d, 0.95);
-          } else if (R > 3) {
-            for (let k = 0; k < 2; k++) dab(h, pt(k * 2.4, 0.05), r() * 3, clamp(R * 0.24, 1.5, 4), clamp(R * 0.24, 2, 4), eye.c, 1);
+          const one = () => { const k = r(); return pale ? (k < 0.55 ? inks.base : inks.deep) : k < 0.55 ? inks.base : k < 0.80 ? inks.deep : inks.light; };
+          const tilt = 0.55 + r() * 0.4, turn = r() * 6.3, up = (r() - 0.5) * 0.7;
+          const pt = (a, k) => [x + Math.cos(a) * k * R, y + Math.sin(a) * k * R * tilt];
+          const pen = clamp(R * 0.30, 1.7, 5.6);
+          if (R < 4.5) {
+            for (let k = 0; k < 3; k++) dab(h, pt(turn + k * 2.1, 0.42), 1.1 + (r() - 0.5) * 1.6, R * 0.7, clamp(R * 0.55, 1.5, 2.6), k ? inks.base : one(), 1);
+            if (kind === 'daisy' || r() < 0.3) dab(h, [x, y], 0.4, 1, 1.7, eye.c, 1);
+          } else if (kind === 'cup') {
+            // a tulip: three or four upright strokes
+            const n = R > 11 ? 4 : 3, main = r() < 0.7 ? inks.base : inks.deep;
+            for (let k = 0; k < n; k++) {
+              const v = (k / (n - 1) - 0.5) * 2, l = up * 0.5;
+              h.curve([x + v * R * 0.12, y - R * 0.62], [x + v * R * 0.62 + l * R * 0.3, y - R * 0.1], [x + v * R * 0.42 + l * R, y + R * (0.62 + r() * 0.34)], pen * (1.1 + r() * 0.35), r() < 0.7 ? main : one(), 1, 0.75);
+            }
+            if (R > 8) h.curve([x - R * 0.1, y - R * 0.55], [x - R * 0.2, y - R * 0.1], [x - R * 0.1, y + R * 0.3], pen * 0.6, inks.deep, 0.95, 0.5);
+          } else if (kind === 'poppy') {
+            // broad dabs that lean on each other, and a dark eye
+            const n = R > 10 ? 9 : 5, main = r() < 0.6 ? inks.base : inks.deep;
+            for (let k = 0; k < n; k++) {
+              const a = turn + k * 2.4, q = 0.16 + 0.42 * Math.sqrt((k + 0.5) / n);
+              dab(h, pt(a, q), 1.1 + (r() - 0.5) * 1.1, R * (0.55 + r() * 0.4), pen * 1.35, r() < 0.72 ? main : one(), 1);
+            }
+            if (r() < 0.7) for (let k = 0; k < 3; k++) dab(h, pt(r() * 6.3, 0.13), r() * 3, R * 0.12, clamp(R * 0.13, 1.6, 3), inks.line, 1);
+          } else {
+            // a daisy's rays or a cornflower's: single strokes out from the middle, some longer, one or two missing
+            const n = Math.round((kind === 'daisy' ? 8 : 7) + r() * 2 + (R > 11 ? 3 : 0));
+            for (let k = 0; k < n; k++) {
+              if (r() < 0.08) continue;
+              const a = turn + ((k + (r() - 0.5) * 0.7) / n) * 6.283, L = 0.78 + r() * 0.32;
+              h.curve(pt(a, 0.2), pt(a + (r() - 0.5) * 0.3, L * 0.6), pt(a, L), pen * (kind === 'daisy' ? 0.80 : 0.95) * (0.85 + r() * 0.35), one(), 0.98, 0.7);
+            }
+            if (kind === 'daisy') for (let k = 0; k < 3; k++) dab(h, [x + (r() - 0.5) * R * 0.16, y + (k - 1) * R * 0.09], 1.0, R * 0.2, clamp(R * 0.17, 2, 4), pale ? eye.y : eye.d, 1);
+            else for (let k = 0; k < 4; k++) dab(h, pt(r() * 6.3, 0.14), r() * 3, R * 0.14, clamp(R * 0.12, 1.6, 2.8), inks.line, 1);
           }
           mark(h, from, 0);
         }
