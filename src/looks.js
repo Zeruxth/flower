@@ -6,6 +6,10 @@
 // and nothing but the player ever changes it: it used to turn over on a clock,
 // and a place going magenta on its own reads as the game breaking.
 //
+// It is chosen once, when a life is over (chooser.js). While the plant grows
+// there is no changing it: the answers were given and the plant is what came of
+// them, and only how it is remembered is left to decide.
+//
 // `renderer` is what draws it: 'v1' is the lit 3D renderer as it stood in v1
 // (versions/v1, frozen, and the look that was liked best), 'gl' the printed 3D
 // one, and 'made' the looks made of one material throughout (flat/crafted.js):
@@ -29,9 +33,6 @@ export const LOOKS = [
 ];
 
 export const LOOK_BY_ID = Object.fromEntries(LOOKS.map((l) => [l.id, l]));
-
-/** Where the chosen look is kept. It belongs to the player, not to a plant. */
-export const LOOK_KEY = 'flower.look.v1';
 
 /**
  * What the ASCII look is written in: every question asked and the answer

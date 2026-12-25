@@ -86,6 +86,8 @@
   `;
 
   const mount = () => {
+    // On show, there is one version of the game (see ?kiosk in main.js).
+    if (new URLSearchParams(location.search).has('kiosk')) return;
     // The measuring flags go across with you. ?reset never does: it throws the
     // saved game away, and it would be the other version's.
     const asked = new URLSearchParams(location.search);

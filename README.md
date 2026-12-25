@@ -33,11 +33,46 @@ it and coming back costs nothing. v3 and v4 are one game with two renderers, so
 they keep one plant between them: going across shows the same plant drawn the
 other way.
 
-### Looks: how the picture is drawn is the player's choice
+### Seeds: nobody chooses where they start
 
-The chip in the top left corner changes the look of the whole scene, at any
-moment, without touching the plant, the place or the camera (`src/looks.js`).
-Nothing else ever changes it.
+A player who leaves in the middle leaves a seed, and the next plant starts from
+it (`src/lineage.js`): the same colour and ground, the material it was made of,
+the way the stem was heading, and half of the distance its hidden values had
+gone, which fades as new answers come in. A first stretch of stem grows from that
+before anything is asked. The first question is the one that was on the table
+when they left.
+
+The new player is told the name of the plant the seed came from, and on the card
+at the end that their first question was one somebody else left open. They are
+never told what that person answered, and the seed does not carry it. Seeds wait
+in a queue, the oldest first; with none waiting a plant starts wild. Only
+unfinished plants leave them: "start again" does, and so does walking away from
+a kiosk. Finished plants go to the gallery.
+
+### The gallery
+
+At the end the player gives the plant a name and some words. Left empty, it gets
+its cultivar name (`src/names.js`) and a description made only of what was asked,
+what was answered and what happened to it (`src/journey.js`). Then they choose,
+once, how it is remembered, and it is hung in the gallery (`src/gallery.js`) with
+its picture.
+
+The gallery is kept in IndexedDB (`src/store.js`): **one browser on one
+machine**. A gallery and a queue of seeds shared between players in different
+places need a server, which this does not have.
+
+| | |
+|---|---|
+| `/?kiosk` | for an exhibition: hides the version switch, and after three minutes without a touch an unfinished plant passes on as a seed and a finished one is sealed as it stands. `?kiosk=5` waits five minutes |
+| `/?curate` | adds "take down" to each plant in the gallery |
+
+### Looks: how a plant is remembered
+
+Every plant is grown in one look, Illustrated. The answers cannot be taken back,
+and neither can what came of them; what is left to decide, when the life is over,
+is how it is remembered. The player can try every look on the finished plant
+(`src/chooser.js`), and keeps one. It changes nothing about the plant or the
+place. `?look=riso` still opens the game in a look, for working on it.
 
 | | |
 |---|---|
@@ -1511,6 +1546,11 @@ selftest.html                 browser checks
 src/rng.js                    seeded random, value noise
 src/values.js                 the six hidden values and their second-order readings
 src/prompts.js                80 prompts, their seasons, and the rules for choosing them
+src/lineage.js                the seed an unfinished plant leaves, and the queue of them
+src/journey.js                the words a plant gets when its player leaves none
+src/store.js                  finished plants, kept in IndexedDB
+src/gallery.js                the gallery of finished plants
+src/chooser.js                the one choice of look, at the end
 src/names.js                  cultivar names: genera, the words behind every answer, the turning point
 src/growth.js                 geometry: tips, branching, thickening, structure
 src/vitality.js               strain, wilting, recovery, death
@@ -1560,8 +1600,8 @@ harnesses play thousands of games headlessly under node.
 - **The plant sways as one piece.** The sway is applied per cached section, so it
   is kept deliberately small — a larger amplitude would shear the joins between
   sections.
-- **Sound, the specimen gallery, and mobile gesture polish are not built.** The
-  archive is written to `localStorage` but nothing reads it back yet.
+- **Sound and mobile gesture polish are not built.**
+- **The gallery and the seeds do not leave the machine** (see above).
 - **Signal-to-noise sits at 2.2x, down from 3.6x before growth went discrete.**
   Choosing between five turns is coarser than nudging a heading, the per-run
   angle deviation adds draw on top, and lengthening the members added more.

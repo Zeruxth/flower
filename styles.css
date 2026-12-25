@@ -75,38 +75,14 @@ html, body {
 }
 .chip.solid:hover { background: #fff; color: #16140f; }
 
-/* The look of the picture: what it is drawn in now, and the others. As quiet
-   as the other ways out until it is wanted. */
-.looks { position: fixed; top: calc(18px + env(safe-area-inset-top)); left: calc(18px + env(safe-area-inset-left)); }
-.looks > .chip { opacity: 0.42; }
-.looks:hover > .chip, .looks > .chip[aria-expanded="true"] { opacity: 1; }
-.looks-list {
-  margin-top: 6px;
-  display: grid;
-  gap: 2px;
-  padding: 5px;
-  min-width: 132px;
-  background: var(--glass);
-  border: 1px solid var(--edge);
-  border-radius: 14px;
-  backdrop-filter: blur(9px);
-  -webkit-backdrop-filter: blur(9px);
-}
-.looks-list[hidden] { display: none; }
-.looks-list button {
-  font: inherit;
-  font-size: 13px;
-  letter-spacing: 0.02em;
-  text-align: left;
-  color: var(--ink-dim);
-  background: none;
-  border: 0;
-  border-radius: 9px;
-  padding: 7px 10px;
-  cursor: pointer;
-}
-.looks-list button:hover { color: var(--ink); background: rgba(242, 236, 224, 0.1); }
-.looks-list button[aria-selected="true"] { color: #16140f; background: rgba(242, 236, 224, 0.92); font-weight: 500; }
+#gallery-open { position: fixed; top: calc(18px + env(safe-area-inset-top)); left: calc(18px + env(safe-area-inset-left)); opacity: 0.42; }
+#gallery-open:hover { opacity: 1; }
+
+/* Choosing how a finished plant is remembered. */
+.chooser { width: min(96vw, 760px); align-items: center; }
+.chooser-looks { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
+.chooser-looks .chip[aria-checked="true"] { color: #16140f; background: rgba(242, 236, 224, 0.92); }
+.chooser .chip:disabled { opacity: 0.45; cursor: default; }
 
 #return-now { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); }
 #finish { position: fixed; bottom: 20px; left: 20px; opacity: 0.42; }
@@ -142,6 +118,17 @@ html, body {
   text-shadow: 0 1px 14px rgba(0, 0, 0, 0.75);
   animation: fade-in 900ms ease both;
 }
+
+/* Where the plant came from. */
+.origin {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 15px;
+  font-style: italic;
+  line-height: 1.5;
+  color: var(--ink-dim);
+}
+.panel .origin { text-align: center; text-shadow: 0 1px 14px rgba(0, 0, 0, 0.85); }
 
 /* ---------------------------------------------------------------- prompts -- */
 
@@ -363,7 +350,7 @@ html, body {
   font-weight: 400;
   letter-spacing: 0.01em;
 }
-#spec-facts {
+.facts {
   margin: 0;
   display: grid;
   grid-template-columns: auto 1fr;
@@ -372,15 +359,15 @@ html, body {
   padding-top: 4px;
   border-top: 1px solid var(--edge);
 }
-#spec-facts dt {
+.facts dt {
   color: var(--ink-faint);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   font-size: 10.5px;
   align-self: center;
 }
-#spec-facts dd { margin: 0; color: var(--ink-dim); }
-#spec-reflection {
+.facts dd { margin: 0; color: var(--ink-dim); }
+.said {
   margin: 0;
   font-family: var(--serif);
   font-size: 16px;
@@ -390,7 +377,26 @@ html, body {
   border-left: 1px solid var(--edge);
   padding-left: 16px;
 }
-.specimen-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.specimen-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+
+/* ---------------------------------------------------------------- gallery -- */
+
+.curtain.gallery { display: block; place-items: normal; padding: calc(18px + env(safe-area-inset-top)) 24px 40px; background: rgba(8, 8, 10, 0.95); }
+.gallery-top { position: sticky; top: 0; z-index: 1; margin-bottom: 22px; }
+.gallery-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(38vw, 200px), 1fr)); gap: 26px 18px; }
+.gallery-wall[hidden], .gallery-detail[hidden] { display: none; }
+.gallery-empty { grid-column: 1 / -1; margin: 30vh 0 0; text-align: center; font-family: var(--serif); font-size: 19px; color: var(--ink-dim); }
+.gallery-more { grid-column: 1 / -1; justify-self: center; }
+.gallery-card { font: inherit; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 7px; }
+.gallery-card img, .gallery-blank { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 4px; background: rgba(242, 236, 224, 0.06); transition: opacity 200ms; }
+.gallery-card:hover img { opacity: 0.82; }
+.gallery-name { font-family: var(--serif); font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.gallery-yours { font-size: 12px; color: var(--ink-dim); }
+.gallery-detail { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 28px 44px; }
+.gallery-detail > img { max-width: min(100%, 640px); max-height: 82vh; border-radius: 4px; }
+.gallery-words { flex: 1 1 300px; max-width: 460px; display: flex; flex-direction: column; gap: 20px; align-items: stretch; }
+.gallery-words h1 { overflow-wrap: anywhere; }
+.gallery-words .chip { align-self: flex-start; }
 
 @keyframes rise {
   from { opacity: 0; transform: translateX(-50%) translateY(22px); }
