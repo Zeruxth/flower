@@ -633,7 +633,10 @@ void main() {
   // (on lightness alone, so a light stays a colour and does not go to white)
   col = clamp(col, 0.0, 1.0);
   float L0 = max(luma(col), 1e-3);
-  float L1 = smoothstep(0.0, 1.08, L0) * 0.97;
+  // (but no darker than paint goes: the deepest dark a painter mixes,
+  // ultramarine and burnt sienna, is about a fifth of the way up; the curve
+  // alone took a wood's shade and a cave to black, darker than any paint)
+  float L1 = max(smoothstep(0.0, 1.08, L0) * 0.97, 0.2 + 0.3 * L0);
   col = clamp(col * (L1 / L0), 0.0, 1.0);
   col = clamp(col + (col - vec3(luma(col))) * 0.18, 0.0, 1.0);
   outColour = vec4(col, 1.0);
