@@ -500,7 +500,7 @@ export function growthParams(values, derived, vitality, struct = null) {
     // over: an open plant zigzags wide, an attached one stays over its root
     swing: Math.max(80, 140 + O * 950 - A * 380),
     // Thin, and near enough uniform along its length: a member, not a trunk.
-    baseWidth: 4.6 + S * 7.2 + A * 2.2,
+    baseWidth: (4.6 + S * 7.2 + A * 2.2) * (1 - (derived.unsettled || 0) * 0.28),
     taper: 0.995 + S * 0.004,
     symmetry: clamp01(R * 1.6 - I * 0.5),
     // Blooms are the point of interest, so there are few of them and they are
@@ -518,8 +518,10 @@ export function growthParams(values, derived, vitality, struct = null) {
     // How readily a coiling tip reverses its winding. Order keeps a spiral
     // going in one direction; disorder makes it change its mind.
     torqueFlip: 0.04 + (1 - R) * 0.34,
-    // second-order behaviour: answering against yourself bends the stem sharply
-    kink: derived.reversal > 0.42 ? (derived.reversal - 0.42) * 2.4 : 0,
+    // A change of direction is a corner in the stem, there for good: what the
+    // plant grew before it is not touched, and what it grows after sets off
+    // from the bend. Growth is thinner for as long as it is unsettled.
+    turned: !!derived.turned,
     // sustained extremes make growth reach for one direction and stay there
     fixation: clamp01((derived.heldAtEdge - 2) / 7) * derived.dominantStrength,
     returnChance: clamp01((A - 0.56) * 2.2),
@@ -571,6 +573,8 @@ function leanFor(id, parentSlope) {
   return sign * (0.55 + 0.45 * b);
 }
 
+const SEED_LEAF = 5;
+
 /** The sprout that exists before the first prompt is answered. */
 export function seedPlant(plant, rng) {
     // Green, or woody brown. The band between them is straw, and a straw stem
@@ -601,7 +605,7 @@ export function seedPlant(plant, rng) {
   }
   section.segments.push(seg);
   section.nodes.push({
-    x, y, angle: DIRS[lean > 0 ? 6 : 2].angle, size: 5, kind: 'leaf', k: 8, seed: rng.int(0, 9999),
+    x, y, angle: DIRS[lean > 0 ? 6 : 2].angle, size: SEED_LEAF, kind: 'leaf', k: 8, seed: rng.int(0, 9999),
   });
   plant.tips.push(newTip(plant, {
     x, y, dir: lean > 0 ? 1 : 7, width: 3.8, torqueSign: rng.sign(),
@@ -787,12 +791,20 @@ export function growSection(plant, params, rng, meta) {
   const segFor = new Map();
   for (const tip of active) {
     // Apply any once-per-section direction events at the start of the section.
-    if (params.kink > 0 && rng.chance(params.kink * 0.8)) {
-      tip.dir = ((tip.dir + rng.sign() * rng.int(1, 3)) % 8 + 8) % 8;
-      // a plant that is carrying itself kinks across, not down: a kink that
-      // would point it below level is turned to the same angle above it
-      if (params.climb > 0.5 && DIRS[tip.dir].y < 0) tip.dir = (12 - tip.dir) % 8;
-      tip.runLeft = 0;
+    if (params.turned) {
+      // over to the other side: the lean, and the stem with it, at one corner
+      // no sharper than any other
+      tip.side = -(tip.side || 1);
+      const goal = tip.side > 0 ? 1 : 7;
+      const gap = ((goal - tip.dir + 12) % 8) - 4;   // shortest way round, signed
+      const first = gap === 0 ? 0 : tip.dir + clamp(gap, -2, 2);
+      // if that way is taken, any other corner that is open and does not point down
+      const ways = [first, tip.dir - 1, tip.dir + 1, tip.dir - 2, tip.dir + 2].map((d) => (d % 8 + 8) % 8);
+      tip.dir = ways.find((d, i) => (i === 0 || DIRS[d].y >= 0) && !cellTaken(occupied, tip, d, stepLen, tidy, parts)) ?? ways[0];
+      tip.runLeft = 2;   // held long enough to be seen
+      tip.mode = 'rise';
+      tip.anchor = null;
+      section.turned = true;
     }
     if (rng.chance(params.returnChance) && plant.sections.length > 2) {
       tip.mode = 'return';
@@ -916,7 +928,9 @@ export function growSection(plant, params, rng, meta) {
       // around another member could be diverted straight into the floor on a
       // bearing nothing had checked, and a step landed below zero.
       if (tip.y + DIRS[tip.dir].y * stepLen <= GROUND) {
-        plant.grounded = true;
+        // only a failing plant has withered back down; a sound one that meets
+        // the floor has simply come to the end of that run
+        if (params.health < 0.5) plant.grounded = true;
         tip.alive = false;
         continue;
       }
@@ -1049,7 +1063,8 @@ export function growSection(plant, params, rng, meta) {
   // stem thickening round it for the rest of the life swallowed it whole.
   const seed = plant.sections[0];
   if (plant.sections.length >= 5 && seed && seed.nodes.length) {
-    seed.nodes = [];
+    // (only that leaf: a plant grown from a seed has real parts down here too)
+    seed.nodes = seed.nodes.filter((n) => n.size > SEED_LEAF);
     seed.dirty = true;
   }
   return section;
@@ -1230,4 +1245,44 @@ export function measureStructure(plant) {
     baseWidth: Math.max(1, baseWidth),
     tipCount, height, length,
   };
+}
+
+/**
+ * What an unfinished plant hands on: the first of its growth, and nothing of
+ * what was asked or answered. The seedling and the first section grown from it
+ * become one piece that belongs to no answer. A plant that was itself grown
+ * from a seed hands on the same piece it was given, so a line of unfinished
+ * plants does not pile up into one that nobody started.
+ */
+export function seedSegment(plant, inherited = false) {
+  const from = plant.sections.slice(0, inherited ? 1 : 2);
+  const copy = (o) => JSON.parse(JSON.stringify(o));
+  return {
+    baseHue: plant.baseHue,
+    steps: Math.max(...from.map((s) => s.steps)),
+    segments: from.flatMap((s) => copy(s.segments)),
+    nodes: from.flatMap((s) => copy(s.nodes)),
+  };
+}
+
+/** Start a plant from a seed another one left, ready to be carried on. */
+export function plantSeed(plant, seed, rng) {
+  plant.baseHue = seed.baseHue;
+  const section = {
+    step: 0, segments: seed.segments, nodes: seed.nodes, steps: seed.steps,
+    promptId: null, promptText: null, responseLabel: null, type: null, tone: null,
+  };
+  const last = section.segments[section.segments.length - 1];
+  const end = last.points[last.points.length - 1];
+  plant.nextSegId = Math.max(...section.segments.map((g) => g.id)) + 1;
+  plant.nextTipId = Math.max(...section.segments.map((g) => g.tipId)) + 1;
+  const len = last.points.slice(1).reduce((n, p, i) => n + Math.hypot(p.x - last.points[i].x, p.y - last.points[i].y), 0);
+  plant.tips.push(newTip(plant, {
+    id: last.tipId || plant.nextTipId, x: end.x, y: end.y, z: (last.z0 ?? 0) + (last.zSlope ?? 0) * len, zSlope: last.zSlope ?? 0,
+    dir: end.dir ?? 0, prevDir: end.dir ?? 0, width: end.w, depth: last.depth,
+    side: Math.sign(end.x) || 1, torqueSign: rng.sign(),
+  }));
+  finishSection(plant, section);
+  plant.sections.push(section);
+  return section;
 }

@@ -7,13 +7,13 @@
 import { makeRng, hashString, clamp01 } from './rng.js';
 import { ValueState, resolveEffects } from './values.js';
 import { PROMPTS_BY_ID, pickPrompt } from './prompts.js';
-import { createPlant, seedPlant, growSection, growthParams, measureStructure } from './growth.js';
+import { createPlant, seedPlant, plantSeed, seedSegment, growSection, growthParams, measureStructure } from './growth.js';
 import { createVitality, stepVitality, conditionNote } from './vitality.js';
 import { chooseMaterial, MATERIAL_BY_ID } from './materials.js';
 import { chooseEnvironment, ENV_BY_ID } from './environment.js';
+import { cultivarName } from './names.js';
 
 export const SAVE_KEY = 'flower.save.v1';
-export const ARCHIVE_KEY = 'flower.archive.v1';
 
 export class Engine {
   /**
@@ -39,22 +39,47 @@ export class Engine {
       envId: 'soil', envHold: 0, envRecent: ['soil'],
     };
     this.finished = false;
-    this.ending = null;      // 'voluntary' | 'natural' | 'grounded'
-    this.archive = null;     // { name, reflection }
+    this.ending = null;      // 'voluntary' | 'death'; there is no third
+    this.look = null;        // the style it is drawn in (looks.js); never read by a rule
+    this.inherited = null;   // { name, promptId } when it grew from someone's seed
+    this.archive = null;     // { name, summary, reflection }
     this.lastNote = null;
     this.prompt = null;
   }
 
-  start() {
-    const seed = seedPlant(this.plant, this.growthRng);
+  /** @param left a seed an unfinished plant left (toSeed), if there is one */
+  start(left = null) {
+    const asked = left && PROMPTS_BY_ID[left.promptId];
+    const seed = asked
+      ? plantSeed(this.plant, JSON.parse(JSON.stringify(left.segment)), this.growthRng)
+      : seedPlant(this.plant, this.growthRng);
     seed.baseHue = this.plant.baseHue;
     seed.materialId = this.scene.materialId;
     seed.envId = this.scene.envId;
     seed.vitality = 1;
     seed.condition = 'healthy';
     seed.values = { ...this.values.values };
-    this.nextPrompt();
+    if (asked) {
+      this.inherited = { name: left.name, promptId: left.promptId };
+      this.prompt = asked;
+    } else this.nextPrompt();
     return seed;
+  }
+
+  /**
+   * What an unfinished plant leaves for whoever comes next: its name, the first
+   * of its growth, and the question that was never answered. No answers. A
+   * finished plant leaves nothing.
+   */
+  toSeed() {
+    if (this.finished || !this.prompt) return null;
+    return {
+      v: 1,
+      // (left before anything was answered: still the last one's plant)
+      name: !this.history.length && this.inherited ? this.inherited.name : cultivarName(this).text,
+      segment: seedSegment(this.plant, !!this.inherited),
+      promptId: this.prompt.id,
+    };
   }
 
   nextPrompt() {
@@ -156,18 +181,21 @@ export class Engine {
       label,
       t,
       vitality: this.vit.vitality,
+      turned: !!section.turned,
     });
 
     if (this.vit.dead) {
       this.finished = true;
-      this.ending = 'natural';
+      this.ending = 'death';
       this.prompt = null;
     } else if (this.plant.grounded) {
       // It has come back down to the floor it started from. There is nowhere
-      // further for it to go, so the life is over — the same as dying, arrived
-      // at by a different road.
+      // further for it to go, so the life is over: it has died.
+      this.vit.dead = true;
+      this.vit.condition = section.condition = 'dead';
+      this.lastNote = conditionNote(before, 'dead');
       this.finished = true;
-      this.ending = 'grounded';
+      this.ending = 'death';
       this.prompt = null;
     } else {
       this.nextPrompt();
@@ -227,6 +255,8 @@ export class Engine {
       scene: this.scene,
       finished: this.finished,
       ending: this.ending,
+      look: this.look,
+      inherited: this.inherited,
       archive: this.archive,
       promptId: this.prompt?.id ?? null,
     };
@@ -240,7 +270,10 @@ export class Engine {
     e.history = data.history;
     e.scene = data.scene;
     e.finished = data.finished;
-    e.ending = data.ending;
+    // (saves from before there were only two endings)
+    e.ending = data.ending === 'natural' || data.ending === 'grounded' ? 'death' : data.ending;
+    e.look = data.look ?? null;
+    e.inherited = data.inherited ?? null;
     e.archive = data.archive;
     // How far along each random stream was is not stored, so both are reseeded
     // from the seed plus the answers given so far. That is still deterministic

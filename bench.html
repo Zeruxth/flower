@@ -36,12 +36,11 @@
   <button id="copy">copy result</button>
   <div id="stage"></div>
   <script type="module">
-    import { LOOKS, LOOK_KEY } from './src/looks.js';
+    import { LOOKS } from './src/looks.js';
 
     const rows = document.getElementById('rows');
     const state = document.getElementById('state');
     const lines = [navigator.userAgent];
-    const keptLook = localStorage.getItem(LOOK_KEY);   // put back afterwards
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const until = async (ok, ms) => {
       const end = performance.now() + ms;
@@ -52,7 +51,7 @@
     async function one(look) {
       const f = document.createElement('iframe');
       document.getElementById('stage').replaceChildren(f);
-      f.src = `index.html?look=${look.id}&stats&busy`;
+      f.src = `index.html?look=${look.id}&stats&busy&sandbox`;
       const w = () => f.contentWindow;
       const started = await until(() => w().flower && w().flower.frames > 0, 240000);
       if (!started) return { look: look.id, failed: 'no frame in four minutes' };
@@ -87,7 +86,6 @@
           : `${r.look} | first ${r.first} ms | shaders ${r.shaderMs} ms | ${r.fps.toFixed(1)} fps | ${r.size}`);
       }
       document.getElementById('stage').replaceChildren();
-      if (keptLook === null) localStorage.removeItem(LOOK_KEY); else localStorage.setItem(LOOK_KEY, keptLook);
       state.textContent = 'done.';
     }
     document.getElementById('copy').onclick = () => navigator.clipboard.writeText(lines.join('\n'));

@@ -35,9 +35,12 @@ other way.
 
 ### Looks: how the picture is drawn is the player's choice
 
-The chip in the top left corner changes the look of the whole scene, at any
-moment, without touching the plant, the place or the camera (`src/looks.js`).
-Nothing else ever changes it.
+The player picks one of the twelve looks (`src/looks.js`) before the first
+question, and it holds for the whole game. When the plant is finished they can
+change it once more, and what they leave it in is how it hangs in the gallery.
+A look only draws: the plant, its history, its values and its ending are the same
+in all of them. The pictures on the choosing screen come from
+`node tools/thumbs.mjs`.
 
 | | |
 |---|---|
@@ -108,6 +111,33 @@ of v3's start and could reset a graphics card — and it runs where WebGL does
 not. `node tools/test.js` checks that it frames the plant where v3 does, that
 every place draws without a NaN by day, dusk and night, near and far, and that
 a section grown in flat ends as the shapes it settles into.
+
+### How a game goes
+
+1. **Choose a look**, then answer. No question can be skipped, and a hold
+   completes itself at its longest.
+2. **It ends** in one of two ways: the plant dies (withering back to the ground
+   is dying), or the player decides it is finished. Nothing warns beforehand that
+   it can die. Both go through exactly the same screens from here.
+3. **The end**: a cultivar name the player can change, a summary written by rule
+   from the game itself (`src/journey.js`), and one optional question, the same
+   for everyone: *What do you see of yourself in what you grew?* The page says the
+   answer will be seen in the gallery.
+4. **The gallery**: the whole plant in its final look, its name, the summary, and
+   the reflection if there is one.
+
+**Left behind.** After four minutes without a touch (`IDLE_MS` in
+`src/store.js`; `?idle=20` makes it twenty seconds) an unfinished plant leaves a
+seed: its name, the first of its growth and the question it was never answered.
+No answers. The next player starts from it, and is told only at the end that
+their first question was someone else's last. A page closed on a plant counts the
+time it was closed. A finished plant whose player walks away before the gallery
+is hung as it stands, without anything they had typed and not sent.
+
+**Kept on this machine.** The seed is in `localStorage`, the gallery in
+IndexedDB, and `sw.js` keeps the game's files so it runs with no network after
+one visit. After adding or removing a file, run `node tools/offline.js`. Clearing
+the browser's site data clears the gallery.
 
 ## Running it
 
@@ -303,10 +333,9 @@ and the plant is marked as having come down. The step is **refused rather than
 shortened**: clamping the end of it to the floor left one member a fraction of a
 degree off the lattice, which is the rule the whole form is built on.
 
-Reaching the ground ends the life. It is a third kind of ending alongside dying
-and stopping by choice — the plant has come back down to where it started and
-there is nowhere further to go — and the specimen card records it as such. It is
-rare: about one game in eighty played neutrally, and roughly one in thirteen when
+Reaching the ground ends the life, and counts as dying: a failing plant has come
+back down to where it started and there is nowhere further to go. It is rare:
+about one game in eighty played neutrally, and roughly one in thirteen when
 every answer pushes downward, which is the only way to get there deliberately.
 
 The assertion covers both halves, over ninety games driven down: no point ever
@@ -324,8 +353,16 @@ meter — you read it off the organism. Strain comes from what the plant has
 | `overload` | more mass than the base laid down early can carry |
 | `topple` | the centre of mass sitting far off the axis relative to the base width |
 | `sprawl` | more growing tips than the structure supports |
-| `churn` | volatility and reversal, turn after turn |
+| `oscillation` | changing direction again and again, with no time to adapt |
 | `fixation` | one value held out at an extreme for a long time |
+
+**Changing direction is not a strain.** The six values together have a course, the
+way the answers have been going (`COURSE` in `src/values.js`), and an answer well
+against it is a turn. A turn puts a corner in the stem, which stays, and unsettles
+the plant: a little vitality comes off for a few answers and is given back whole as
+the answers keep to the new way. Healing is faster meanwhile, and the count for
+`fixation` starts again. Only a third turn inside seven answers begins to cost
+anything lasting. `node tools/course.js` plays all of these against each other.
 
 Damage is capped per turn at `0.105`, so **collapse takes at least ten
 consecutive turns of accumulated strain** and any of them can be walked back.
@@ -1345,13 +1382,13 @@ the first is the game working. The two random streams are kept independent (one
 picks the questions, one wanders the stems) precisely so this can be measured:
 
 ```
-same script + noise, different answers : 1.216
-same answers, different noise stream   : 0.540
-signal / noise                         : 2.25x
+same script + noise, different answers : 1.289
+same answers, different noise stream   : 0.794
+signal / noise                         : 1.62x
 deterministic replay                   : yes
 ```
 
-Answers move the shape roughly **three times** as much as luck does. `/dev.html`
+Answers move the shape roughly **1.6 times** as much as luck does. `/dev.html`
 shows the same comparison visually — flip the mode dropdown to see the noise-only
 version, where the six plants are recognisably siblings.
 
@@ -1494,10 +1531,10 @@ A few notes on how specific requirements were met:
 - **A dead plant stays faithful to its final state.** Each section stores the
   vitality it had when it grew, so old healthy growth keeps its colour while
   recent growth dries out. Nothing is retouched at the end.
-- **The game never interprets for you.** The only lines it ever volunteers are
-  four short condition notes ("It is turning away from the light."), which
-  describe and never explain. The final card lists what the plant is made of and
-  how big it got. What it means is left alone.
+- **The game never interprets for you.** While it is played it volunteers only
+  short condition notes ("It is turning away from the light."), which describe and
+  never explain. The summary at the end says what was answered and what the plant
+  did. What it means is the one question left to the player.
 
 ## Files
 
@@ -1512,6 +1549,8 @@ src/rng.js                    seeded random, value noise
 src/values.js                 the six hidden values and their second-order readings
 src/prompts.js                80 prompts, their seasons, and the rules for choosing them
 src/names.js                  cultivar names: genera, the words behind every answer, the turning point
+src/journey.js                the summary at the end, and the last question
+src/store.js                  the seed left behind, and the gallery
 src/growth.js                 geometry: tips, branching, thickening, structure
 src/vitality.js               strain, wilting, recovery, death
 src/materials.js              35 materials, palettes, node shapes
@@ -1536,6 +1575,9 @@ v2/  v4/                      the ways in to v2 and v4
 
 tools/serve.js                static server
 tools/test.js                 rule assertions
+tools/play.mjs                plays the real page in a browser, start to gallery
+tools/course.js               what changing direction costs
+tools/offline.js  thumbs.mjs  the offline file list; the choosing screen's pictures
 tools/simulate.js             balance and signal-to-noise
 tools/tune.js                 raw strain distributions
 tools/diagnose.js             one game, turn by turn
@@ -1560,9 +1602,8 @@ harnesses play thousands of games headlessly under node.
 - **The plant sways as one piece.** The sway is applied per cached section, so it
   is kept deliberately small — a larger amplitude would shear the joins between
   sections.
-- **Sound, the specimen gallery, and mobile gesture polish are not built.** The
-  archive is written to `localStorage` but nothing reads it back yet.
-- **Signal-to-noise sits at 2.2x, down from 3.6x before growth went discrete.**
+- **Sound and mobile gesture polish are not built.**
+- **Signal-to-noise sits at 1.6x, down from 3.6x before growth went discrete.**
   Choosing between five turns is coarser than nudging a heading, the per-run
   angle deviation adds draw on top, and lengthening the members added more.
   Still well clear of the 1.3x the system needs, but it is the figure to watch

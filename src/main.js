@@ -1,6 +1,9 @@
 // Bootstrap, camera, input, and the turn loop.
 
-import { Engine, SAVE_KEY, ARCHIVE_KEY } from './engine.js';
+import { Engine, SAVE_KEY } from './engine.js';
+import { cultivarName } from './names.js';
+import { journeySummary } from './journey.js';
+import { leaveSeed, takeSeed, abandoned, IDLE_MS, hang, gallery, entryFor } from './store.js';
 import { support } from './gl/glutil.js';
 import { UI } from './ui.js';
 import { clamp, lerp } from './rng.js';
@@ -38,25 +41,26 @@ const canvas = document.getElementById('stage');
 // is the same game either way. Fetched now, so it arrives while the first
 // question goes up.
 //
-// That is only where a page starts, now. The look of the whole picture is the
-// player's to change at any moment (looks.js), and each renderer is fetched
-// the first time a look needs it and kept, on a canvas of its own: a canvas
-// that has given out a WebGL context can never give a 2D one, or the reverse.
-// (v4's page asked for Flat, which is now Illustrated: every page opens on that)
+// The look of the whole picture is the player's (looks.js): chosen before the
+// plant starts, fixed while it grows, and open to one change once it is done.
+// Each renderer is fetched the first time a look needs it, on a canvas of its
+// own: a canvas that has given out a WebGL context can never give a 2D one, or
+// the reverse.
 const PAGE_LOOK = 'print';
 const QUERY = new URLSearchParams(location.search);
-function firstLook() {
-  // ?look=riso opens on one; ?style=real is the older way of asking for 3D
-  const asked = QUERY.get('look') || (QUERY.get('style') === 'real' ? '3d' : null);
-  if (asked && LOOK_BY_ID[asked]) return asked;
+// ?look=riso opens straight into one, past the choosing (bench.html, the
+// thumbnails); ?style=real is the older way of asking for 3D
+const ASKED = QUERY.get('look') || (QUERY.get('style') === 'real' ? '3d' : null);
+const LOOK_PIN = LOOK_BY_ID[ASKED] ? ASKED : SANDBOX ? PAGE_LOOK : null;
+/** What a game saved before plants had a style of their own was being drawn in. */
+function lookBefore() {
   try {
     const kept = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null');
-    // kept per page, so v3 and v4 still open as themselves until told otherwise
     if (kept && LOOK_BY_ID[kept[PAGE_LOOK]]) return kept[PAGE_LOOK];
-  } catch { /* blocked or unreadable; the page's own look will do */ }
+  } catch { /* blocked or unreadable */ }
   return PAGE_LOOK;
 }
-let look = LOOK_BY_ID[firstLook()];
+let look = LOOK_BY_ID[LOOK_PIN || PAGE_LOOK];
 const load = {
   gl: () => import('./gl/renderer3d.js'),
   v1: () => import('../versions/v1/src/gl/renderer3d.js'),
@@ -73,8 +77,6 @@ const load = {
 };
 const modules = {};
 const fetchRenderer = (kind) => (modules[kind] ||= load[kind]());
-// (if it cannot be had, boot() says so on the page; the console need not first)
-fetchRenderer(look.renderer).catch(() => {});
 const stages = {};       // one canvas per renderer
 const renderers = {};
 const FLAT_NOW = () => look.renderer === 'made';
@@ -130,7 +132,8 @@ function reportFailure(err) {
 let renderer;
 
 let engine = null;
-let mode = 'asking';        // asking | growing | ending | reflection | specimen | looking
+// choosing | asking | growing | ending | reflection | restyling | hanging | entry | gallery
+let mode = 'choosing';
 let growing = null;         // { step, start }
 let selected = null;
 let lastNote = null;
@@ -139,24 +142,18 @@ const cam = { x: 0, y: 0, zoom: 1, tx: 0, ty: 0, tz: 1, free: false };
 
 const ui = new UI({
   onAnswer: handleAnswer,
-  onFinish: () => { engine.finish('voluntary'); enterEnding(); },
+  onFinish: () => { engine.finish('voluntary'); save(); enterEnding(); },
   onReturnToNow: () => { cam.free = false; ui.setReturnVisible(false); aimCamera(1.4); },
-  onRestart: () => startFresh(),
-  onEndingContinue: () => { mode = 'reflection'; ui.showReflection(); },
+  onRestart: () => newPlayer(),
+  onEndingContinue: enterReflection,
   onSeal: handleSeal,
-  onLookAtIt: () => {
-    mode = 'looking';
-    ui.hideSpecimen(true);
-    fitWholePlant();
-  },
-  onBackToCard: () => {
-    mode = 'specimen';
-    ui.hideInspector();
-    ui.el.specBack.hidden = true;
-    ui.showSpecimen(engine, engine.stats());
-    cam.tz = 1;
-  },
-  onNewPlant: startFresh,
+  onChoose: (id) => { if (mode === 'choosing') begin(id); },
+  onRestyle: restyle,
+  onKeep: () => hangIt(),
+  onGallery: openGallery,
+  onGalleryClose: () => newPlayer(),
+  onOpenEntry: (e) => { mode = 'entry'; ui.showEntry(e); },
+  onNewPlant: () => newPlayer(),
 });
 
 // ------------------------------------------------------------------- turns --
@@ -194,37 +191,191 @@ function finishGrowing() {
   if (!cam.free) aimCamera(1.4, true);
 }
 
+// ----------------------------------------------------------------- endings --
+//
+// However a plant ends, it goes the same way from here: the ending, its summary
+// and name and the last question, one chance to change its style, the gallery.
+
 function enterEnding() {
   mode = 'ending';
   ui.showEnding(engine);
 }
 
-function handleSeal(name, reflection) {
-  engine.archive = { name: name || 'Unnamed', reflection };
-  const stats = engine.stats();
-  saveToArchive(engine, stats);
-  clearSave();
-  mode = 'specimen';
-  ui.showSpecimen(engine, stats);
+function enterReflection() {
+  mode = 'reflection';
+  ui.showReflection(cultivarName(engine).text, journeySummary(engine));
 }
 
-function startFresh() {
+function seal(name, reflection) {
+  engine.archive = {
+    name: name || cultivarName(engine).text, summary: journeySummary(engine), reflection,
+  };
+  save();
+}
+
+function handleSeal(name, reflection) {
+  if (mode !== 'reflection') return;
+  seal(name, reflection);
+  enterRestyle();
+}
+
+function enterRestyle() {
+  mode = 'restyling';
+  ui.showRestyle(engine.look);
+  fitWholePlant(ui.restyleHeight());
+}
+
+/** Try another style on the finished plant. Only the drawing changes. */
+async function restyle(id) {
+  if (mode !== 'restyling' || id === engine.look) return;
+  ui.setRestyleBusy(true);
+  try {
+    await useLook(id);
+    engine.look = look.id;
+    save();
+  } catch (err) {
+    console.error('[flower] look could not start', err);
+    ui.showNote(`${LOOK_BY_ID[id].name} cannot be drawn on this machine.`);
+  }
+  if (mode !== 'restyling') return;
+  ui.markStyle(engine.look);
+  ui.setRestyleBusy(false);
+  fitWholePlant(ui.restyleHeight());
+  settleCamera();
+}
+
+/** Into the gallery, for good. */
+async function hangIt(then = 'entry') {
+  if (mode !== 'restyling') return;
+  mode = 'hanging';
+  ui.setRestyleBusy(true);
+  let entry;
+  try {
+    entry = entryFor(engine, await portrait());
+    if (!SANDBOX) await hang(entry);
+  } catch (err) {
+    // the plant is still saved as it was, so nothing is lost by trying again
+    console.error('[flower] could not hang the plant', err);
+    mode = 'restyling';
+    ui.setRestyleBusy(false);
+    ui.showNote('The gallery could not take it. Try once more.');
+    return;
+  }
   clearSave();
-  ui.reset();
+  if (then !== 'entry') { newPlayer(); return; }
+  mode = 'entry';
+  ui.showEntry(entry);
+}
+
+/** The whole plant in its final style, as a picture cropped to it. */
+async function portrait() {
+  fitWholePlant();
+  settleCamera();
+  // a look may need a few frames to come to rest on a new view
+  for (let i = 0; i < 3; i++) await window.flower.capture();
+  const img = new Image();
+  img.src = await window.flower.capture();
+  await img.decode();
+  const b = engine.plant.bounds;
+  const k = img.width / renderer.w;
+  const wide = Math.min(img.width, Math.max(((b.maxX - b.minX) * cam.zoom + 120) * k, img.height * 0.72));
+  const out = document.createElement('canvas');
+  const s = Math.min(1, 1800 / img.height);
+  out.width = Math.round(wide * s);
+  out.height = Math.round(img.height * s);
+  out.getContext('2d').drawImage(img, (img.width - wide) / 2, 0, wide, img.height, 0, 0, out.width, out.height);
+  const blob = await new Promise((done) => out.toBlob(done, 'image/jpeg', 0.9));
+  if (!blob) throw new Error('the picture came out empty');
+  return blob;
+}
+
+async function openGallery() {
+  if (mode !== 'choosing' && mode !== 'entry') return;
+  const entries = await gallery().catch(() => []);
+  if (mode !== 'choosing' && mode !== 'entry') return;
+  mode = 'gallery';
+  ui.showGallery(entries);
+}
+
+// ------------------------------------------------------------ coming and going --
+
+/** Clear the table: whoever is next chooses a style. */
+function newPlayer() {
+  clearSave();
+  growing = null;
+  selected = null;
+  mode = 'choosing';
+  ui.showChoose();
+  if (!SANDBOX) gallery().then((g) => { if (g.length) ui.offerGallery(); }, () => {});
+}
+
+/** A new plant, from the seed the last player left if they left one. */
+function begin(id) {
+  let left = null;
+  if (!SANDBOX) { try { left = takeSeed(); } catch { /* blocked: start from scratch */ } }
   engine = new Engine(String(Date.now()) + ':' + Math.floor(Math.random() * 1e9));
-  engine.start();
-  // (the renderer arrives a moment after the page: a restart before then has nothing to clear)
-  renderer?.invalidate();
-  mode = 'asking';
+  engine.look = id;
+  engine.start(left);
+  touched = Date.now();
+  carryOn();
+  save();
+}
+
+/** Put the engine's plant on the screen, wherever it had got to. */
+function carryOn() {
+  ui.reset();
   growing = null;
   selected = null;
   cam.free = false;
   cam.zoom = cam.tz = 1;
-  snapCameraToNow(true);
-  ui.showPrompt(engine.prompt);
-  ui.setFinishVisible(engine.canFinish());
-  save();
+  if (!engine.finished) {
+    if (!engine.prompt) engine.nextPrompt();
+    mode = 'asking';
+    ui.showPrompt(engine.prompt);
+    ui.setFinishVisible(engine.canFinish());
+  } else if (engine.archive) {
+    mode = 'restyling';
+    ui.el.restart.hidden = true;
+    ui.showRestyle(engine.look);
+  } else enterEnding();
+  bringUp();
 }
+
+/**
+ * Nobody has touched it for a while. An unfinished plant leaves its seed for
+ * the next player. A finished one was finished: if its player walked away from
+ * the last screens it is hung as it stands, with nothing they had not sent.
+ */
+let touched = Date.now();
+// ?idle=20 makes that twenty seconds, for trying it
+const IDLE = Number(QUERY.get('idle')) > 0 ? Number(QUERY.get('idle')) * 1000 : IDLE_MS;
+function checkIdle() {
+  if (SANDBOX || BUSY || mode === 'choosing' || mode === 'hanging' || !abandoned(touched, Date.now(), IDLE)) return;
+  if (mode === 'asking' || mode === 'growing') {
+    if (engine.finished) return;   // it is dying as we look; the ending comes first
+    leaveBehind();
+  } else if (mode === 'entry' || mode === 'gallery') newPlayer();
+  else if (renderer && !bringing) {
+    if (!engine.archive) seal('', '');
+    if (mode !== 'restyling') enterRestyle();
+    touched = Date.now();   // if it cannot be hung, not again at once
+    hangIt('leave');
+  }
+}
+function leaveBehind() {
+  try { leaveSeed(engine.toSeed()); } catch { /* full or blocked */ }
+  newPlayer();
+}
+setInterval(checkIdle, 1000);
+for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'input']) {
+  window.addEventListener(type, () => {
+    // (a hand on a page that has been asleep: the plant was left before it came)
+    checkIdle();
+    touched = Date.now();
+    if (Date.now() - touchedSaved > 5000) { touchedSaved = Date.now(); saveTouched(); }
+  }, { passive: true, capture: true });
+}
+let touchedSaved = 0;
 
 // ------------------------------------------------------------------ camera --
 
@@ -360,15 +511,22 @@ function glideAt(g, now) {
   return { p, v, done: s >= 1 };
 }
 
-function fitWholePlant() {
+/** Be where the camera was going. */
+function settleCamera() {
+  cam.glide = null;
+  cam.x = cam.tx; cam.y = cam.ty; cam.zoom = cam.tz;
+}
+
+/** The whole plant on the screen, above whatever covers `below` pixels of it. */
+function fitWholePlant(below = 0) {
   if (!renderer) return;
   const b = engine.plant.bounds;
-  const pad = 90;
+  const pad = 130;
   const zx = renderer.w / Math.max(120, (b.maxX - b.minX) + pad * 2);
-  const zy = renderer.h / Math.max(120, (b.maxY - b.minY) + pad * 2);
-  cam.tz = clamp(Math.min(zx, zy), 0.05, 1.2);
+  const zy = (renderer.h - below) / Math.max(120, (b.maxY - b.minY) + pad * 2);
+  cam.tz = clamp(Math.min(zx, zy), 0.05, 0.8);
   cam.tx = renderer.camXToCentre((b.minX + b.maxX) / 2);
-  cam.ty = renderer.camYToCentre((b.minY + b.maxY) / 2, cam.tz);
+  cam.ty = renderer.camYToCentre((b.minY + b.maxY) / 2, cam.tz) - below / 2 / cam.tz;
   cam.free = true;
 }
 
@@ -456,7 +614,7 @@ function clampCamera() {
 }
 
 function updateReturnChip() {
-  if (!renderer || mode === 'looking' || mode === 'specimen' || mode === 'reflection') return;
+  if (!renderer || (mode !== 'asking' && mode !== 'growing')) return;
   const t = nowTarget();
   const away = Math.abs(cam.ty - t.y) > AWAY_THRESHOLD || Math.abs(cam.tz - 1) > 0.05;
   ui.setReturnVisible(cam.free && away);
@@ -501,7 +659,7 @@ window.addEventListener('resize', () => {
   if (!renderer) return;
   renderer.resize();
   ui.measurePanel();
-  if (mode === 'looking') fitWholePlant();
+  if (mode === 'restyling') fitWholePlant(ui.restyleHeight());
 });
 
 // ?era=42 pins one era open, for looking at it. The table itself lives in
@@ -544,6 +702,12 @@ function frame(now) {
   // black rather than broken. Three separate faults hid behind that. Now the
   // first one says so, with a stack, and stops.
   try {
+    // nothing of the plant shows behind these, or it is not ready to be shown
+    if (mode === 'choosing' || mode === 'gallery' || mode === 'entry' || bringing) {
+      last = now;
+      requestAnimationFrame(frame);
+      return;
+    }
     const resting = idle(now);
     // resting frames come further apart on purpose; that is not the machine
     // being slow, and the renderer must not turn its resolution down for it
@@ -639,7 +803,6 @@ window.flower = {
   get target() { return renderer ? [renderer.pw, renderer.ph] : null; },
   get canvas() { const c = renderer?.canvas || canvas; return [c.width, c.height]; },
   get look() { return look.id; },
-  setLook: (id) => useLook(id),
   /** Answer the prompt on the screen, as a tap would (for recordings and checks). */
   answer: (response) => handleAnswer(response),
   get cam() { return { x: cam.x, y: cam.y, zoom: cam.zoom, free: cam.free }; },
@@ -737,31 +900,20 @@ function draw(now) {
 
 // ------------------------------------------------------------------- store --
 
+const TOUCHED_KEY = 'flower.touched.v1';
 function save() {
-  if (SANDBOX || !engine || engine.finished) return;
+  if (SANDBOX || !engine) return;
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(engine.toJSON())); } catch { /* full or blocked */ }
+  saveTouched();
+}
+/** When a hand was last on it, so a page closed on a plant knows how long ago that was. */
+function saveTouched() {
+  if (SANDBOX || !engine || mode === 'choosing') return;
+  try { localStorage.setItem(TOUCHED_KEY, String(touched)); } catch { /* full or blocked */ }
 }
 function clearSave() {
   if (SANDBOX) return;
-  try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
-}
-function saveToArchive(e, stats) {
-  if (SANDBOX) return;
-  try {
-    const list = JSON.parse(localStorage.getItem(ARCHIVE_KEY) || '[]');
-    list.push({
-      at: Date.now(),
-      name: e.archive?.name,
-      reflection: e.archive?.reflection,
-      seed: e.seed,
-      stats: {
-        age: stats.age, height: Math.round(stats.height), length: Math.round(stats.length),
-        spread: Math.round(stats.spread), condition: stats.condition, ending: stats.ending,
-        materials: stats.materialNames, environments: stats.environmentNames,
-      },
-    });
-    localStorage.setItem(ARCHIVE_KEY, JSON.stringify(list.slice(-60)));
-  } catch { /* ignore */ }
+  try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(TOUCHED_KEY); } catch { /* ignore */ }
 }
 
 function loadSaved() {
@@ -792,16 +944,53 @@ function loadSaved() {
  */
 async function boot() {
   try {
-    await useLook(look.id, true);
+    await useLook(engine.look, true);
   } catch (err) {
     reportFailure(err);
     return;
   }
-  canvas.classList.remove('warming');
-  snapCameraToNow(true);
   requestAnimationFrame(frame);
   warnIfSoftware();
 }
+
+/**
+ * Show the engine's plant in the engine's style. The first time, that builds
+ * the first renderer; after that the old picture is hidden until the new style
+ * has something to show.
+ */
+let bringing = 0;
+let started = false;
+async function bringUp() {
+  const turn = ++bringings;
+  bringing = turn;
+  document.body.classList.add('warming');
+  await painted();
+  if (turn !== bringings) return;
+  if (!started) { started = true; await boot(); }
+  if (!renderer) return;
+  if (look.id !== engine.look) {
+    try { await useLook(engine.look); } catch (err) { reportFailure(err); return; }
+  }
+  if (turn !== bringings) return;
+  renderer.invalidate();
+  bringing = 0;
+  if (mode === 'restyling') { fitWholePlant(ui.restyleHeight()); settleCamera(); } else snapCameraToNow(true);
+  document.body.classList.remove('warming');
+}
+let bringings = 0;
+
+/**
+ * Two frames if the page is being painted, a timer if it is not.
+ *
+ * requestAnimationFrame does not fire in a hidden or offscreen frame, so a
+ * page that nobody is looking at never got as far as building its renderer: it
+ * sat with the prompt up and no plant behind it, indefinitely. Waiting for a
+ * frame is an optimisation, not a requirement, and it needs a way out.
+ */
+const painted = () => new Promise((go) => {
+  requestAnimationFrame(() => requestAnimationFrame(go));
+  setTimeout(go, 250);
+});
 
 /** The chip a WebGL context is really drawn on, as the driver names it. */
 function chipOf(gl) {
@@ -899,7 +1088,7 @@ function stageFor(kind) {
 let switching = 0;
 async function useLook(id, first = false) {
   const next = LOOK_BY_ID[id];
-  if (!next || (!first && next === look)) return look;
+  if (!next || (renderer && next === look)) return look;
   const turn = ++switching;
   const kind = next.renderer;
   if (first) mark('boot');
@@ -938,68 +1127,9 @@ async function useLook(id, first = false) {
   renderer.setLook?.(next);
   renderer.invalidate();
   look = next;
-  picker?.show(look);
-  if (!first) {
-    if (!cam.free) snapCameraToNow(true);
-    if (!SANDBOX) {
-      try {
-        const kept = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null') || {};
-        kept[PAGE_LOOK] = look.id;
-        localStorage.setItem(LOOK_KEY, JSON.stringify(kept));
-      } catch { /* full or blocked: the look still holds for this visit */ }
-    }
-  }
+  if (!first && !cam.free && !bringing) snapCameraToNow(true);
   return look;
 }
-
-/**
- * The one control a look needs: what the picture is drawn in now, and the
- * others. Built here rather than in the page so both pages get it.
- */
-const picker = (() => {
-  const overlay = document.getElementById('overlay');
-  if (!overlay) return null;
-  const wrap = document.createElement('div');
-  wrap.className = 'looks';
-  const button = document.createElement('button');
-  button.className = 'chip';
-  button.type = 'button';
-  button.setAttribute('aria-haspopup', 'listbox');
-  button.setAttribute('aria-expanded', 'false');
-  const list = document.createElement('div');
-  list.className = 'looks-list';
-  list.setAttribute('role', 'listbox');
-  list.hidden = true;
-  const open = (on) => { list.hidden = !on; button.setAttribute('aria-expanded', String(on)); };
-  const items = LOOKS.map((l) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.setAttribute('role', 'option');
-    b.textContent = l.name;
-    b.addEventListener('click', async () => {
-      open(false);
-      try {
-        await useLook(l.id);
-      } catch (err) {
-        console.error('[flower] look could not start', err);
-        ui.showNote(`${l.name} cannot be drawn on this machine.`);
-      }
-    });
-    list.append(b);
-    return b;
-  });
-  button.addEventListener('click', () => open(list.hidden));
-  document.addEventListener('pointerdown', (e) => { if (!wrap.contains(e.target)) open(false); });
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') open(false); });
-  wrap.append(button, list);
-  overlay.prepend(wrap);
-  const show = (l) => {
-    button.textContent = l.name;
-    items.forEach((b, i) => b.setAttribute('aria-selected', String(LOOKS[i] === l)));
-  };
-  show(look);
-  return { show };
-})();
 
 // The question first, then the plant.
 //
@@ -1008,35 +1138,25 @@ const picker = (() => {
 // almost immediately and the organism appears behind it once the driver is
 // done. Ordering it the other way meant the page sat blank for the whole
 // compile with nothing on it to read.
-canvas.classList.add('warming');
 startGame();
 
-// Two frames if the page is being painted, a timer if it is not.
-//
-// requestAnimationFrame does not fire in a hidden or offscreen frame, so a
-// page that nobody is looking at never got as far as building its renderer —
-// it sat with the prompt up and no plant behind it, indefinitely. Waiting for
-// a frame is an optimisation, not a requirement, and it needs a way out.
-let booted = false;
-const bootOnce = () => { if (!booted) { booted = true; boot(); } };
-requestAnimationFrame(() => requestAnimationFrame(bootOnce));
-setTimeout(bootOnce, 250);
-
 function startGame() {
-const restored = loadSaved();
-if (restored) {
-  engine = restored;
-  if (!engine.prompt && !engine.finished) engine.nextPrompt();
-  if (engine.finished) enterEnding();
-  else {
-    ui.showPrompt(engine.prompt);
-    ui.setFinishVisible(engine.canFinish());
+  const restored = loadSaved();
+  if (!restored) {
+    if (LOOK_PIN) begin(LOOK_PIN);
+    else newPlayer();
+    return;
   }
-} else {
-  engine = new Engine(String(Date.now()) + ':' + Math.floor(Math.random() * 1e9));
-  engine.start();
-  ui.showPrompt(engine.prompt);
-  ui.setFinishVisible(engine.canFinish());
-  save();
+  engine = restored;
+  if (!LOOK_BY_ID[engine.look]) engine.look = lookBefore();
+  if (LOOK_PIN) engine.look = LOOK_PIN;
+  const at = Number(localStorage.getItem(TOUCHED_KEY)) || Date.now();
+  if (!engine.finished && abandoned(at, Date.now(), IDLE)) { leaveBehind(); return; }
+  carryOn();
 }
+
+// Everything the game is made of kept on this machine, so it runs with the
+// network gone (sw.js). Not while developing with ?sandbox.
+if (!SANDBOX && 'serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register(new URL('../sw.js', import.meta.url)).catch(() => {});
 }

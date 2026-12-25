@@ -1232,9 +1232,9 @@ async function overlayChecks() {
     return el ? win.getComputedStyle(el).display !== 'none' : false;
   };
 
-  const wrongly = ['ending', 'reflection', 'specimen', 'inspector', 'note', 'return-now', 'spec-back'].filter(shown);
+  const wrongly = ['choose', 'ending', 'reflection', 'restyle', 'gallery', 'entry', 'inspector', 'note', 'return-now'].filter(shown);
   add('nothing overlays a fresh game but the prompt',
-    wrongly.length ? `these are on screen at step 0: ${wrongly.join(', ')}` : null, '7 overlays checked');
+    wrongly.length ? `these are on screen at step 0: ${wrongly.join(', ')}` : null, '9 overlays checked');
 
   add('the prompt panel is actually visible',
     shown('prompt-panel') ? null : 'the prompt panel is not being displayed',

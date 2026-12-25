@@ -30,40 +30,67 @@
     <div class="insp-answer"></div>
   </aside>
 
+  <section id="choose" class="curtain" hidden>
+    <div class="curtain-inner broad">
+      <h1 class="ending-line">How should it be drawn?</h1>
+      <p class="quiet">It stays this way until the plant is finished.</p>
+      <div id="choose-list" class="styles"></div>
+      <button id="choose-gallery" class="chip" hidden>the gallery</button>
+    </div>
+  </section>
+
   <section id="ending" class="curtain" hidden>
     <div class="curtain-inner">
       <p id="ending-line" class="ending-line"></p>
+      <p id="ending-inherited" class="ending-line inherited" hidden></p>
       <button id="ending-go" class="chip solid">continue</button>
     </div>
   </section>
 
   <section id="reflection" class="curtain" hidden>
     <div class="curtain-inner wide">
+      <p id="summary" class="summary"></p>
       <label class="field">
-        <span>Give it a name.</span>
-        <input id="plant-name" type="text" maxlength="60" autocomplete="off" placeholder="&#8230;">
+        <span>Its name. Change it if you like.</span>
+        <input id="plant-name" type="text" maxlength="60" autocomplete="off" dir="auto">
       </label>
       <label class="field">
-        <span>Say what you like about how it went. This is not read by anything.</span>
-        <textarea id="plant-reflection" rows="6" maxlength="2000" placeholder="&#8230;"></textarea>
+        <span id="last-question" class="last-question"></span>
+        <textarea id="plant-reflection" rows="5" maxlength="2000" dir="auto"></textarea>
+        <span>You can leave this empty. If you write something, it will be shown in the gallery with the plant.</span>
       </label>
-      <button id="seal" class="chip solid">seal the specimen</button>
+      <button id="seal" class="chip solid">continue</button>
     </div>
   </section>
 
-  <section id="specimen" class="curtain" hidden>
-    <div class="curtain-inner wide specimen-card">
-      <h1 id="spec-name"></h1>
-      <dl id="spec-facts"></dl>
-      <p id="spec-reflection"></p>
-      <div class="specimen-actions">
-        <button id="spec-look" class="chip">look at it</button>
-        <button id="spec-new" class="chip solid">begin another</button>
+  <section id="restyle" class="restyle" hidden>
+    <p>You can change how it is drawn, this once. In the gallery it stays as you leave it.</p>
+    <div id="restyle-list" class="style-row" role="group" aria-label="Style"></div>
+    <button id="restyle-keep" class="chip solid">hang it in the gallery</button>
+  </section>
+
+  <section id="gallery" class="curtain" hidden>
+    <div class="curtain-inner broad">
+      <h1 class="ending-line">The gallery</h1>
+      <div id="gallery-list" class="hung"></div>
+      <button id="gallery-close" class="chip solid">back</button>
+    </div>
+  </section>
+
+  <section id="entry" class="curtain" hidden>
+    <article class="entry">
+      <img id="entry-image" alt="">
+      <div class="entry-words">
+        <h1 id="entry-name" dir="auto"></h1>
+        <p id="entry-summary" class="summary"></p>
+        <blockquote id="entry-reflection" dir="auto"></blockquote>
+        <div class="entry-actions">
+          <button id="entry-gallery" class="chip">the gallery</button>
+          <button id="entry-new" class="chip solid">begin another</button>
+        </div>
       </div>
-    </div>
+    </article>
   </section>
-
-  <button id="spec-back" class="chip" hidden>&#8592; the specimen card</button>
 </div>
 
 <!--

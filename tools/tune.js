@@ -74,5 +74,5 @@ for (const name of Object.keys(PLAYERS)) {
     mean(g('spread')).toFixed(0).padStart(8)
   );
 }
-console.log(`\n  current thresholds: K_OVERLOAD=${TUNING.K_OVERLOAD} K_TOPPLE=${TUNING.K_TOPPLE} K_CHURN=${TUNING.K_CHURN}`);
+console.log(`\n  current thresholds: K_OVERLOAD=${TUNING.K_OVERLOAD} K_TOPPLE=${TUNING.K_TOPPLE}`);
 console.log('  place each threshold above the considered players and below the careless ones.\n');

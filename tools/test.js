@@ -1,6 +1,6 @@
 // Assertions about the rules, not the rendering.
 //
-//   node tools/test.js
+//   node tools/test.js [part/parts]     (1/4, 2/4 ... to run it in pieces at once)
 //
 // The visual half lives in tools/selftest.html.
 
@@ -9,7 +9,11 @@ import { makeRng } from '../src/rng.js';
 import { ValueState, VALUE_KEYS, resolveEffects } from '../src/values.js';
 import { PROMPTS, SEASONS, ROOTS_TURNS, seasonAt } from '../src/prompts.js';
 import { cultivarName, WORDS, GENERA } from '../src/names.js';
-import { TUNING } from '../src/vitality.js';
+import { journeySummary } from '../src/journey.js';
+import { leaveSeed, takeSeed, abandoned, entryFor, IDLE_MS } from '../src/store.js';
+import { offlineFiles, listedIn } from './offline.js';
+import { playCourse, WAY } from './course.js';
+import { TUNING, createVitality, stepVitality } from '../src/vitality.js';
 import { MATERIALS } from '../src/materials.js';
 import { wordsOf, LOOKS, LOOK_BY_ID } from '../src/looks.js';
 import { buildPlant, buildBackdrop, PLACES, setDisplacement, setStyle, STEM_DRAWN } from '../src/gl/scene.js';
@@ -25,7 +29,11 @@ import vm from 'vm';
 let passed = 0;
 const failures = [];
 
+const [PART, PARTS] = (process.argv[2] || '1/1').split('/').map(Number);
+let nth = 0;
+
 function check(name, fn) {
+  if (nth++ % PARTS !== PART - 1) return;
   try {
     const problem = fn();
     if (problem) failures.push(`${name}: ${problem}`);
@@ -173,7 +181,7 @@ check('death always takes at least ten answers', () => {
   let soonest = Infinity;
   for (let s = 0; s < 60; s++) {
     const e = playGame('k' + s, 'kg' + s, alwaysLast, 40);
-    if (e.ending === 'natural') soonest = Math.min(soonest, e.history.length);
+    if (e.ending === 'death') soonest = Math.min(soonest, e.history.length);
   }
   if (soonest === Infinity) return null; // nothing died in this sample, checked elsewhere
   return soonest < 10 ? `a plant died after ${soonest} answers` : null;
@@ -184,11 +192,11 @@ check('a plant can die, and considered play usually does not', () => {
   let considered = 0;
   const RUNS = 40;
   for (let s = 0; s < RUNS; s++) {
-    if (playGame('c' + s, 'cg' + s, alwaysLast, 26).ending === 'natural') careless++;
+    if (playGame('c' + s, 'cg' + s, alwaysLast, 26).ending === 'death') careless++;
     const mid = (p) => (p.type === 'binary' || p.type === 'quad'
       ? { index: p.type === 'binary' ? s % 2 : 1 + (s % 2) }
       : { t: 0.45 + (s % 3) * 0.03 });
-    if (playGame('m' + s, 'mg' + s, mid, 26).ending === 'natural') considered++;
+    if (playGame('m' + s, 'mg' + s, mid, 26).ending === 'death') considered++;
   }
   if (careless === 0) return 'no careless run ever died';
   if (considered / RUNS > 0.35) return `considered play died ${considered}/${RUNS} of the time`;
@@ -240,6 +248,150 @@ check('vitality can recover once the strain stops', () => {
     return `only ${recovered} of ${strainedRuns} strained plants recovered (${(rate * 100).toFixed(0)}%, e.g. ${worstCase})`;
   }
   return null;
+});
+
+// ------------------------------------------- changing direction, and back --
+
+const against = Object.fromEntries(Object.entries(WAY).map(([k, v]) => [k, -v * 0.1]));
+const along = Object.fromEntries(Object.entries(WAY).map(([k, v]) => [k, v * 0.1]));
+
+check('one change of direction unsettles a plant and leaves no mark on its health', () => {
+  // the structure held still, so only the change of direction is being measured
+  const still = { mass: 1, strength: 1, comX: 0, baseWidth: 10, tipCount: 1 };
+  const vs = new ValueState();
+  const vit = createVitality();
+  const turn = (e) => { vs.apply(e); stepVitality(vit, still, vs.derived()); };
+  for (let i = 0; i < 3; i++) turn(along);
+  if (vit.vitality !== 1) return `not sound to begin with: ${vit.vitality}`;
+  turn(against);
+  if (!vs.derived().turned) return 'the change was not noticed';
+  if (vit.vitality > 0.97) return 'the change cost nothing at all';
+  if (vit.stress !== 0) return 'the change became lasting stress';
+  for (let i = 0; i < 5; i++) turn(against);
+  if (vit.vitality < 0.995) return `five answers later it was still at ${vit.vitality.toFixed(3)}`;
+  return vs.course.turns.length === 1 ? null : `counted ${vs.course.turns.length} changes`;
+});
+
+check('going back and forth wears a plant down more than changing once', () => {
+  let osc = 0, once = 0;
+  for (let s = 0; s < 16; s++) {
+    osc += playCourse('oscillating', s).vit.vitality;
+    once += playCourse('one turn', s).vit.vitality;
+  }
+  return osc < once - 16 * 0.1 ? null : `back and forth ${(osc / 16).toFixed(2)}, once ${(once / 16).toFixed(2)}`;
+});
+
+check('a change of direction is a corner in the stem, and nothing already grown moves', () => {
+  // (stems thicken with age and buds open; where they are is what must hold)
+  const places = (x) => [x.segments.map((g) => g.points.map((p) => [p.x, p.y])), x.nodes.filter((n) => n.size > 5).map((n) => [n.x, n.y])];
+  let seen = 0;
+  for (let s = 0; s < 12; s++) {
+    let before = null;
+    let bad = null;
+    playCourse('one turn', s, 16, (e) => {
+      const secs = e.plant.sections;
+      const old = JSON.stringify(secs.slice(0, -1).map(places));
+      const last = secs[secs.length - 1];
+      if (last.turned && before) {
+        seen++;
+        const pts = last.segments[0]?.points || [];
+        if (pts.length > 1 && pts[1].dir === before.dir) bad = `seed ${s}: no corner at step ${last.step}`;
+      }
+      const at = secs.at(-1).segments.at(-1)?.points.at(-1);
+      if (before && before.all !== old) bad = bad || `seed ${s}: older growth moved`;
+      before = { dir: at?.dir, all: JSON.stringify(secs.map(places)) };
+    });
+    if (bad) return bad;
+  }
+  return seen >= 8 ? null : `only ${seen} changes seen`;
+});
+
+// ------------------------------------------------------ seeds and summaries --
+
+const fakeStorage = () => {
+  const m = new Map();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+};
+
+check('an unfinished plant leaves a seed the next one starts from, with no answers in it', () => {
+  for (let s = 0; s < 30; s++) {
+    const a = playGame('sd' + s, 'sdg' + s, s % 2 ? alwaysFirst : alwaysLast, 1 + (s % 7));
+    const store = fakeStorage();
+    leaveSeed(a.toSeed(), store);
+    const raw = store.getItem('flower.seed.v1');
+    for (const h of a.history) {
+      if (raw.includes(h.promptId) || raw.includes(PROMPTS.find((p) => p.id === h.promptId).text)) return 'the seed says what was asked';
+    }
+    if (/responseLabel|values|history/.test(raw)) return 'the seed carries answers';
+    const left = takeSeed(store);
+    if (takeSeed(store)) return 'the seed could be taken twice';
+    if (left.name !== cultivarName(a).text) return `named ${left.name}`;
+    const b = new Engine('heir' + s, 'heirg' + s);
+    b.start(left);
+    if (b.prompt.id !== a.prompt.id) return 'the next player got another question';
+    if (JSON.stringify(b.plant.sections[0].segments) !== JSON.stringify(a.plant.sections.slice(0, 2).flatMap((x) => x.segments))) {
+      return 'the next plant did not begin with the last one\'s growth';
+    }
+    for (let i = 0; i < 12 && !b.finished; i++) if (!b.answer(alwaysFirst(b.prompt))) return 'could not go on from a seed';
+    const parts = left.segment.nodes.filter((n) => n.size > 5).length;
+    if (b.plant.sections[0].nodes.length < parts) return 'the parts it was handed withered';
+    if (b.history.length < 5) return `a plant from a seed ended after ${b.history.length} answers`;
+    // and handed on again it is the same first growth, not a longer one
+    if (!b.finished && b.toSeed().segment.segments.length !== left.segment.segments.length) return 'the seed grows as it is handed on';
+    const c = Engine.fromJSON(JSON.parse(JSON.stringify(b.toJSON())));
+    if (c.inherited?.promptId !== a.prompt.id) return 'a saved game forgot it was inherited';
+  }
+  return null;
+});
+
+check('a finished plant leaves no seed, and there are only two endings', () => {
+  const v = playGame('fin', 'fing', alwaysFirst, 6);
+  v.finish();
+  if (v.toSeed()) return 'a finished plant left a seed';
+  const old = v.toJSON();
+  for (const was of ['natural', 'grounded']) {
+    if (Engine.fromJSON({ ...JSON.parse(JSON.stringify(old)), ending: was }).ending !== 'death') return `an old '${was}' ending was kept`;
+  }
+  const now = Date.now();
+  if (abandoned(now - IDLE_MS + 1000, now) || !abandoned(now - IDLE_MS, now)) return 'the idle limit is off';
+  return null;
+});
+
+check('every ending gets a summary, and it says only what happened', () => {
+  let died = 0;
+  for (let s = 0; s < 40; s++) {
+    const e = playCourse(s % 2 ? 'random' : 'oscillating', s, s % 2 ? 4 + s : 60);
+    if (!e.finished) e.finish();
+    if (e.ending === 'death') died++;
+    const text = journeySummary(e);
+    if (text !== journeySummary(Engine.fromJSON(JSON.parse(JSON.stringify(e.toJSON()))))) return 'not the same twice';
+    if (/undefined|NaN|null|\[object/.test(text)) return text;
+    if (!text.includes(PROMPTS.find((p) => p.id === e.history[0].promptId).text)) return 'does not start where the game did';
+    if ((e.ending === 'death') !== text.includes('it died')) return `a ${e.ending} was told as something else`;
+    e.archive = { name: 'x', summary: text, reflection: '' };
+    if ('reflection' in entryFor(e, null)) return 'an empty reflection was kept as one';
+  }
+  return died ? null : 'nothing died, so that ending is untested';
+});
+
+check('the style is no part of the plant', () => {
+  const a = playGame('st', 'stg', alwaysFirst, 9);
+  const b = Engine.fromJSON(JSON.parse(JSON.stringify(a.toJSON())));
+  a.look = 'riso'; b.look = 'oil';
+  a.answer(alwaysLast(a.prompt)); a.finish();
+  const was = JSON.stringify([a.plant, a.values, a.history, cultivarName(a).text, journeySummary(a), a.ending]);
+  a.look = 'clay';
+  if (was !== JSON.stringify([a.plant, a.values, a.history, cultivarName(a).text, journeySummary(a), a.ending])) return 'changing it changed the plant';
+  if (LOOKS.length !== 12) return `${LOOKS.length} styles`;
+  for (const l of LOOKS) if (!readFileSync(new URL(`../assets/looks/${l.id}.jpg`, import.meta.url)).length) return `no picture of ${l.id}`;
+  return null;
+});
+
+check('sw.js keeps every file the game needs offline', () => {
+  const kept = listedIn(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'));
+  const need = offlineFiles();
+  const missing = need.filter((f) => !kept.includes(f));
+  return missing.length || kept.length !== need.length ? `run node tools/offline.js (missing ${missing.join(', ') || 'none'})` : null;
 });
 
 // ----------------------------------------------------------------- values --
@@ -788,7 +940,7 @@ check('nothing grows through the floor, and reaching it ends the life', () => {
     if (e.plant.grounded) {
       grounded++;
       if (!e.finished) keptAsking = `seed ${s} touched down and was still asking questions`;
-      else if (e.ending !== 'grounded') keptAsking = `seed ${s} ended as '${e.ending}'`;
+      else if (e.ending !== 'death') keptAsking = `seed ${s} ended as '${e.ending}'`;
     }
   }
   if (below) return below;
@@ -940,7 +1092,7 @@ check('finishing is not offered before the plant is anything', () => {
 check('a dead plant stops asking questions', () => {
   for (let s = 0; s < 40; s++) {
     const e = playGame('dd' + s, 'ddg' + s, alwaysLast, 40);
-    if (e.ending === 'natural') {
+    if (e.ending === 'death') {
       if (e.prompt) return 'a dead plant was still asking';
       if (!e.finished) return 'a dead plant was not marked finished';
       if (e.answer({ index: 0 }) !== null) return 'a dead plant accepted an answer';

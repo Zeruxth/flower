@@ -8,8 +8,13 @@
 //   overload  - more mass than the base laid down early can carry
 //   topple    - that mass hanging out to one side
 //   sprawl    - too many growing tips for the structure supporting them
-//   churn     - the internal state changing violently, turn after turn
+//   oscillation - changing direction again and again, with no time to adapt
 //   fixation  - one value held at an extreme for a long time
+//
+// A change of direction is not in that list. It unsettles the plant: `sway`
+// comes off its vitality for a few answers and is given back whole as the
+// answers keep to the new way. It never becomes stress, so on its own it leaves
+// nothing behind and can never be what a plant dies of.
 //
 // The player is never shown any of this. They see the plant.
 
@@ -25,14 +30,15 @@ export const TUNING = {
   // printed by `node tools/tune.js`, not by feel.
   K_OVERLOAD: 6.2,     // mass carried per unit of base strength
   K_TOPPLE: 5.5,       // centre of mass offset per unit of base width (lower since growth climbs: a lean is rarer, and still costs)
-  K_CHURN: 0.50,       // volatility above which constant reversal costs something
+  SWAY: 0.10,          // the most a change of direction takes off, for a while
+  ADAPT: 1.6,          // healing while the answers keep to a new direction
   ENABLED: true,       // tools/tune.js turns this off to see structure alone
 };
 
 export const CONDITIONS = ['healthy', 'strained', 'wilting', 'failing', 'dead'];
 
 export function createVitality() {
-  return { stress: 0, vitality: 1, condition: 'healthy', zeroTurns: 0, lastInputs: null, dead: false };
+  return { stress: 0, sway: 0, vitality: 1, condition: 'healthy', zeroTurns: 0, lastInputs: null, dead: false };
 }
 
 export function conditionFor(vitality, dead) {
@@ -67,18 +73,17 @@ export function stepVitality(vit, struct, derived) {
   const sustainable = 1.2 + struct.baseWidth * 0.13;
   const sprawl = clamp01((struct.tipCount - sustainable) / 4.5);
 
-  // Reversal separates "answering against yourself" from merely moving a lot.
-  const churn = ramp(derived.volatility * 0.55 + derived.reversal * 0.75, T.K_CHURN);
+  const oscillation = derived.oscillation;
   const fixation = clamp01((derived.heldAtEdge - 2) / 8) * derived.extremity;
 
   const load =
     overload * 0.40 +
     topple * 0.34 +
     sprawl * 0.16 +
-    churn * 0.34 +
+    oscillation * 0.62 +
     fixation * 0.20;
 
-  const inputs = { overload, topple, sprawl, churn, fixation, load };
+  const inputs = { overload, topple, sprawl, oscillation, fixation, load };
   if (!T.ENABLED) { vit.lastInputs = inputs; return inputs; }
 
   // Damage and healing both apply every turn, so there is an equilibrium load
@@ -86,11 +91,13 @@ export function stepVitality(vit, struct, derived) {
   // which meant a plant that had reduced its strain but not eliminated it could
   // never get better, however long the player spent putting it right.
   const damage = Math.min(T.MAX_DAMAGE, load * T.MAX_DAMAGE * 1.35);
-  const heal = T.RECOVERY * clamp01(1 - load / T.HEAL_CEILING);
+  const heal = T.RECOVERY * (derived.adapting ? T.ADAPT : 1) * clamp01(1 - load / T.HEAL_CEILING);
   vit.stress = clamp01(vit.stress + damage - heal);
 
-  vit.vitality = clamp01(1 - vit.stress);
-  if (vit.vitality <= 0.02) vit.zeroTurns++;
+  vit.sway = T.SWAY * derived.unsettled;
+  // (the cap holds for the two together: no answer costs more than MAX_DAMAGE)
+  vit.vitality = clamp01(Math.max(vit.vitality - T.MAX_DAMAGE, 1 - vit.stress - vit.sway));
+  if (vit.stress >= 0.98) vit.zeroTurns++;
   else vit.zeroTurns = 0;
   if (vit.zeroTurns >= T.DEATH_GRACE) vit.dead = true;
 

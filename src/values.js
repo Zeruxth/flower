@@ -25,6 +25,27 @@ const GAIN = 2.0;    // authored effect units -> accumulator units
 const DRIFT = 0.05;  // fraction of the accumulator released each turn (~13 turn half-life)
 const RECENT = 4;
 
+// The course: which way the answers have been going, all six values at once.
+// An answer that points well against it is a change of direction. One is
+// allowed, and costs only a spell of being unsettled; answers that then follow
+// the new way settle it. Turning over and over inside a few answers is
+// oscillation, and that is what wears a plant down (vitality.js).
+export const COURSE = {
+  AGAINST: -0.2,   // cosine to the course below which an answer is a turn
+  WITH: 0.15,       // and above which it is going the same way
+  ESTABLISHED: 0.05, // a course fainter than this cannot be turned against
+  WINDOW: 7,        // answers within which turns add up to oscillation
+  FREE_TURNS: 2,    // turns in that window that count for nothing
+};
+
+const lengthOf = (o) => Math.sqrt(VALUE_KEYS.reduce((n, k) => n + (o[k] || 0) ** 2, 0));
+const newCourse = () => ({
+  heading: Object.fromEntries(VALUE_KEYS.map((k) => [k, 0])),
+  unsettled: 0,   // 0..1, just turned to settled again
+  settling: 0,    // answers in a row along the new way since the last turn
+  turns: [],      // every change of direction: { answer, align }
+});
+
 const toZ = (v) => { const u = clamp((v - 0.5) * 2, -0.9995, 0.9995); return u / (1 - Math.abs(u)); };
 const fromZ = (z) => 0.5 + (z / (1 + Math.abs(z))) / 2;
 
@@ -38,6 +59,7 @@ export class ValueState {
     for (const k of VALUE_KEYS) this.momentum[k] = 0;
     this.log = [{ ...this.values }];
     this.deltaLog = []; // { applied, requested }
+    this.course = newCourse();
   }
 
   static fromJSON(data) {
@@ -47,11 +69,12 @@ export class ValueState {
     vs.momentum = { ...data.momentum };
     vs.log = data.log.map((v) => ({ ...v }));
     vs.deltaLog = data.deltaLog.map((d) => ({ applied: { ...d.applied }, requested: { ...d.requested } }));
+    if (data.course) vs.course = JSON.parse(JSON.stringify(data.course));
     return vs;
   }
 
   toJSON() {
-    return { z: this.z, momentum: this.momentum, log: this.log, deltaLog: this.deltaLog };
+    return { z: this.z, momentum: this.momentum, log: this.log, deltaLog: this.deltaLog, course: this.course };
   }
 
   _sync() { for (const k of VALUE_KEYS) this.values[k] = fromZ(this.z[k]); }
@@ -73,7 +96,32 @@ export class ValueState {
     }
     this.deltaLog.push({ applied, requested });
     this.log.push({ ...this.values });
+    this._steer(requested);
     return applied;
+  }
+
+  /** Read this answer against the way the last ones were going. */
+  _steer(requested) {
+    const c = this.course;
+    const had = lengthOf(c.heading);
+    const push = lengthOf(requested);
+    if (push < 1e-6) return;
+    let align = 0;
+    if (had > 0) for (const k of VALUE_KEYS) align += (requested[k] * c.heading[k]) / (had * push);
+    const turned = had >= COURSE.ESTABLISHED && align < COURSE.AGAINST;
+    if (turned) {
+      c.turns.push({ answer: this.deltaLog.length, align });
+      c.unsettled = Math.min(1, c.unsettled + 0.6);
+      c.settling = 0;
+    } else if (align > COURSE.WITH) {
+      c.unsettled *= 0.5;
+      c.settling++;
+    } else {
+      c.unsettled *= 0.8;
+    }
+    // A turn is taken at its word: the new way is the course from here on.
+    const k0 = turned ? 0.8 : 0.35;
+    for (const k of VALUE_KEYS) c.heading[k] = lerp(c.heading[k], requested[k], k0);
   }
 
   /** Second-order read of the value history. This is where character comes from. */
@@ -121,6 +169,14 @@ export class ValueState {
       held++;
     }
 
+    // A change of direction starts the count again: what was held before it is
+    // not what is being held now.
+    const { turns, unsettled, settling } = this.course;
+    const answers = this.deltaLog.length;
+    const lastTurn = turns.length ? turns[turns.length - 1].answer : 0;
+    if (lastTurn) held = Math.min(held, answers - lastTurn);
+    const inWindow = turns.filter((t) => t.answer > answers - COURSE.WINDOW).length;
+
     let dominant = VALUE_KEYS[0];
     for (const k of VALUE_KEYS) {
       if (Math.abs(v[k] - 0.5) > Math.abs(v[dominant] - 0.5)) dominant = k;
@@ -130,6 +186,10 @@ export class ValueState {
       volatility,
       pressure,
       reversal,
+      turned: lastTurn > 0 && lastTurn === answers,
+      unsettled,
+      oscillation: clamp01((inWindow - COURSE.FREE_TURNS) / 3),
+      adapting: lastTurn > 0 && settling >= 2,
       extremity,
       heldAtEdge: held,
       dominant,
