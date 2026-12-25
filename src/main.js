@@ -233,7 +233,14 @@ function nowTarget() {
   // player got a screen of empty backdrop. Taking in the recent growth as a
   // whole keeps something worth looking at in shot.
   const secs = engine.plant.sections;
-  const recent = secs.slice(Math.max(0, secs.length - 3));
+  let recent = secs.slice(Math.max(0, secs.length - 3));
+  // A look that cannot pull back frames as many of them as fit, down to the
+  // newest alone: the growth is always in shot, centred, never past the edge.
+  if (renderer?.fixedZoom) {
+    const fits = (ss) => Math.max(...ss.map((x) => x.bounds.maxY)) - Math.min(...ss.map((x) => x.bounds.minY))
+      <= (ui.panelTop ?? renderer.h * 0.72) * 0.82;
+    while (recent.length > 1 && !fits(recent)) recent = recent.slice(1);
+  }
   let minY = Infinity;
   let maxY = -Infinity;
   let sx = 0;
