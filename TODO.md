@@ -29,6 +29,13 @@ Kept by hand; last checked against `main` on 2026-12-25.
   (`flower.archive.v1`, last 60) but nothing shows them. Needs a decision on
   whether the game gets a page that lists them.
 
+## Design
+The design is not closed. The screens and a screenshot of every look are in
+Figma, to be redesigned there: https://www.figma.com/design/K9tBjmem98OwQ8pLp6836n
+(page "UI screens (editable)": nine screens as live text and layers over the
+game world; page "Looks (reference screenshots)": the twelve looks, one plant).
+Nothing in the code follows the Figma file yet.
+
 ## Not planned
 - Sound.
 
