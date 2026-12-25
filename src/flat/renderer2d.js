@@ -200,7 +200,7 @@ export class Renderer2D {
   ensureWorld() {
     const kind = this.worldKind ?? 0;
     if (!this.world || this.world.kind !== kind) {
-      this.world = new World(kind);
+      this.world = new World(kind, this.toonOf || null);
       this.moving = new Moving(this.world);
     }
     this.world.setNight(this.nightness ?? 0);
@@ -465,14 +465,23 @@ export class Renderer2D {
     const w = this.world;
     const t = w.toon;
     const n = this.nightness ?? 0;
-    const [day, dusk, night] = t.sky.map(linear);
-    const sky = n < 0.45 ? mix(day, dusk, n / 0.45) : mix(dusk, night, Math.min(1, (n - 0.45) / 0.4));
-    v.screen(ctx);
-    ctx.fillStyle = css(sky);
-    ctx.fillRect(0, 0, v.W, v.H);
-    for (const it of w.items) if (it.sky) it.draw(ctx, v);
+    const at = (ramp) => {
+      const [day, dusk, night] = ramp.map(linear);
+      return n < 0.45 ? mix(day, dusk, n / 0.45) : mix(dusk, night, Math.min(1, (n - 0.45) / 0.4));
+    };
+    const sky = at(t.sky);
     const place = w.place;
     const horizon = v.H / 2 - v.tilt;
+    v.screen(ctx);
+    if (t.skyLow) {
+      // (a sky deeper overhead and paler down at the horizon, as a real one is)
+      const g = ctx.createLinearGradient(0, Math.min(0, horizon - v.H), 0, Math.max(1, horizon));
+      g.addColorStop(0, css(sky));
+      g.addColorStop(1, css(at(t.skyLow)));
+      ctx.fillStyle = g;
+    } else ctx.fillStyle = css(sky);
+    ctx.fillRect(0, 0, v.W, v.H);
+    for (const it of w.items) if (it.sky) it.draw(ctx, v);
     if (place.underwater !== undefined || place.cave) return;
     // below the horizon, beyond any land that is built: the far land, one ink
     ctx.fillStyle = w.colour(w.farInk);

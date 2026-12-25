@@ -31,6 +31,54 @@ import { SketchPass, program, VS } from '../gl/sketchpass.js';
 import { PALETTE_GLSL } from '../flat/palette.js';
 import { paintPlant, realInk, PAINTED_KINDS, stillPainting } from './flowers.js';
 
+/**
+ * The places as they are, in paint: the illustrated look prints each in
+ * inks of its own (a pink sky over yellow dunes, a purple cave), which in oil
+ * read as made up. These are the colours of the places themselves, as a
+ * painter mixes them: a sky deep overhead and pale at the horizon (sky:
+ * overhead, skyLow: at the horizon, each by day, at dusk, at night), the
+ * earths and greens of the ground, and the set everything in it is painted
+ * from (as many as the illustrated look's, by the same names). The field is
+ * left as it is.
+ */
+const OIL_PLACES = {
+  beach: {
+    sky: ['#5f8fc9', '#b98a86', '#1e2440'], skyLow: ['#d3dde0', '#efc39a', '#2c3350'],
+    ground: '#dcc493', far: '#2f5a8f',
+    inks: [['sand', '#dcc493'], ['dark sand', '#b89a62'], ['sea', '#2f5a8f'], ['shallows', '#4f8fa8'],
+      ['foam', '#efeadc'], ['lilac', '#a99bb8'], ['rock', '#6f6a72'], ['driftwood', '#7a5a40'],
+      ['green', '#5e7a3a'], ['dark green', '#3b5230'], ['pink', '#d08a8a'], ['yellow', '#e0c050']],
+  },
+  ocean: {
+    sky: ['#1f4f86', '#2a4a78', '#0f1a33'], skyLow: ['#5f8db4', '#4f7090', '#16283f'],
+    ground: '#b8a888',
+    inks: [['deep', '#1c3f66'], ['water', '#2d5f8c'], ['light', '#86a8c4'], ['sand', '#b8a888'],
+      ['coral', '#c9706a'], ['red', '#b04a38'], ['yellow', '#d4b04a'], ['orange', '#c97a40'],
+      ['green', '#4f7a4a'], ['dark green', '#2f4f3a'], ['lilac', '#8f86a8'], ['cream', '#e6e0cc']],
+  },
+  cave: {
+    sky: ['#1c1612', '#1c1612', '#120e0b'], skyLow: ['#2e241b', '#2e241b', '#1a140f'],
+    ground: '#3a2e24', pool: '#e0a850', tint: null,
+    inks: [['dark', '#241c16'], ['rock', '#5e5044'], ['pale rock', '#8c7a66'], ['floor', '#3a2e24'],
+      ['light', '#e0a850'], ['cream', '#e6dcc4'], ['pink', '#b07a6a'],
+      ['green', '#4f6a3a'], ['teal', '#3f7a72']],
+  },
+  forest: {
+    sky: ['#8fa8b8', '#b8988a', '#1a2030'], skyLow: ['#c8d2cc', '#d8b898', '#262c3a'],
+    ground: '#3f5a2a',
+    inks: [['green', '#4f7a32'], ['dark green', '#2c4a26'], ['lime', '#8fa84a'], ['brown', '#4a3324'],
+      ['pink', '#c0786e'], ['yellow', '#d6b84a'], ['orange', '#c27a3a'], ['blue', '#4a6a8a'],
+      ['cream', '#e2dac6'], ['red', '#a8432e'], ['lilac', '#8f86a0'], ['navy', '#2a3244']],
+  },
+  dunes: {
+    sky: ['#7fa6cf', '#d9a07a', '#1f2142'], skyLow: ['#e6dcc8', '#f0c08a', '#2e2c4a'],
+    ground: '#d4a25e',
+    inks: [['sand', '#d4a25e'], ['dark sand', '#b07a40'], ['orange', '#c9773a'], ['red', '#a8502e'],
+      ['mesa', '#9a4a2e'], ['green', '#6a7a3e'], ['dark green', '#47562e'], ['brown', '#6e4a30'],
+      ['cream', '#eadfc8'], ['pink', '#c98a78'], ['lilac', '#a093a8']],
+  },
+};
+
 const FLOW_ANGLE = `/**
  * The place's own movement where there is no edge to follow: in the sky the
  * strokes run round the contours of a slow field, so they curl into swirls;
@@ -718,6 +766,8 @@ export class RendererOil extends SketchPass {
     this.sketch.inkHook = realInk;
     // (and nothing moves in the field: birds and butterflies in paint were noise round the flower)
     this.sketch.noCreatures = true;
+    // each place in the colours it has, not the illustrated look's inks
+    this.sketch.toonOf = (id, toon) => (OIL_PLACES[id] ? { ...toon, ...OIL_PLACES[id] } : toon);
     // a picture, flat: the camera moves over it but does not zoom (each zoom
     // past a quarter meant the strokes laid afresh, a repainting)
     this.fixedZoom = true;

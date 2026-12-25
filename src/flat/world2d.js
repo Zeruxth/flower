@@ -37,10 +37,11 @@ const lumps = (rad, seed) => (px, py, pz) => {
  * and the inks it is printed in.
  */
 export class World {
-  constructor(kind) {
+  /** `toonOf(id, toon)`, if given, gives the inks a look prints this place in instead. */
+  constructor(kind, toonOf = null) {
     this.kind = kind;
     this.place = PLACES[((kind % PLACES.length) + PLACES.length) % PLACES.length];
-    const t = this.place.toon;
+    const t = toonOf ? toonOf(this.place.id, this.place.toon) : this.place.toon;
     this.toon = t;
     this.set = inkSet(t.inks);
     this.tint = t.tint || null;
