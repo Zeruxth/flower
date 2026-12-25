@@ -37,7 +37,7 @@ const FLOW_ANGLE = `/**
  * on the ground they rise, leaning with a wind, upright near and flatter far.
  */
 float flowAngle(vec2 c, bool sky, float near) {
-  vec2 b = worldAt(c, near);
+  vec2 b = flowAt(c, near);
   if (sky) {
     vec2 q = b * 0.0055;
     float e = 0.35;
@@ -77,8 +77,8 @@ uniform float uScale;   // how much bigger than when they were laid the strokes 
 uniform vec2 uAnchor0;
 uniform float uScale0;
 uniform float uFade;
-uniform vec2 uD;        // where the world's origin is on the page at the plant's depth, from uCentre (never laid afresh)
-uniform float uS0;      // the camera's zoom
+uniform float uLaid;    // the zoom each canvas was laid at
+uniform float uLaid0;
 out vec4 outColour;
 ${PALETTE_GLSL}
 
@@ -108,10 +108,15 @@ vec2 anchorOf(float k) { return uCentre + k * ((canvasNo == 1 ? uAnchor : uAncho
 float scaleNow() { return canvasNo == 1 ? uScale : uScale0; }
 vec2 canvasAt(vec2 p, float k) { return (p - anchorOf(k)) / scaleNow(); }
 vec2 pageAt(vec2 b, float k) { return b * scaleNow() + anchorOf(k); }
-/** Where p is in the world at layer k, in the world's own lengths: never laid afresh, so what is read there does not jump. */
-// (its lengths change with the zoom more gently than the world's do: a swirl
-// of the sky stays about a swirl's size on the page, near or far)
-vec2 worldAt(vec2 p, float k) { return (p - (uCentre + k * uD)) / pow(uS0, 0.2); }
+/**
+ * Where p is on layer k's canvas, in the lengths the place's movement is
+ * read in (flowAngle): carried with the canvas, so that a camera move does
+ * not slide the swirls over the picture, and laid afresh with it (each
+ * canvas its own flow pass). Its lengths change with the zoom it was laid
+ * at more gently than the world's do: a swirl of the sky stays about a
+ * swirl's size on the page, near or far.
+ */
+vec2 flowAt(vec2 p, float k) { return canvasAt(p, k) / pow(canvasNo == 1 ? uLaid : uLaid0, 0.2); }
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -166,6 +171,7 @@ vec3 turn(vec3 c, float dh, float dl, float ds) {
  */
 const FLOW_FS = HEAD + `
 uniform vec2 uFlowRes;
+uniform int uCanvasNo;  // which canvas this pass is for
 ${FLOW_ANGLE}
 float L(vec2 c, float l) { return luma(world(c, l)); }
 /** Along a bar about 2e wide at p, as a doubled angle, as long as the bar is strong. */
@@ -184,6 +190,7 @@ vec2 bars(vec2 p, float e) {
 }
 
 void main() {
+  canvasNo = uCanvasNo;
   vec2 p = vec2(gl_FragCoord.x, uFlowRes.y - gl_FragCoord.y) * (uRes / uFlowRes) / uPx;
   float near = nearness(p);
   bool sky = near < 0.0005;
@@ -212,6 +219,7 @@ void main() {
 
 const FS = HEAD + `
 uniform sampler2D uFlow;    // the flow pass: which way the world's strokes run
+uniform sampler2D uFlow0;   // and the old canvas's, while it is painted over
 /**
  * Van Gogh's palette as a wheel of hues: vermilion, red lead, chrome yellow
  * deep and light, a sap green, emerald, viridian, a turquoise of cobalt and
@@ -254,9 +262,11 @@ vec3 vg(vec3 w, float t) {
 }
 
 /** Which way a brush runs here: along the shapes where there are shapes, else with the place's movement (the flow pass). */
-float worldAngle(vec2 c) { vec2 d = texture(uFlow, uvAt(c)).rg * 2.0 - 1.0; return atan(d.y, d.x) * 0.5; }
+// (the flow pass of the canvas being painted)
+vec4 flowHere(vec2 c) { return canvasNo == 1 ? texture(uFlow, uvAt(c)) : texture(uFlow0, uvAt(c)); }
+float worldAngle(vec2 c) { vec2 d = flowHere(c).rg * 2.0 - 1.0; return atan(d.y, d.x) * 0.5; }
 /** The place's own movement alone. */
-float freeAngle(vec2 c) { vec2 d = texture(uFlow, uvAt(c)).ba * 2.0 - 1.0; return atan(d.y, d.x) * 0.5; }
+float freeAngle(vec2 c) { vec2 d = flowHere(c).ba * 2.0 - 1.0; return atan(d.y, d.x) * 0.5; }
 
 float plantAngle(vec2 c) {
   float l = lod(4.0);
@@ -579,6 +589,7 @@ export class RendererOil extends SketchPass {
   get busy() { return stillPainting() || !!this.oldAt; }
   uniforms(gl, U) {
     gl.uniform1i(U('uFlow'), 4);
+    gl.uniform1i(U('uFlow0'), 5);
     this.canvasUniforms(gl, U);
   }
 
@@ -596,7 +607,10 @@ export class RendererOil extends SketchPass {
     const d = [an[0] - ce[0], an[1] - ce[1]];
     const now = this.now ?? 0;
     if (!this.laidAt) { this.laidAt = s0; this.laidD = d; }
-    else if (s0 / this.laidAt > 1.25 || s0 / this.laidAt < 0.8) {
+    // (not while the last is still being painted over: what was left of the
+    // canvas before it went at once; in a quick zoom its strokes stretch a
+    // little further meanwhile)
+    else if (!this.oldAt && (s0 / this.laidAt > 1.25 || s0 / this.laidAt < 0.8)) {
       // laid afresh, the old canvas painted over stroke by stroke (all at once, the whole picture jumped)
       this.oldAt = this.laidAt; this.oldD = this.laidD; this.fadeFrom = now;
       this.laidAt = s0; this.laidD = d;
@@ -615,23 +629,14 @@ export class RendererOil extends SketchPass {
     gl.uniform2f(U('uAnchor0'), ce[0] + d[0] - d0[0] * k0, ce[1] + d[1] - d0[1] * k0);
     gl.uniform1f(U('uScale0'), k0);
     gl.uniform1f(U('uFade'), fade);
-    gl.uniform2f(U('uD'), d[0], d[1]);
-    gl.uniform1f(U('uS0'), s0);
+    gl.uniform1f(U('uLaid'), this.laidAt);
+    gl.uniform1f(U('uLaid0'), this.oldAt || this.laidAt);
   }
 
   prepass(gl) {
     const fw = Math.max(1, Math.ceil(this.pw / 6)), fh = Math.max(1, Math.ceil(this.ph / 6));
-    // (on its own unit: bound on whichever was last active, it took the place of the plant's mask)
-    gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_2D, this.flowTex);
-    if (this.flowW !== fw || this.flowH !== fh) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, fw, fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.flowFbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.flowTex, 0);
-      this.flowW = fw; this.flowH = fh;
-    }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.flowFbo);
-    gl.viewport(0, 0, fw, fh);
+    const size = this.flowW !== fw || this.flowH !== fh;
+    this.flowW = fw; this.flowH = fh;
     gl.useProgram(this.flowProg);
     const U = (n) => gl.getUniformLocation(this.flowProg, n);
     gl.uniform1i(U('uWorld'), 0);
@@ -640,15 +645,36 @@ export class RendererOil extends SketchPass {
     gl.uniform1f(U('uPx'), this.dpr);
     gl.uniform2f(U('uFlowRes'), fw, fh);
     this.canvasUniforms(gl, U);
+    // the canvas laid now, and while the old one is painted over, its own
+    // (on units of their own: bound on whichever was last active, one took the place of the plant's mask)
+    const passes = [[4, this.flowTex, this.flowFbo, 1]];
+    if (this.oldAt) passes.push([5, this.flowTex0, this.flowFbo0, 0]);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     const a = gl.getAttribLocation(this.flowProg, 'aPos');
     gl.enableVertexAttribArray(a);
     gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    for (const [unit, tex, fbo, no] of passes) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      if (size || !tex.sized) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, fw, fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        tex.sized = true;
+        if (size && tex === this.flowTex) this.flowTex0.sized = false;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.viewport(0, 0, fw, fh);
+      gl.uniform1i(U('uCanvasNo'), no);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
     gl.disableVertexAttribArray(a);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, this.flowTex);
+    // (with no old canvas, its unit reads the one flow there is)
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, this.oldAt ? this.flowTex0 : this.flowTex);
   }
 
   constructor(canvas) {
@@ -662,6 +688,12 @@ export class RendererOil extends SketchPass {
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
       [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     this.flowFbo = gl.createFramebuffer();
+    // (and the old canvas's, while it is painted over)
+    this.flowTex0 = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.flowTex0);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    this.flowFbo0 = gl.createFramebuffer();
     // the flowers are painted, not outlined (flowers.js): left out of the
     // outline, painted over the rest, each with the way its strokes run
     this.wantsDir = true;
