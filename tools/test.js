@@ -451,6 +451,18 @@ check('the journey text quotes only what was answered, and is the same every tim
   return null;
 });
 
+check('the journey text tells a returning question, with both answers', () => {
+  for (let s = 0; s < 80; s++) {
+    const e = playGame('rj' + s, 'rjg' + s,
+      (p, i) => (p.options ? { index: (i * 7 + s) % p.options.length } : { t: ((i * 37 + s) % 100) / 100 }), 60);
+    if (!e.history.some((h) => h.returning)) continue;
+    const text = journeyText(e).paragraphs.join(' ');
+    if (!/At answer \d+ you said|Asked again at answer/.test(text)) return 'a question returned and the text says nothing about it';
+    return null;
+  }
+  return 'no game had a returning question';
+});
+
 check('a journey with nothing in it says so and does not make anything up', () => {
   const e = new Engine('empty'); e.start();
   const j = journeyText(e);
@@ -458,11 +470,27 @@ check('a journey with nothing in it says so and does not make anything up', () =
   return null;
 });
 
-check('the same prompt is not asked twice in one game', () => {
-  for (let s = 0; s < 12; s++) {
-    const ids = playGame('r' + s, 'rg' + s, alwaysFirst, 30).history.map((h) => h.promptId);
-    if (new Set(ids).size !== ids.length) return `a prompt repeated within ${ids.length} turns`;
+check('a prompt is only asked twice as a returning question, 12 or more answers on', () => {
+  let returned = 0;
+  for (let s = 0; s < 40; s++) {
+    const hist = playGame('r' + s, 'rg' + s, alwaysFirst, 60).history;
+    const seen = new Map();
+    hist.forEach((h, i) => {
+      if (seen.has(h.promptId)) {
+        if (!h.returning) return;
+        returned++;
+      }
+      if (h.returning) {
+        const at = seen.get(h.promptId);
+        if (at === undefined) throw new Error(`${h.promptId} returns but was never asked`);
+        if (i - at < 12) throw new Error(`${h.promptId} came back after only ${i - at} answers`);
+        if (i < 23) throw new Error('a question returned in the first cycle');
+        if (hist[i - 1].returning) throw new Error('two returning questions in a row');
+      } else if (seen.has(h.promptId)) throw new Error(`${h.promptId} repeated without being a return`);
+      if (!seen.has(h.promptId)) seen.set(h.promptId, i);
+    });
   }
+  if (returned < 5) return `only ${returned} questions came back in 40 games of 60 answers`;
   return null;
 });
 

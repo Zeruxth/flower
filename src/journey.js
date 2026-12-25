@@ -91,6 +91,25 @@ export function journeyText(engine) {
     paragraphs.push('Nothing turned it. Each answer carried on from the last, and no single one pushed hard against the rest.');
   }
 
+  // The returns: a question asked a second time, and what was said each time.
+  const returns = [];
+  history.forEach((h, i) => {
+    if (!h.returning) return;
+    const first = history.findIndex((x) => x.promptId === h.promptId);
+    if (first >= 0 && first < i) returns.push({ first, i });
+  });
+  const changed = returns.filter((r) => said(history[r.first]).a !== said(history[r.i]).a);
+  if (changed.length) {
+    const lines = changed.slice(0, 2).map((r) => {
+      const a = said(history[r.first]), b = said(history[r.i]);
+      return `\u201c${a.q}\u201d At answer ${r.first + 1} you said \u201c${a.a}\u201d. At answer ${r.i + 1}, \u201c${b.a}\u201d.`;
+    });
+    paragraphs.push(lines.join(' '));
+  } else if (returns.length) {
+    const r = returns[0];
+    paragraphs.push(`Asked again at answer ${r.i + 1}, \u201c${said(history[r.i]).q}\u201d, you said the same as at answer ${r.first + 1}: \u201c${said(history[r.i]).a}\u201d.`);
+  }
+
   // The close.
   const last = history[history.length - 1];
   const n = history.length;

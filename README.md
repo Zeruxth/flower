@@ -1505,7 +1505,9 @@ A few notes on how specific requirements were met:
   light."), which describe and never explain. At the end it offers a cultivar
   name and a short account of the journey (`src/names.js`, `src/journey.js`):
   every sentence quotes a question you were asked and what you answered, and
-  nothing in it would be true of anyone else. The name comes filled in on the
+  nothing in it would be true of anyone else. From the second cycle on a
+  question you answered at least twelve answers ago is now and then asked again
+  (about one turn in eight), and if your answer changed the account says so. The name comes filled in on the
   reflection screen; keep it, change it or write your own, and leave the
   account off the specimen card if you like.
 

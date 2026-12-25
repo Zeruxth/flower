@@ -147,8 +147,10 @@ export class Engine {
     section.condition = this.vit.condition;
 
     this.lastNote = conditionNote(before, this.vit.condition);
+    const returning = this.history.some((h) => h.promptId === prompt.id);
     this.history.push({
       step: section.step,
+      returning,
       promptId: prompt.id,
       type: prompt.type,
       tone: prompt.tone,

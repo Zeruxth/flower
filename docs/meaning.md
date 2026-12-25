@@ -1,9 +1,9 @@
 # Meaning, stages and cultivar names
 
-A planning document. Steps 1, 2, 4, 5 and 6 of the order of work at the bottom are
-done (5 and 6 as `src/journey.js` and the reflection screen). Step 3, returning
-questions, is not built, and neither is the condition override in the seasons
-list; both wait on a decision.
+A planning document. Every step of the order of work at the bottom is done (returning
+questions in `src/prompts.js`, the journey text in `src/journey.js`, the
+reflection screen). The condition override in the seasons list was decided
+against, and the archive is built later, together with its UI design.
 
 ## What the game is about
 
@@ -73,7 +73,7 @@ stays grounded.
    - **Opening**: other people, being seen, love. (Intimacy.)
    - **Giving**: what you make, want, and leave behind. (Generativity.)
    - **Shedding**: loss, memory, letting go. (Integrity.)
-3. **Condition override (not done, needs a decision).** The idea: once the
+3. **Condition override (decided against, 25 Dec).** The idea: once the
    plant is `wilting` or worse, Shedding questions become much more likely. The
    catch is that the question sequence has to depend on the answers alone. The
    plant's condition depends on the growth noise, and the tests and
@@ -202,8 +202,8 @@ fields) → specimen card.
 1. (Done.) Add `season` tags to all prompts and make `pickPrompt` season-aware. This is
    playable and testable in `tools/simulate.js`.
 2. (Done.) Write new prompts for Giving, joy and conflict.
-3. Returning questions. **Not built; undecided.**
+3. Returning questions. **Done** (`returningPrompt` in `src/prompts.js`: from answer 23, 12% a turn, a question at least 12 answers old, never an action, never twice in a row).
 4. Name generator (genus table and word banks), testable in Node. **Done.**
-5. Journey text. **Done** (`src/journey.js`; the returns paragraph waits on step 3).
+5. Journey text. **Done** (`src/journey.js`, including the returns paragraph).
 6. Changes to the reflection screen. **Done:** the account is shown, the name comes
    filled in, the account can be left off the specimen card.
