@@ -1,7 +1,8 @@
 # Meaning, stages and cultivar names
 
-A planning document. Steps 1, 2 and 4 of the order of work at the bottom are
-done; the rest is not implemented yet.
+A planning document. Steps 1, 2, 4, 5 and 6 of the order of work at the bottom
+are done; returning questions are not. Where what was built differs from the plan,
+the section says so.
 
 ## What the game is about
 
@@ -163,6 +164,12 @@ practice but not guaranteed. `node tools/names.js` prints the numbers and
 sample names with the answer behind each word.
 
 ## Journey text
+
+Built, plainer than planned: `src/journey.js` writes it only when the player
+leaves the words empty. It quotes the first answer, the turn and the last answer,
+says whether the plant weakened, and says how it ended. It does not explain the
+name, and it says "the answer", not "you", because strangers read it in the
+gallery. The plan it came from:
 
 It is written from fragments and follows narrative identity research:
 

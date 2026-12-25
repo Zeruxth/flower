@@ -571,11 +571,15 @@ function leanFor(id, parentSlope) {
   return sign * (0.55 + 0.45 * b);
 }
 
-/** The sprout that exists before the first prompt is answered. */
-export function seedPlant(plant, rng) {
+/**
+ * The sprout that exists before the first prompt is answered. `from` is a seed
+ * another plant left (lineage.js): its colour, and the way it was heading.
+ */
+export function seedPlant(plant, rng, from = null) {
     // Green, or woody brown. The band between them is straw, and a straw stem
   // reads as dead grass rather than as the living thing this is meant to be.
   plant.baseHue = rng.chance(0.62) ? rng.range(78, 138) : rng.range(18, 38);
+  if (Number.isFinite(from?.baseHue)) plant.baseHue = from.baseHue;
   const section = {
     step: 0,
     segments: [],
@@ -589,7 +593,8 @@ export function seedPlant(plant, rng) {
   };
   // Straight up, then one 45 degree lean: the sprout states the rule the rest of
   // the organism is built from.
-  const lean = rng.sign();
+  const own = rng.sign();
+  const lean = from?.lean || own;
   const seg = { id: plant.nextSegId++, depth: 0, tipId: 0, broken: false, points: [] };
   let x = 0;
   let y = 0;

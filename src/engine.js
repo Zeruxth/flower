@@ -13,7 +13,6 @@ import { chooseMaterial, MATERIAL_BY_ID } from './materials.js';
 import { chooseEnvironment, ENV_BY_ID } from './environment.js';
 
 export const SAVE_KEY = 'flower.save.v1';
-export const ARCHIVE_KEY = 'flower.archive.v1';
 
 export class Engine {
   /**
@@ -41,20 +40,64 @@ export class Engine {
     this.finished = false;
     this.ending = null;      // 'voluntary' | 'natural' | 'grounded'
     this.archive = null;     // { name, reflection }
+    this.inheritance = null; // the seed it grew from, if someone left one (lineage.js)
     this.lastNote = null;
     this.prompt = null;
   }
 
-  start() {
-    const seed = seedPlant(this.plant, this.growthRng);
+  /**
+   * Begin. With a seed somebody left (lineage.js), the plant starts from what
+   * they had: their direction, colour, ground and material, part of the way
+   * their values had gone, and the question they never answered. A first
+   * stretch of stem grows from that before anything is asked, and it stays the
+   * base of everything after it.
+   */
+  start(inheritance = null) {
+    const from = inheritance && PROMPTS_BY_ID[inheritance.promptId] ? inheritance : null;
+    this.inheritance = from;
+    if (from) {
+      this.values = new ValueState(from.values);
+      if (MATERIAL_BY_ID[from.materialId]) {
+        this.scene.materialId = from.materialId;
+        this.scene.matRecent = [from.materialId];
+      }
+      if (ENV_BY_ID[from.envId]) {
+        this.scene.envId = from.envId;
+        this.scene.envRecent = [from.envId];
+      }
+    }
+    const seed = seedPlant(this.plant, this.growthRng, from);
     seed.baseHue = this.plant.baseHue;
     seed.materialId = this.scene.materialId;
     seed.envId = this.scene.envId;
     seed.vitality = 1;
     seed.condition = 'healthy';
     seed.values = { ...this.values.values };
-    this.nextPrompt();
+    if (from) {
+      this.growInherited();
+      this.prompt = PROMPTS_BY_ID[from.promptId];
+    } else this.nextPrompt();
     return seed;
+  }
+
+  /** The stretch that comes with the seed. Nobody answered for it, so it belongs to no question. */
+  growInherited() {
+    const params = growthParams(this.values.values, this.values.derived(), this.vit.vitality, measureStructure(this.plant));
+    const section = growSection(this.plant, params, this.growthRng, {
+      promptId: null,
+      promptText: null,
+      responseLabel: null,
+      type: null,
+      tone: null,
+      inherited: true,
+      values: { ...this.values.values },
+      materialId: this.scene.materialId,
+      envId: this.scene.envId,
+      baseHue: this.plant.baseHue,
+    });
+    section.vitality = this.vit.vitality;
+    section.condition = this.vit.condition;
+    return section;
   }
 
   nextPrompt() {
@@ -184,7 +227,8 @@ export class Engine {
     this.prompt = null;
   }
 
-  canFinish() { return !this.finished && this.step >= 4; }
+  // (three answers, however much of the plant was there before the first)
+  canFinish() { return !this.finished && this.history.length >= 3; }
 
   stats() {
     const struct = measureStructure(this.plant);
@@ -228,6 +272,7 @@ export class Engine {
       finished: this.finished,
       ending: this.ending,
       archive: this.archive,
+      inheritance: this.inheritance,
       promptId: this.prompt?.id ?? null,
     };
   }
@@ -242,6 +287,7 @@ export class Engine {
     e.finished = data.finished;
     e.ending = data.ending;
     e.archive = data.archive;
+    e.inheritance = data.inheritance ?? null;
     // How far along each random stream was is not stored, so both are reseeded
     // from the seed plus the answers given so far. That is still deterministic
     // for this save — reloading twice continues identically — it just does not

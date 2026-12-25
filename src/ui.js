@@ -14,6 +14,7 @@ export class UI {
     this.h = handlers;
     this.el = {
       panel: $('prompt-panel'),
+      origin: $('prompt-origin'),
       text: $('prompt-text'),
       response: $('response'),
       note: $('note'),
@@ -31,7 +32,9 @@ export class UI {
       specimen: $('specimen'),
       specName: $('spec-name'),
       specFacts: $('spec-facts'),
+      specOrigin: $('spec-origin'),
       specReflection: $('spec-reflection'),
+      specGallery: $('spec-gallery'),
       specLook: $('spec-look'),
       specNew: $('spec-new'),
       specBack: $('spec-back'),
@@ -43,8 +46,8 @@ export class UI {
     this.el.returnNow.addEventListener('click', () => this.h.onReturnToNow());
     this.el.finish.addEventListener('click', () => this.h.onFinish());
     this.el.endingGo.addEventListener('click', () => this.h.onEndingContinue());
-    // Two clicks, because it throws away a life that took a while to grow and
-    // there is no way back from it.
+    // Two clicks, because it leaves a life that took a while to grow and there
+    // is no way back to it.
     this.el.restart.addEventListener('click', () => {
       if (this.el.restart.dataset.armed === '1') {
         this.el.restart.dataset.armed = '0';
@@ -54,7 +57,7 @@ export class UI {
         return;
       }
       this.el.restart.dataset.armed = '1';
-      this.el.restart.textContent = 'start again? this one is lost';
+      this.el.restart.textContent = this.h.leavesSeed() ? 'start again? this one leaves a seed' : 'start again?';
       this.el.restart.classList.add('armed');
       clearTimeout(this._restartTimer);
       this._restartTimer = setTimeout(() => {
@@ -67,15 +70,19 @@ export class UI {
       this.h.onSeal(this.el.name.value.trim(), this.el.reflect.value.trim());
     });
     this.el.specLook.addEventListener('click', () => this.h.onLookAtIt());
+    this.el.specGallery.addEventListener('click', () => this.h.onGallery());
     this.el.specNew.addEventListener('click', () => this.h.onNewPlant());
     this.el.specBack.addEventListener('click', () => this.h.onBackToCard());
   }
 
   // ---------------------------------------------------------------- prompt --
 
-  showPrompt(prompt) {
+  /** `origin` is the name of the plant the seed came from, for the first question only. */
+  showPrompt(prompt, origin = null) {
     const { panel, text, response } = this.el;
     this.teardownAction();
+    this.el.origin.hidden = !origin;
+    this.el.origin.textContent = origin ? `This seed came from ${origin}.` : '';
     text.textContent = prompt.text;
     response.replaceChildren();
 
@@ -242,6 +249,7 @@ export class UI {
 
   setReturnVisible(v) { this.el.returnNow.hidden = !v; }
   setFinishVisible(v) { this.el.finish.hidden = !v; }
+  setRestartVisible(v) { this.el.restart.hidden = !v; }
 
   // -------------------------------------------------------------- endings --
 
@@ -255,30 +263,30 @@ export class UI {
     this.el.ending.hidden = false;
   }
 
-  showReflection() {
+  /** The name and the words it will have if none are given stand in the empty fields. */
+  showReflection(name, words) {
+    this.el.name.placeholder = name;
+    this.el.reflect.placeholder = words;
     this.el.ending.hidden = true;
     this.el.reflection.hidden = false;
     setTimeout(() => this.el.name.focus(), 60);
   }
 
-  showSpecimen(engine, stats) {
+  hideReflection() {
+    this.el.ending.hidden = true;
     this.el.reflection.hidden = true;
+  }
+
+  /** What was typed, trimmed; empty where nothing was. */
+  get typed() { return { name: this.el.name.value.trim(), words: this.el.reflect.value.trim() }; }
+
+  showSpecimen(engine, stats, lookName) {
+    this.hideReflection();
     this.el.specimen.hidden = false;
     this.el.specBack.hidden = true;
     this.el.specName.textContent = engine.archive?.name || 'Unnamed';
 
-    const facts = [
-      ['ended', engine.ending === 'grounded' ? 'by reaching the ground'
-        : engine.ending === 'natural' ? 'of its own accord'
-        : 'by your decision'],
-      ['condition', CONDITION_WORDS[stats.condition] || stats.condition],
-      ['age', `${stats.age} ${stats.age === 1 ? 'answer' : 'answers'}`],
-      ['height', `${Math.round(stats.height)}`],
-      ['total length', `${Math.round(stats.length)}`],
-      ['widest span', `${Math.round(stats.spread)}`],
-      ['made of', stats.materialNames.join(', ')],
-      ['grew through', stats.environmentNames.join(', ')],
-    ];
+    const facts = factsOf(stats, engine.inheritance?.line, lookName);
     this.el.specFacts.replaceChildren();
     for (const [k, v] of facts) {
       const dt = document.createElement('dt');
@@ -287,6 +295,10 @@ export class UI {
       dd.textContent = v;
       this.el.specFacts.append(dt, dd);
     }
+    // Said only now. Told at the start, it would have been answered for them.
+    this.el.specOrigin.hidden = !engine.inheritance;
+    this.el.specOrigin.textContent = engine.inheritance
+      ? `The first question was the one ${engine.inheritance.name} was left with. Whoever grew it never answered.` : '';
     const r = engine.archive?.reflection;
     this.el.specReflection.textContent = r || '';
     this.el.specReflection.hidden = !r;
@@ -308,6 +320,27 @@ export class UI {
     this.el.name.value = '';
     this.el.reflect.value = '';
   }
+}
+
+/** A line of plants, nearest first: "A, from B, from C". */
+export const lineText = (names) => names.join(', from ');
+
+/** What the card says about a life, on the card and in the gallery. */
+export function factsOf(stats, line, lookName) {
+  return [
+    ['ended', stats.ending === 'grounded' ? 'by reaching the ground'
+      : stats.ending === 'natural' ? 'of its own accord'
+      : 'by decision'],
+    ...(line?.length ? [['grew from', lineText(line)]] : []),
+    ['condition', CONDITION_WORDS[stats.condition] || stats.condition],
+    ['age', `${stats.age} ${stats.age === 1 ? 'answer' : 'answers'}`],
+    ['height', `${Math.round(stats.height)}`],
+    ['total length', `${Math.round(stats.length)}`],
+    ['widest span', `${Math.round(stats.spread)}`],
+    ['made of', stats.materialNames.join(', ')],
+    ['grew through', stats.environmentNames.join(', ')],
+    ...(lookName ? [['remembered in', lookName]] : []),
+  ];
 }
 
 const CONDITION_WORDS = {

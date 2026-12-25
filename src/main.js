@@ -1,11 +1,17 @@
 // Bootstrap, camera, input, and the turn loop.
 
-import { Engine, SAVE_KEY, ARCHIVE_KEY } from './engine.js';
+import { Engine, SAVE_KEY } from './engine.js';
+import { cultivarName } from './names.js';
+import { journeyText } from './journey.js';
+import { seedFrom, SeedQueue } from './lineage.js';
+import { PlantStore } from './store.js';
+import { Gallery } from './gallery.js';
+import { LookChooser } from './chooser.js';
 import { support } from './gl/glutil.js';
 import { UI } from './ui.js';
 import { clamp, lerp } from './rng.js';
 import { PLACES } from './gl/scene.js';
-import { LOOKS, LOOK_BY_ID, LOOK_KEY, wordsOf } from './looks.js';
+import { LOOKS, LOOK_BY_ID, wordsOf } from './looks.js';
 import { OPEN_SPAN } from './bloom.js';
 
 const GROW_MS = 1600;
@@ -38,25 +44,21 @@ const canvas = document.getElementById('stage');
 // is the same game either way. Fetched now, so it arrives while the first
 // question goes up.
 //
-// That is only where a page starts, now. The look of the whole picture is the
-// player's to change at any moment (looks.js), and each renderer is fetched
-// the first time a look needs it and kept, on a canvas of its own: a canvas
-// that has given out a WebGL context can never give a 2D one, or the reverse.
+// That is what a plant is grown in. When its life is over the player chooses,
+// once, how it is remembered (chooser.js), and each renderer is fetched the
+// first time a look needs it and kept, on a canvas of its own: a canvas that
+// has given out a WebGL context can never give a 2D one, or the reverse.
 // (v4's page asked for Flat, which is now Illustrated: every page opens on that)
 const PAGE_LOOK = 'print';
 const QUERY = new URLSearchParams(location.search);
 function firstLook() {
-  // ?look=riso opens on one; ?style=real is the older way of asking for 3D
+  // ?look=riso opens on one, for looking at it; ?style=real is the older way of
+  // asking for 3D. Nothing a player does changes which look a game is played in.
   const asked = QUERY.get('look') || (QUERY.get('style') === 'real' ? '3d' : null);
-  if (asked && LOOK_BY_ID[asked]) return asked;
-  try {
-    const kept = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null');
-    // kept per page, so v3 and v4 still open as themselves until told otherwise
-    if (kept && LOOK_BY_ID[kept[PAGE_LOOK]]) return kept[PAGE_LOOK];
-  } catch { /* blocked or unreadable; the page's own look will do */ }
-  return PAGE_LOOK;
+  return asked && LOOK_BY_ID[asked] ? asked : PAGE_LOOK;
 }
-let look = LOOK_BY_ID[firstLook()];
+const HOME_LOOK = firstLook();
+let look = LOOK_BY_ID[HOME_LOOK];
 const load = {
   gl: () => import('./gl/renderer3d.js'),
   v1: () => import('../versions/v1/src/gl/renderer3d.js'),
@@ -130,20 +132,31 @@ function reportFailure(err) {
 let renderer;
 
 let engine = null;
-let mode = 'asking';        // asking | growing | ending | reflection | specimen | looking
+let mode = 'asking';        // asking | growing | ending | reflection | choosing | specimen | looking
 let growing = null;         // { step, start }
 let selected = null;
 let lastNote = null;
 
 const cam = { x: 0, y: 0, zoom: 1, tx: 0, ty: 0, tz: 1, free: false };
 
+// Seeds from plants nobody finished, and the gallery of the ones somebody did.
+// Both live in this browser, on this machine.
+const seeds = new SeedQueue(SANDBOX ? null : safeStorage());
+const plants = new PlantStore(!SANDBOX);
+function safeStorage() { try { return window.localStorage; } catch { return null; } }
+
 const ui = new UI({
   onAnswer: handleAnswer,
   onFinish: () => { engine.finish('voluntary'); enterEnding(); },
   onReturnToNow: () => { cam.free = false; ui.setReturnVisible(false); aimCamera(1.4); },
-  onRestart: () => startFresh(),
-  onEndingContinue: () => { mode = 'reflection'; ui.showReflection(); },
-  onSeal: handleSeal,
+  onRestart: () => passOn(),
+  leavesSeed: () => !!seedFrom(engine),
+  onEndingContinue: () => {
+    mode = 'reflection';
+    ui.showReflection(cultivarName(engine).text, journeyText(engine));
+  },
+  onSeal: () => startChoosing(),
+  onGallery: () => gallery.open(engine.sealedId),
   onLookAtIt: () => {
     mode = 'looking';
     ui.hideSpecimen(true);
@@ -153,11 +166,33 @@ const ui = new UI({
     mode = 'specimen';
     ui.hideInspector();
     ui.el.specBack.hidden = true;
-    ui.showSpecimen(engine, engine.stats());
+    ui.showSpecimen(engine, engine.stats(), look.name);
     cam.tz = 1;
   },
-  onNewPlant: startFresh,
+  onNewPlant: () => startFresh(),
 });
+
+const chooser = new LookChooser(LOOKS, {
+  onTry: async (next) => {
+    try {
+      await useLook(next.id);
+    } catch (err) {
+      console.error('[flower] look could not start', err);
+      ui.showNote(`${next.name} cannot be drawn on this machine.`);
+    }
+    return look;
+  },
+  onKeep: () => seal(),
+});
+
+const gallery = new Gallery(plants, { curate: QUERY.has('curate') });
+const galleryChip = document.createElement('button');
+galleryChip.id = 'gallery-open';
+galleryChip.className = 'chip';
+galleryChip.type = 'button';
+galleryChip.textContent = 'gallery';
+galleryChip.addEventListener('click', () => gallery.open());
+document.getElementById('overlay').prepend(galleryChip);
 
 // ------------------------------------------------------------------- turns --
 
@@ -187,8 +222,7 @@ function finishGrowing() {
   if (lastNote) { ui.showNote(lastNote); lastNote = null; }
   if (engine.finished) { enterEnding(); return; }
   mode = 'asking';
-  ui.showPrompt(engine.prompt);
-  ui.setFinishVisible(engine.canFinish());
+  askNext();
   // the new prompt may take more of the screen than the last: move only if
   // the plant would be under it or far from where it should sit
   if (!cam.free) aimCamera(1.4, true);
@@ -199,31 +233,126 @@ function enterEnding() {
   ui.showEnding(engine);
 }
 
-function handleSeal(name, reflection) {
-  engine.archive = { name: name || 'Unnamed', reflection };
-  const stats = engine.stats();
-  saveToArchive(engine, stats);
-  clearSave();
-  mode = 'specimen';
-  ui.showSpecimen(engine, stats);
+/** Put the question up: with where the seed came from, until the first is answered. */
+function askNext() {
+  ui.showPrompt(engine.prompt, engine.history.length ? null : engine.inheritance?.name);
+  ui.setFinishVisible(engine.canFinish());
 }
 
-function startFresh() {
+/** The words are in; what is left is how it is remembered. */
+function startChoosing() {
+  mode = 'choosing';
+  ui.hideReflection();
+  ui.setRestartVisible(false);
+  galleryChip.hidden = true;
+  chooser.show(look);
+  fitWholePlant(chooser.top);
+}
+
+/**
+ * Seal the plant: its name and words, the player's or its own, its picture in
+ * the look that was chosen, and a place in the gallery. Safe to call from any
+ * point after the life has ended, which is what happens when somebody walks
+ * away from the last screens.
+ */
+let sealing = false;
+async function seal() {
+  if (sealing || !engine.finished) return;
+  sealing = true;
+  try {
+    const sealed = engine;
+    const { name, words: said } = ui.typed;
+    sealed.archive = { name: name || cultivarName(sealed).text, reflection: said || journeyText(sealed) };
+    const stats = sealed.stats();
+    let picture = null;
+    try { picture = await takePicture(); } catch (err) { console.warn('[flower] no picture of this one', err); }
+    sealed.sealedId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      await plants.put({
+        id: sealed.sealedId,
+        at: Date.now(),
+        name: sealed.archive.name,
+        words: sealed.archive.reflection,
+        look: look.id,
+        lookName: look.name,
+        line: sealed.inheritance?.line || [],
+        stats,
+        game: JSON.parse(JSON.stringify(sealed)),
+        picture,
+      });
+    } catch (err) {
+      console.error('[flower] this plant could not be kept', err);
+      ui.showNote('This one could not be kept. It is in the gallery only until the page is closed.');
+    }
+    clearSave();
+    chooser.hide();
+    mode = 'specimen';
+    ui.showSpecimen(sealed, stats, look.name);
+  } finally {
+    sealing = false;
+  }
+}
+
+/** The whole plant as the screen has it, cut to a portrait where the screen is wide. */
+const PICTURE_H = 1100;
+async function takePicture() {
+  if (!renderer) return null;
+  fitWholePlant();
+  cam.x = cam.tx; cam.y = cam.ty; cam.zoom = cam.tz;
+  const img = new Image();
+  img.src = await window.flower.capture();
+  await img.decode();
+  const w = Math.min(img.width, Math.round(img.height * 0.8));
+  // (a look drawn at few pixels is enlarged by whole ones, so it stays crisp)
+  const k = img.height > PICTURE_H ? PICTURE_H / img.height : Math.max(1, Math.floor(PICTURE_H / img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k);
+  c.height = Math.round(img.height * k);
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = k < 1;
+  g.drawImage(img, (img.width - w) / 2, 0, w, img.height, 0, 0, c.width, c.height);
+  return new Promise((resolve) => { c.toBlob(resolve, 'image/webp', 0.88); });
+}
+
+/** This player is done with a plant that is not: it leaves a seed, and the next one begins. */
+function passOn() {
+  // a plant nobody answered for has nothing to add: whoever comes next gets the
+  // same seed it was given, not the one after it
+  const untouched = !engine.finished && !engine.history.length ? engine.inheritance : null;
+  seeds.leave(seedFrom(engine));
+  startFresh(untouched || seeds.take());
+}
+
+function startFresh(from = seeds.take()) {
   clearSave();
   ui.reset();
+  chooser.hide();
+  ui.setRestartVisible(true);
+  galleryChip.hidden = false;
   engine = new Engine(String(Date.now()) + ':' + Math.floor(Math.random() * 1e9));
-  engine.start();
+  engine.start(from);
   // (the renderer arrives a moment after the page: a restart before then has nothing to clear)
   renderer?.invalidate();
-  mode = 'asking';
   growing = null;
   selected = null;
+  lastNote = null;
   cam.free = false;
   cam.zoom = cam.tz = 1;
   snapCameraToNow(true);
-  ui.showPrompt(engine.prompt);
-  ui.setFinishVisible(engine.canFinish());
+  ui.setFinishVisible(false);
+  if (engine.inheritance && renderer) {
+    // what the seed brings grows first, in front of them, before anything is asked
+    mode = 'growing';
+    growing = { step: engine.plant.sections.at(-1).step, start: performance.now() };
+  } else {
+    mode = 'asking';
+    askNext();
+  }
   save();
+  // the last one may have been left in the look it is remembered in
+  if (look.id !== HOME_LOOK) {
+    useLook(HOME_LOOK).then(() => { if (growing && !engine.history.length) growing.start = performance.now(); }, reportFailure);
+  }
 }
 
 // ------------------------------------------------------------------ camera --
@@ -360,15 +489,19 @@ function glideAt(g, now) {
   return { p, v, done: s >= 1 };
 }
 
-function fitWholePlant() {
+/** The whole plant on the screen, or on what is left of it above `floor` pixels. */
+function fitWholePlant(floor = null) {
   if (!renderer) return;
+  const room = floor ?? renderer.h;
   const b = engine.plant.bounds;
   const pad = 90;
   const zx = renderer.w / Math.max(120, (b.maxX - b.minX) + pad * 2);
-  const zy = renderer.h / Math.max(120, (b.maxY - b.minY) + pad * 2);
+  const zy = room / Math.max(120, (b.maxY - b.minY) + pad * 2);
   cam.tz = clamp(Math.min(zx, zy), 0.05, 1.2);
   cam.tx = renderer.camXToCentre((b.minX + b.maxX) / 2);
-  cam.ty = renderer.camYToCentre((b.minY + b.maxY) / 2, cam.tz);
+  const middle = (b.minY + b.maxY) / 2;
+  cam.ty = floor === null ? renderer.camYToCentre(middle, cam.tz)
+    : renderer.camYToPlaceAt(middle, room / 2 / renderer.h, cam.tz);
   cam.free = true;
 }
 
@@ -456,7 +589,7 @@ function clampCamera() {
 }
 
 function updateReturnChip() {
-  if (!renderer || mode === 'looking' || mode === 'specimen' || mode === 'reflection') return;
+  if (!renderer || mode === 'looking' || mode === 'choosing' || mode === 'specimen' || mode === 'reflection') return;
   const t = nowTarget();
   const away = Math.abs(cam.ty - t.y) > AWAY_THRESHOLD || Math.abs(cam.tz - 1) > 0.05;
   ui.setReturnVisible(cam.free && away);
@@ -483,6 +616,7 @@ function inspectAt(clientX, clientY) {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (gallery.isOpen) { if (e.key === 'Escape') gallery.back.click(); return; }
   if (e.key === 'Escape') { selected = null; ui.hideInspector(); return; }
   if (mode !== 'asking') return;
   const p = engine.prompt;
@@ -502,6 +636,7 @@ window.addEventListener('resize', () => {
   renderer.resize();
   ui.measurePanel();
   if (mode === 'looking') fitWholePlant();
+  else if (mode === 'choosing') fitWholePlant(chooser.top);
 });
 
 // ?era=42 pins one era open, for looking at it. The table itself lives in
@@ -745,25 +880,6 @@ function clearSave() {
   if (SANDBOX) return;
   try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
 }
-function saveToArchive(e, stats) {
-  if (SANDBOX) return;
-  try {
-    const list = JSON.parse(localStorage.getItem(ARCHIVE_KEY) || '[]');
-    list.push({
-      at: Date.now(),
-      name: e.archive?.name,
-      reflection: e.archive?.reflection,
-      seed: e.seed,
-      stats: {
-        age: stats.age, height: Math.round(stats.height), length: Math.round(stats.length),
-        spread: Math.round(stats.spread), condition: stats.condition, ending: stats.ending,
-        materials: stats.materialNames, environments: stats.environmentNames,
-      },
-    });
-    localStorage.setItem(ARCHIVE_KEY, JSON.stringify(list.slice(-60)));
-  } catch { /* ignore */ }
-}
-
 function loadSaved() {
   if (SANDBOX) return null;
   try {
@@ -938,68 +1054,10 @@ async function useLook(id, first = false) {
   renderer.setLook?.(next);
   renderer.invalidate();
   look = next;
-  picker?.show(look);
-  if (!first) {
-    if (!cam.free) snapCameraToNow(true);
-    if (!SANDBOX) {
-      try {
-        const kept = JSON.parse(localStorage.getItem(LOOK_KEY) || 'null') || {};
-        kept[PAGE_LOOK] = look.id;
-        localStorage.setItem(LOOK_KEY, JSON.stringify(kept));
-      } catch { /* full or blocked: the look still holds for this visit */ }
-    }
-  }
+  if (mode === 'choosing') fitWholePlant(chooser.top);
+  else if (!first && !cam.free) snapCameraToNow(true);
   return look;
 }
-
-/**
- * The one control a look needs: what the picture is drawn in now, and the
- * others. Built here rather than in the page so both pages get it.
- */
-const picker = (() => {
-  const overlay = document.getElementById('overlay');
-  if (!overlay) return null;
-  const wrap = document.createElement('div');
-  wrap.className = 'looks';
-  const button = document.createElement('button');
-  button.className = 'chip';
-  button.type = 'button';
-  button.setAttribute('aria-haspopup', 'listbox');
-  button.setAttribute('aria-expanded', 'false');
-  const list = document.createElement('div');
-  list.className = 'looks-list';
-  list.setAttribute('role', 'listbox');
-  list.hidden = true;
-  const open = (on) => { list.hidden = !on; button.setAttribute('aria-expanded', String(on)); };
-  const items = LOOKS.map((l) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.setAttribute('role', 'option');
-    b.textContent = l.name;
-    b.addEventListener('click', async () => {
-      open(false);
-      try {
-        await useLook(l.id);
-      } catch (err) {
-        console.error('[flower] look could not start', err);
-        ui.showNote(`${l.name} cannot be drawn on this machine.`);
-      }
-    });
-    list.append(b);
-    return b;
-  });
-  button.addEventListener('click', () => open(list.hidden));
-  document.addEventListener('pointerdown', (e) => { if (!wrap.contains(e.target)) open(false); });
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') open(false); });
-  wrap.append(button, list);
-  overlay.prepend(wrap);
-  const show = (l) => {
-    button.textContent = l.name;
-    items.forEach((b, i) => b.setAttribute('aria-selected', String(LOOKS[i] === l)));
-  };
-  show(look);
-  return { show };
-})();
 
 // The question first, then the plant.
 //
@@ -1028,15 +1086,41 @@ if (restored) {
   engine = restored;
   if (!engine.prompt && !engine.finished) engine.nextPrompt();
   if (engine.finished) enterEnding();
-  else {
-    ui.showPrompt(engine.prompt);
-    ui.setFinishVisible(engine.canFinish());
-  }
+  else askNext();
 } else {
   engine = new Engine(String(Date.now()) + ':' + Math.floor(Math.random() * 1e9));
-  engine.start();
-  ui.showPrompt(engine.prompt);
-  ui.setFinishVisible(engine.canFinish());
+  engine.start(seeds.take());
+  askNext();
   save();
 }
+}
+
+// ?kiosk is for a machine in an exhibition: no version switch, and a plant that
+// is left alone passes on. ?kiosk=5 waits five minutes; three unless it says.
+//
+// Somebody who walks away in the middle leaves a seed for whoever comes next.
+// Somebody who walks away from the last screens has finished: the plant is
+// sealed as it stands, under the name and words it would have had. Off a kiosk
+// nothing passes on by itself: a tab left open is somebody's own plant.
+const KIOSK = QUERY.has('kiosk') ? Math.max(0.2, Number(QUERY.get('kiosk')) || 3) * 60000 : 0;
+const WARN = Math.min(20000, KIOSK / 3);
+if (KIOSK) {
+  let warned = false;
+  try { navigator.storage?.persist?.(); } catch { /* it is only a request */ }
+  setInterval(async () => {
+    const still = performance.now() - lastTouch;
+    if (still < KIOSK - WARN) { warned = false; return; }
+    const playing = mode === 'asking' && engine.history.length > 0;
+    if (still < KIOSK) {
+      if (playing && !warned) ui.showNote('Still there? Soon this plant passes on to whoever comes next.');
+      warned = true;
+      return;
+    }
+    if (sealing || growing) return;
+    lastTouch = performance.now();
+    if (gallery.isOpen) gallery.close();
+    if (playing) passOn();
+    else if (mode === 'ending' || mode === 'reflection' || mode === 'choosing') { await seal(); startFresh(); }
+    else if (mode === 'specimen' || mode === 'looking') startFresh();
+  }, 1000);
 }

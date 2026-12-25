@@ -20,6 +20,7 @@
   <div id="note" class="note" hidden></div>
 
   <section id="prompt-panel" class="panel" hidden>
+    <p id="prompt-origin" class="origin" hidden></p>
     <p id="prompt-text" class="prompt"></p>
     <div id="response"></div>
   </section>
@@ -40,24 +41,26 @@
   <section id="reflection" class="curtain" hidden>
     <div class="curtain-inner wide">
       <label class="field">
-        <span>Give it a name.</span>
+        <span>Give it a name, or leave it the one it grew into.</span>
         <input id="plant-name" type="text" maxlength="60" autocomplete="off" placeholder="&#8230;">
       </label>
       <label class="field">
-        <span>Say what you like about how it went. This is not read by anything.</span>
+        <span>Say what you like about how it went. It hangs in the gallery, where others can read it. Leave it empty and the plant is described by what was asked and answered.</span>
         <textarea id="plant-reflection" rows="6" maxlength="2000" placeholder="&#8230;"></textarea>
       </label>
-      <button id="seal" class="chip solid">seal the specimen</button>
+      <button id="seal" class="chip solid">continue</button>
     </div>
   </section>
 
   <section id="specimen" class="curtain" hidden>
     <div class="curtain-inner wide specimen-card">
       <h1 id="spec-name"></h1>
-      <dl id="spec-facts"></dl>
-      <p id="spec-reflection"></p>
+      <dl id="spec-facts" class="facts"></dl>
+      <p id="spec-origin" class="origin" hidden></p>
+      <p id="spec-reflection" class="said"></p>
       <div class="specimen-actions">
         <button id="spec-look" class="chip">look at it</button>
+        <button id="spec-gallery" class="chip">the gallery</button>
         <button id="spec-new" class="chip solid">begin another</button>
       </div>
     </div>

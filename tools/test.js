@@ -9,6 +9,8 @@ import { makeRng } from '../src/rng.js';
 import { ValueState, VALUE_KEYS, resolveEffects } from '../src/values.js';
 import { PROMPTS, SEASONS, ROOTS_TURNS, seasonAt } from '../src/prompts.js';
 import { cultivarName, WORDS, GENERA } from '../src/names.js';
+import { seedFrom, SeedQueue } from '../src/lineage.js';
+import { journeyText } from '../src/journey.js';
 import { TUNING } from '../src/vitality.js';
 import { MATERIALS } from '../src/materials.js';
 import { wordsOf, LOOKS, LOOK_BY_ID } from '../src/looks.js';
@@ -1125,6 +1127,92 @@ check('switch.js keeps v2\'s plant apart and shares v3\'s with v4', () => {
   const links = v4.nav.children.map((a) => a.href || 'here');
   const want = ['https://example.github.io/flower/v2/', 'https://example.github.io/flower/', 'here'];
   return links.join() === want.join() ? null : `the switch on v4 links ${links.join(', ')}`;
+});
+
+// ----------------------------------------------------------------- lineage --
+
+const left = (i, turns = 7) => playGame(`left${i}`, `left${i}`, i % 2 ? alwaysFirst : alwaysLast, turns);
+
+check('a seed says what was left open, and nothing that was answered', () => {
+  for (let i = 0; i < 12; i++) {
+    const a = left(i);
+    const seed = seedFrom(a);
+    if (!seed) return `game ${i} left no seed`;
+    if (seed.promptId !== a.prompt.id) return 'the open question is not the one that was on the table';
+    if (seed.name !== cultivarName(a).text) return 'it does not carry the plant\'s name';
+    const known = ['name', 'line', 'promptId', 'lean', 'baseHue', 'materialId', 'envId', 'values'];
+    const extra = Object.keys(seed).filter((k) => !known.includes(k));
+    if (extra.length) return `it also carries ${extra.join(', ')}`;
+  }
+  return null;
+});
+
+check('only an unfinished plant that was answered for leaves a seed', () => {
+  const fresh = new Engine('f'); fresh.start();
+  if (seedFrom(fresh)) return 'a plant nobody answered for left one';
+  const done = left(1); done.finish();
+  return seedFrom(done) ? 'a finished plant left one' : null;
+});
+
+check('an heir starts from what it was left, and its answers are its own', () => {
+  for (let i = 0; i < 40; i++) {
+    const seed = seedFrom(left(i));
+    const heir = new Engine(`heir${i}`);
+    heir.start(JSON.parse(JSON.stringify(seed)));
+    if (heir.prompt.id !== seed.promptId) return 'the first question is not the one left open';
+    if (heir.history.length) return 'it starts with answers it never gave';
+    if (heir.plant.sections.length !== 2 || !heir.plant.sections[1].segments.length) return `heir ${i} has nothing grown from the seed`;
+    if (heir.plant.sections[1].materialId !== seed.materialId || heir.plant.baseHue !== seed.baseHue) return 'it does not look like where it came from';
+    if (heir.plant.grounded || heir.finished) return `heir ${i} is over before it starts`;
+    const back = Engine.fromJSON(JSON.parse(JSON.stringify(heir)));
+    if (back.prompt.id !== seed.promptId || back.inheritance?.name !== seed.name) return 'a reload forgets where it came from';
+    for (let k = 0; k < 3; k++) {
+      if (heir.canFinish()) return `it can be finished after ${k} answers`;
+      heir.answer(alwaysFirst(heir.prompt));
+    }
+    if (!heir.canFinish()) return 'it cannot be finished after three answers';
+    if (heir.history.slice(1).some((h) => h.promptId === seed.promptId)) return 'the inherited question is asked twice';
+  }
+  return null;
+});
+
+check('what is inherited fades', () => {
+  const values = Object.fromEntries(VALUE_KEYS.map((k) => [k, 0.7]));
+  const vs = new ValueState(values);
+  for (let i = 0; i < 40; i++) vs.apply({});
+  return VALUE_KEYS.some((k) => Math.abs(vs.values[k] - 0.5) > 0.06) ? 'it is still there after forty answers' : null;
+});
+
+check('names go down the line, nearest first', () => {
+  const a = left(1);
+  const b = new Engine('b'); b.start(seedFrom(a));
+  for (let i = 0; i < 4; i++) b.answer(alwaysLast(b.prompt));
+  const seed = seedFrom(b);
+  return seed.line.length === 2 && seed.line[0] === cultivarName(b).text && seed.line[1] === cultivarName(a).text
+    ? null : `the line reads ${seed.line.join(' / ')}`;
+});
+
+check('the seed that has waited longest goes first, and an empty queue starts wild', () => {
+  const m = new Map();
+  const storage = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) };
+  const q = new SeedQueue(storage);
+  q.leave({ name: 'a' }); q.leave({ name: 'b' }); q.leave(null);
+  const got = [new SeedQueue(storage).take()?.name, q.take()?.name, q.take()];
+  return got[0] === 'a' && got[1] === 'b' && got[2] === null ? null : `got ${JSON.stringify(got)}`;
+});
+
+check('a plant left without words is described by what happened to it', () => {
+  for (let i = 0; i < 12; i++) {
+    const e = left(i, 5 + i);
+    if (!e.finished) e.finish();
+    const text = journeyText(e);
+    if (text !== journeyText(Engine.fromJSON(JSON.parse(JSON.stringify(e))))) return 'the words change on a reload';
+    if (/undefined|null|NaN/.test(text)) return `it says: ${text}`;
+    for (const h of [e.history[0], e.history.at(-1)]) {
+      if (!text.includes(h.label.replace(/[.\s]+$/, ''))) return `an answer is missing: ${h.label}`;
+    }
+  }
+  return null;
 });
 
 // ------------------------------------------------------------------ report --
