@@ -268,7 +268,9 @@ function nowTarget() {
   // and pull back if that block will not fit in the space the panel leaves
   const room = (ui.panelTop ?? renderer.h * 0.72) * 0.82;
   const need = span * cam.tz;
-  if (need > room) cam.tz = clamp(room / span, 0.12, 1);
+  // (a look that is flat, a picture, keeps its scale: the camera only moves)
+  if (renderer?.fixedZoom) cam.tz = 1;
+  else if (need > room) cam.tz = clamp(room / span, 0.12, 1);
 
   const spanPx = span * cam.zoom;
   // if the recent block is short, keep headroom above it; if it is tall, centre it
@@ -411,6 +413,7 @@ document.addEventListener('pointercancel', () => { drag = null; setDragging(fals
 document.addEventListener('wheel', (e) => {
   if (!onStage(e)) return;
   e.preventDefault();
+  if ((e.ctrlKey || e.metaKey) && renderer?.fixedZoom) return;
   if (e.ctrlKey || e.metaKey) {
     cam.tz = clamp(cam.tz * Math.exp(-e.deltaY * 0.0016), 0.08, 1.8);
     cam.free = true;
@@ -812,6 +815,8 @@ async function useLook(id, first = false) {
   renderer.invalidate();
   look = next;
   picker?.show(look);
+  // (a flat look is shown at its own scale, whatever the last one was zoomed to)
+  if (renderer.fixedZoom) cam.tz = cam.zoom = 1;
   if (!first) {
     if (!cam.free) snapCameraToNow(true);
     if (!SANDBOX) {

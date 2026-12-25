@@ -703,6 +703,9 @@ export class RendererOil extends SketchPass {
     this.sketch.inkHook = realInk;
     // (and nothing moves in the field: birds and butterflies in paint were noise round the flower)
     this.sketch.noCreatures = true;
+    // a picture, flat: the camera moves over it but does not zoom (each zoom
+    // past a quarter meant the strokes laid afresh, a repainting)
+    this.fixedZoom = true;
     this.sketch.afterPlant = (pc, v, plant, reveal) => {
       const sheet = (name) => {
         const c = this.sketch.sheet(name).getContext('2d');
