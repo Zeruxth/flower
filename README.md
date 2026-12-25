@@ -51,7 +51,7 @@ Nothing else ever changes it.
 | **Aura** | the whole scene in gradients, a plant seen through frosted glass; the answers dye it up its height (`src/gradient/gradient.js`) |
 | **Pixel Gothic** | big square pixels in three inks, midnight, olive and pink, tones as checkerboards, framed in an ornamental border (`src/pixel/pixel.js`) |
 | **Cast Iron** | the plant as a sigil of black liquid chrome on a flat ground, drawn in line only (`src/iron/iron.js`) |
-| **Coloured Pencil** | a sketchbook: two pencils, a blue for the world and a red for the plant, wax on the tops of the paper's grain, and unfinished at the edges (`src/pencil/pencil.js`) |
+| **Coloured Pencil** | a sketchbook drawn by a hand (`src/pencil/pencil.js`): every stroke has a firm start, a lifting end, its own pressure and tone; runs of strokes at one angle that follows the shapes, three coats that multiply, wax only on the tooth of the paper so the paper shows through, shapes that stop where their strokes stop, two pencils (a blue for the world, a red for the plant with a loose outline and a yellow line a little off register), unfinished at the page's edges |
 | **Oil Paint** | short strokes of a loaded brush on canvas, turned to follow the shapes they paint, the plant in smaller strokes from the tube (`src/oil/oil.js`) |
 
 Each look has a colour story of its own, so no two read as one picture in
