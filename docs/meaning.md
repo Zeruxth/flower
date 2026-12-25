@@ -1,7 +1,9 @@
 # Meaning, stages and cultivar names
 
-A planning document. Steps 1, 2 and 4 of the order of work at the bottom are
-done; the rest is not implemented yet.
+A planning document. Steps 1, 2, 4, 5 and 6 of the order of work at the bottom
+are done, 5 and 6 more simply than sketched here: the README and
+`src/journey.js` say what was built. Returning questions are not, and by the
+current rules nobody is asked to go back to an earlier answer.
 
 ## What the game is about
 
@@ -18,10 +20,8 @@ it was grown. At the end the player learns which cultivar they grew.
   around established psychology, but the game never claims to measure the player.
   The wording is "informed by", never a diagnosis. That matters most for players
   who bring grief into it.
-- **The game is endless.** It ends in one of three ways:
-  `natural` (the plant dies), `grounded` (a failing plant bends back down to the
-  floor; a healthy one only climbs), or
-  `voluntary` (the player ends it, allowed from step 4). Nothing can assume a
+- **The game is endless.** It ends in one of two ways: `death` (withering back
+  down to the floor included), or `voluntary` (the player ends it, allowed from step 4). Nothing can assume a
   fixed length.
 - **The game offers an interpretation; it does not impose one.** At the end the
   game proposes a cultivar name and a journey text. The player can keep them,

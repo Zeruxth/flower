@@ -159,7 +159,7 @@ console.log('  strategy         died  turns  height  spread    mass   tips  bran
 console.log('  ' + '-'.repeat(103));
 
 for (const [name, runs] of Object.entries(results)) {
-  const died = runs.filter((r) => r.ending === 'natural').length;
+  const died = runs.filter((r) => r.ending === 'death').length;
   const m = (k) => stats(runs.map((r) => r[k])).mean;
   console.log(
     '  ' + name.padEnd(15) +

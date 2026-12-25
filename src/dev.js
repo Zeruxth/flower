@@ -81,7 +81,7 @@ function card(label, engine) {
   paint(canvas, engine);
   const s = engine.stats();
   const rows = [
-    ['ended', s.ending === 'natural' ? 'died' : 'stopped'],
+    ['ended', s.ending === 'death' ? 'died' : 'stopped'],
     ['condition', s.condition],
     ['answers', String(s.age)],
     ['height', String(Math.round(s.height))],

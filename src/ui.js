@@ -6,6 +6,8 @@
 // something grows.
 
 import { clamp01, clamp, lerp } from './rng.js';
+import { LOOKS, LOOK_BY_ID } from './looks.js';
+import { LAST_QUESTION, INHERITED_LINE } from './journey.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -28,13 +30,17 @@ export class UI {
       name: $('plant-name'),
       reflect: $('plant-reflection'),
       seal: $('seal'),
-      specimen: $('specimen'),
-      specName: $('spec-name'),
-      specFacts: $('spec-facts'),
-      specReflection: $('spec-reflection'),
-      specLook: $('spec-look'),
-      specNew: $('spec-new'),
-      specBack: $('spec-back'),
+      choose: $('choose'),
+      endingInherited: $('ending-inherited'),
+      summary: $('summary'),
+      restyle: $('restyle'),
+      gallery: $('gallery'),
+      galleryList: $('gallery-list'),
+      entry: $('entry'),
+      entryImage: $('entry-image'),
+      entryName: $('entry-name'),
+      entrySummary: $('entry-summary'),
+      entryReflection: $('entry-reflection'),
     };
     this.action = null;
     this.noteTimer = null;
@@ -66,10 +72,53 @@ export class UI {
     this.el.seal.addEventListener('click', () => {
       this.h.onSeal(this.el.name.value.trim(), this.el.reflect.value.trim());
     });
-    this.el.specLook.addEventListener('click', () => this.h.onLookAtIt());
-    this.el.specNew.addEventListener('click', () => this.h.onNewPlant());
-    this.el.specBack.addEventListener('click', () => this.h.onBackToCard());
+    $('last-question').textContent = LAST_QUESTION;
+    $('choose-list').append(...LOOKS.map((l) => this.buildStyle(l)));
+    $('choose-gallery').addEventListener('click', () => this.h.onGallery());
+    this.styleButtons = LOOKS.map((l) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = l.name;
+      b.addEventListener('click', () => this.h.onRestyle(l.id));
+      return b;
+    });
+    $('restyle-list').append(...this.styleButtons);
+    this.el.keep = $('restyle-keep');
+    this.el.keep.addEventListener('click', () => this.h.onKeep());
+    $('gallery-close').addEventListener('click', () => this.h.onGalleryClose());
+    $('entry-gallery').addEventListener('click', () => this.h.onGallery());
+    $('entry-new').addEventListener('click', () => this.h.onNewPlant());
+    this.urls = [];
   }
+
+  // ---------------------------------------------------------------- styles --
+
+  buildStyle(l) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'style';
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = new URL(`../assets/looks/${l.id}.jpg`, import.meta.url).href;
+    const name = document.createElement('span');
+    name.textContent = l.name;
+    b.append(img, name);
+    b.addEventListener('click', () => this.h.onChoose(l.id));
+    return b;
+  }
+
+  showChoose() {
+    this.reset();
+    this.setFinishVisible(false);
+    this.setReturnVisible(false);
+    this.el.restart.hidden = true;
+    $('choose-gallery').hidden = true;
+    this.el.choose.hidden = false;
+    this.el.choose.scrollTop = 0;
+  }
+
+  offerGallery() { $('choose-gallery').hidden = false; }
 
   // ---------------------------------------------------------------- prompt --
 
@@ -248,53 +297,92 @@ export class UI {
   showEnding(engine) {
     this.hidePrompt();
     this.setFinishVisible(false);
-    this.el.endingLine.textContent =
-      engine.ending === 'grounded' ? 'It has come back down to the ground it started from.'
-        : engine.ending === 'natural' ? 'It has stopped growing. What is here is what there is.'
-        : 'You have decided it is finished.';
+    this.el.restart.hidden = true;
+    this.setReturnVisible(false);
+    this.hideInspector();
+    this.el.endingLine.textContent = engine.ending === 'death'
+      ? 'It has stopped growing. What is here is what there is.'
+      : 'You have decided it is finished.';
+    this.el.endingInherited.textContent = engine.inherited ? INHERITED_LINE : '';
+    this.el.endingInherited.hidden = !engine.inherited;
     this.el.ending.hidden = false;
   }
 
-  showReflection() {
+  showReflection(name, summary) {
     this.el.ending.hidden = true;
+    this.el.summary.textContent = summary;
+    this.el.name.value = name;
     this.el.reflection.hidden = false;
-    setTimeout(() => this.el.name.focus(), 60);
+    this.el.reflection.scrollTop = 0;
   }
 
-  showSpecimen(engine, stats) {
+  showRestyle(look) {
+    this.el.ending.hidden = true;
     this.el.reflection.hidden = true;
-    this.el.specimen.hidden = false;
-    this.el.specBack.hidden = true;
-    this.el.specName.textContent = engine.archive?.name || 'Unnamed';
-
-    const facts = [
-      ['ended', engine.ending === 'grounded' ? 'by reaching the ground'
-        : engine.ending === 'natural' ? 'of its own accord'
-        : 'by your decision'],
-      ['condition', CONDITION_WORDS[stats.condition] || stats.condition],
-      ['age', `${stats.age} ${stats.age === 1 ? 'answer' : 'answers'}`],
-      ['height', `${Math.round(stats.height)}`],
-      ['total length', `${Math.round(stats.length)}`],
-      ['widest span', `${Math.round(stats.spread)}`],
-      ['made of', stats.materialNames.join(', ')],
-      ['grew through', stats.environmentNames.join(', ')],
-    ];
-    this.el.specFacts.replaceChildren();
-    for (const [k, v] of facts) {
-      const dt = document.createElement('dt');
-      dt.textContent = k;
-      const dd = document.createElement('dd');
-      dd.textContent = v;
-      this.el.specFacts.append(dt, dd);
-    }
-    const r = engine.archive?.reflection;
-    this.el.specReflection.textContent = r || '';
-    this.el.specReflection.hidden = !r;
+    this.el.restyle.hidden = false;
+    this.markStyle(look);
+    this.setRestyleBusy(false);
   }
 
-  hideSpecimen(showBack) {
-    this.el.specimen.hidden = true;
-    this.el.specBack.hidden = !showBack;
+  markStyle(id) {
+    this.styleButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(LOOKS[i].id === id)));
+  }
+
+  setRestyleBusy(on) { for (const b of [...this.styleButtons, this.el.keep]) b.disabled = on; }
+
+  /** How much of the bottom of the screen the style bar takes. */
+  restyleHeight() { return this.el.restyle.getBoundingClientRect().height; }
+
+  // -------------------------------------------------------------- gallery --
+
+  /** A picture from the gallery, as something an <img> can show. */
+  picture(blob) {
+    if (!blob) return '';
+    const url = URL.createObjectURL(blob);
+    this.urls.push(url);
+    return url;
+  }
+
+  dropPictures() {
+    for (const u of this.urls) URL.revokeObjectURL(u);
+    this.urls = [];
+  }
+
+  showGallery(entries) {
+    this.dropPictures();
+    this.el.choose.hidden = true;
+    this.el.entry.hidden = true;
+    this.el.galleryList.replaceChildren(...entries.map((e) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'hung-one';
+      const img = document.createElement('img');
+      img.alt = '';
+      if (e.image) img.src = this.picture(e.image);
+      const name = document.createElement('span');
+      name.dir = 'auto';
+      name.textContent = e.name;
+      b.append(img, name);
+      b.addEventListener('click', () => this.h.onOpenEntry(e));
+      return b;
+    }));
+    this.el.gallery.hidden = false;
+  }
+
+  /** One plant: its picture, its name, what the game wrote, and what the player did, if anything. */
+  showEntry(e) {
+    this.dropPictures();
+    this.el.restyle.hidden = true;
+    this.el.gallery.hidden = true;
+    this.el.entryImage.hidden = !e.image;
+    if (e.image) this.el.entryImage.src = this.picture(e.image);
+    this.el.entryImage.alt = `${e.name}, drawn in ${LOOK_BY_ID[e.look]?.name ?? 'its last style'}`;
+    this.el.entryName.textContent = e.name;
+    this.el.entrySummary.textContent = e.summary;
+    this.el.entryReflection.textContent = e.reflection || '';
+    this.el.entryReflection.hidden = !e.reflection;
+    this.el.entry.hidden = false;
+    this.el.entry.scrollTop = 0;
   }
 
   reset() {
@@ -302,21 +390,16 @@ export class UI {
     this.hideInspector();
     this.el.ending.hidden = true;
     this.el.reflection.hidden = true;
-    this.el.specimen.hidden = true;
-    this.el.specBack.hidden = true;
+    this.el.choose.hidden = true;
+    this.el.restyle.hidden = true;
+    this.el.gallery.hidden = true;
+    this.el.entry.hidden = true;
+    this.el.restart.hidden = false;
     this.el.note.hidden = true;
     this.el.name.value = '';
     this.el.reflect.value = '';
   }
 }
-
-const CONDITION_WORDS = {
-  healthy: 'sound',
-  strained: 'strained',
-  wilting: 'wilting',
-  failing: 'barely holding',
-  dead: 'dead',
-};
 
 const HINTS = {
   hold: 'press and hold',
@@ -397,6 +480,9 @@ export class ActionWidget {
     if (this.action.kind === 'hold') {
       this.holding = true;
       this.holdStart = performance.now();
+      // it completes itself at its longest; a timer, not the drawing loop,
+      // because the loop stops in a tab nobody is looking at
+      this.holdTimer = setTimeout(() => this.finishAction(), this.action.max * 1000);
     } else {
       this.onMove(e);
     }
@@ -448,13 +534,20 @@ export class ActionWidget {
 
   onUp(e) {
     if (this.dead || this.settle) return;
+    if (this.canvas.hasPointerCapture?.(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+    this.finishAction();
+  }
+
+  /** Take what has been done as the answer, once: on letting go, or at the limit. */
+  finishAction() {
+    if (this.dead || this.settle) return;
+    clearTimeout(this.holdTimer);
     this.canvas.removeEventListener('pointermove', this.onMove);
-    this.canvas.releasePointerCapture?.(e.pointerId);
 
     let raw = null;
     if (this.action.kind === 'hold') {
-      const secs = (performance.now() - this.holdStart) / 1000;
       const { min, max } = this.action;
+      const secs = Math.min(max, (performance.now() - this.holdStart) / 1000);
       // Logarithmic: the difference between one second and three matters more
       // than the difference between seven and nine.
       this.t = clamp01(Math.log(Math.max(secs, min) / min) / Math.log(max / min));
@@ -614,6 +707,7 @@ export class ActionWidget {
 
   destroy() {
     this.dead = true;
+    clearTimeout(this.holdTimer);
     cancelAnimationFrame(this.raf);
     this.canvas.removeEventListener('pointerdown', this.onDown);
     this.canvas.removeEventListener('pointermove', this.onMove);

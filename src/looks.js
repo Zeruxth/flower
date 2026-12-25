@@ -3,7 +3,8 @@
 // A look is not what the plant is made of (that is a material, and comes from
 // the answers) and not where it grows (that is a place, and comes from the
 // seed). It is the hand the whole scene is drawn in, plant and world together,
-// and nothing but the player ever changes it: it used to turn over on a clock,
+// and nothing but the player ever changes it, before the plant starts and once
+// more when it is finished (main.js): it used to turn over on a clock,
 // and a place going magenta on its own reads as the game breaking.
 //
 // `renderer` is what draws it: 'v1' is the lit 3D renderer as it stood in v1
@@ -30,7 +31,7 @@ export const LOOKS = [
 
 export const LOOK_BY_ID = Object.fromEntries(LOOKS.map((l) => [l.id, l]));
 
-/** Where the chosen look is kept. It belongs to the player, not to a plant. */
+/** Where the look was kept before each plant had its own (engine.look). Only read. */
 export const LOOK_KEY = 'flower.look.v1';
 
 /**
