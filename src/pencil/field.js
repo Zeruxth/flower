@@ -110,9 +110,12 @@ export class Field {
               h.curve(pt(a, 0.3), pt(a, 0.44), pt(a, 0.6), clamp(R * 0.18, 1.6, 2.6), inks.deep, 0.9, 0.5);
             } else h.curve(pt(a, 0.4), pt(a, 0.6), pt(a, 0.85), clamp(R * 0.6, 1.5, 3), k % 2 ? inks.base : inks.light, 1, 0.9);
           }
-          if (R > 3) {
-            const m = R > 13 ? 7 : 2;
-            for (let k = 0; k < m; k++) dab(h, pt(k * 2.4, R > 13 ? 0.075 * Math.sqrt(k) : 0.05), r() * 3, clamp(R * 0.24, 1.5, 12), clamp(R * 0.24, 2, 8), k > 4 ? eye.d : eye.c, 1);
+          if (R > 13) {
+            // its heart: a round of the light one, and dots of the dark about it
+            for (let k = 0; k < 6; k++) dab(h, pt(k * 2.4, 0.055 * Math.sqrt(k)), k * 1.3, R * 0.17, clamp(R * 0.15, 2.4, 8), eye.c, 1);
+            for (let k = 0; k < 9; k++) dab(h, pt(k * 0.698 + r() * 0.3, 0.17 + r() * 0.05), r() * 3, clamp(R * 0.05, 1, 4), clamp(R * 0.055, 1.5, 3), eye.d, 0.95);
+          } else if (R > 3) {
+            for (let k = 0; k < 2; k++) dab(h, pt(k * 2.4, 0.05), r() * 3, clamp(R * 0.24, 1.5, 4), clamp(R * 0.24, 2, 4), eye.c, 1);
           }
           mark(h, from, 0);
         }
