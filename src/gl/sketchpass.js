@@ -79,7 +79,8 @@ export class SketchPass {
   resize() {
     const cw = this.canvas.clientWidth || 800;
     const ch = this.canvas.clientHeight || 600;
-    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    // (fewer pixels than the display has, for a look that calls adapt when the machine cannot keep up)
+    const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1) * (this.renderScale ?? 1);
     this.w = cw; this.h = ch; this.dpr = dpr;
     this.pw = Math.max(1, Math.round(cw * dpr));
     this.ph = Math.max(1, Math.round(ch * dpr));

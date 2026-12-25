@@ -1,303 +1,767 @@
-// Coloured pencil: the scene drawn in a sketchbook, by hand.
+// Coloured pencil: a drawing made of strokes.
 //
-// What makes coloured pencil look like drawing and not like a texture, and
-// what this does about it:
-//   - it is made of strokes, each one a pass of the hand: a start that sets
-//     down firm, a middle, an end that lifts and thins to a point. Each has
-//     its own pressure, a little its own length and a little its own tone,
-//     and a pencil's streaks run along it. Strokes come in runs side by side
-//     at one angle, the way a hand fills a shape, and the angle follows the
-//     shape (along a trunk, across a sky), so no two areas are hatched alike
-//   - a stroke is made at one place and one colour: the tone under its
-//     middle. So where a shape stops the strokes stop with it, and not all
-//     at the same line: a few stop short, a few go over. That is what the
-//     edge of a pencilled shape is: the ends of strokes
-//   - the paper shows through everywhere. The wax sits on the tops of the
-//     paper's tooth only, so a light pass is mostly paper and even a hard
-//     one is speckled
-//   - colour is built in layers that multiply, as wax over wax does: a first
-//     pass, a second across it where it is darker, a third, deepest, in the
-//     shadows. Overlap darkens, so the hand shows
-//   - the plant is drawn last, hardest, in short strokes along its parts,
-//     with a loose line round it in a deeper pencil of its own colour and, a
-//     little off register, a yellow one beside it
-//   - it is unfinished: the strokes thin out and stop before the edge of the
-//     page
-//   - a box of pencils, not two: each area of the world is drawn in the
-//     colours it is (sky blue, olive, brown, yellow), each a pencil of its
-//     colour pressed deeper, and cooler, for its shadows; the plant is green,
-//     red, now and then a stroke of pink or orange from the box, a little
-//     graphite. Each area is hatched at one angle of its own
-// The paper and the strokes stay where the screen is; the camera moves the
-// picture under them.
+// What is taken from real pencil drawings, and how:
+//
+//   - The stroke is a thing, not a texture. Every one on the page has a start,
+//     an end, a width and a hand's pressure of its own, and is laid as a piece
+//     of geometry over the ones before it. Side by side and overlapping they
+//     fill a shape nearly solid; you see them one at a time at its edges.
+//   - A shape is filled by strokes that stop where it stops. Each stroke is
+//     measured before it is drawn: from where it is begun it runs both ways
+//     until the colour under it changes, and lifts there, a little short or
+//     now and then a little over. So there are no outlines, and between one
+//     shape and the next is a sliver of bare paper.
+//   - The paper does the rest (paper.js): wax only on the tooth of the sheet,
+//     more of it the harder the pencil bears, so the same pencil goes from a
+//     scatter of specks to a solid, and a second one over it lets the first
+//     show through its pits.
+//   - Few pencils, each layered with its neighbours in the box (box.js). A
+//     tree is a leaf green, a yellow one and a bottle green over each other in
+//     clumps, not one green shaded.
+//   - The plant is drawn part by part (drawn.js), the way each part grows, and
+//     so are the grass and the flowers in it (field.js): a blade is a stroke.
+//     The rest of the drawing stops short of them, as of any other shape.
+//   - A night is drawn with the deep pencils of the box, not greyed over.
+//   - The drawing stops before the paper does, raggedly.
+//
+// How it runs. The flat picture of the world (gradient.js's Sketch) goes to
+// the graphics card as two sheets: what colour each point is, and how near.
+// `LAY` then works out the strokes there, one for each cell of a loose grid
+// that is pinned to the world, a layer at a time, and writes them to a buffer
+// (transform feedback: nothing is drawn yet); `STROKE` draws them, and the
+// plant's, which come from the processor in the same form. Being pinned to
+// what they draw, strokes go where it goes when the camera moves.
 
 import { SketchPass } from '../gl/sketchpass.js';
-import { PALETTE_GLSL } from '../flat/palette.js';
+import { unchanged, adapt } from '../gl/still.js';
+import { css, overprint } from '../flat/ink.js';
+import { makePaper, SHEET } from './paper.js';
+import { pencilFor, nightPencil, NEIGHBOURS_GLSL } from './box.js';
+import { PlantStrokes, FLOATS } from './drawn.js';
+import { Field } from './field.js';
 
-const FS = `#version 300 es
+/** The sheet's own colour. */
+const PAPER = 'vec3(0.988, 0.984, 0.968)';
+
+const PAPER_GLSL = `
+uniform sampler2D uPaper;
+uniform vec2 uPaperAt;
+/** The sheet at a point of the page: its tooth's rank, its slow unevenness, a fine noise. */
+vec3 sheet(vec2 page) { return texture(uPaper, (page - uPaperAt) / ${SHEET.toFixed(1)}).rgb; }
+vec3 paperColour(vec3 s) {
+  return ${PAPER} * (0.972 + 0.020 * s.r + 0.016 * s.g);
+}
+`;
+
+// ------------------------------------------------------------- laying them --
+
+const LAY = `#version 300 es
 precision highp float;
-uniform sampler2D uWorld;
-uniform sampler2D uPlant;   // premultiplied; parts coded (see gradient.js PART_CODE)
-uniform vec2 uRes;
+precision highp int;
+uniform highp sampler2D uWorld;
+uniform highp sampler2D uLayer;
+uniform ivec2 uSize;     // the sheets' own pixels
+uniform vec2 uView;      // the page, in CSS pixels
 uniform float uPx;
-uniform vec2 uAnchor;
-out vec4 outColour;
-${PALETTE_GLSL}
+uniform vec2 uOff;       // where this layer's canvas begins on the page
+uniform float uZ;        // and its scale since the strokes were laid out
+uniform vec2 uNear;      // which layers: how near, from and to
+uniform ivec2 uCell0;
+uniform int uAcross;
+uniform vec2 uCell;
+uniform int uCoat;
+out vec4 vA;             // start, control
+out vec4 vB;             // end, width, seed
+out vec4 vC;             // colour, pressure
+${NEIGHBOURS_GLSL}
 
-const vec3 PAPER = vec3(0.972, 0.962, 0.936);
-
-vec2 uvAt(vec2 p) {
-  vec2 uv = p * uPx / uRes;
-  return vec2(clamp(uv.x, 0.001, 0.999), clamp(uv.y, 0.001, 0.999));   // (the sheets go up unflipped, top row first)
+uvec4 pcg(uvec4 v) {
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;
+  v ^= v >> 16u;
+  v.x += v.y * v.w; v.y += v.z * v.x; v.z += v.x * v.y; v.w += v.y * v.z;
+  return v;
 }
-float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
-float lod(float cssPx) { return log2(max(1.0, cssPx * uPx)); }
-vec3 world(vec2 p, float l) { return textureLod(uWorld, uvAt(p), l).rgb; }
-vec4 plant(vec2 p, float l) { return textureLod(uPlant, uvAt(p), l); }
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-vec2 hash22(vec2 p) { return vec2(hash21(p), hash21(p + 17.31)); }
-float vnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
+vec4 rand(ivec2 c, int k) { return vec4(pcg(uvec4(uint(c.x + 40000), uint(c.y + 40000), uint(k), uint(uCoat * 7 + 1))) >> 8u) / 16777215.0; }
+float corner(ivec2 i, int k) { return float(pcg(uvec4(uint(i.x + 40000), uint(i.y + 40000), uint(k), 99u)).x >> 8u) / 16777215.0; }
+float vnoise(vec2 p, int k) {
+  ivec2 i = ivec2(floor(p));
+  vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+  return mix(mix(corner(i, k), corner(i + ivec2(1, 0), k), f.x), mix(corner(i + ivec2(0, 1), k), corner(i + ivec2(1, 1), k), f.x), f.y);
 }
 
-/**
- * The paper's tooth: how high the paper is here, 0..1. Fine, a little long
- * one way, as a pressed sheet's fibres are; a pencil only marks the peaks.
- */
-float tooth(vec2 p) {
-  vec2 q = vec2(p.x * 0.85 + p.y * 0.3, p.y * 1.25);
-  return vnoise(q * 0.9) * 0.34 + vnoise(q * 2.3 + 7.0) * 0.36 + vnoise(p * 5.1 + 3.0) * 0.30;
+/** Which patch a point is in, of a page filled a piece at a time, and that patch's own number. */
+float patchOf(vec2 p, float size, int k) {
+  p = p / size + (vec2(vnoise(p / size * 2.3, k + 1), vnoise(p / size * 2.3 + 40.0, k + 1)) - 0.5) * 0.5;
+  ivec2 i = ivec2(floor(p));
+  float best = 9.0, id = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    ivec2 c = i + ivec2(x, y);
+    vec2 q = vec2(c) + 0.15 + 0.7 * vec2(corner(c, k), corner(c, k + 7)) - p;
+    float d = dot(q, q);
+    if (d < best) { best = d; id = corner(c, k + 13); }
+  }
+  return id;
 }
 
-float hash11(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
+ivec2 texel(vec2 p) { return clamp(ivec2(p * uPx), ivec2(0), uSize - 1); }
+vec3 at(vec2 p) { return texelFetch(uWorld, texel(p), 0).rgb; }
+float nearAt(vec2 p) {
+  vec2 m = floor(texelFetch(uLayer, texel(p), 0).rg * 255.0 + 0.5);
+  return (m.r * 256.0 + m.g) / 65535.0 * 4.0;
+}
+bool other(vec3 a, vec3 b) { vec3 d = abs(a - b); return max(d.x, max(d.y, d.z)) > 0.024; }
 
-/** A colour as a pencil of it: a little more saturated, never paler than a pencil goes. */
-vec3 pencilOf(vec3 c) {
-  vec3 h = rgb2hsl(c);
-  return hsl2rgb(vec3(h.x, clamp(h.y * 1.3 + 0.05, 0.0, 0.95), clamp(h.z * 0.95, 0.12, 0.74)));
-}
-/** The same hue pressed deeper, and a little cooler as shadows are. */
-vec3 deeper(vec3 c, float k) {
-  vec3 h = rgb2hsl(c);
-  return hsl2rgb(vec3(fract(h.x + 0.012 * k), clamp(h.y * 1.08, 0.0, 0.98), clamp(h.z * (1.0 - 0.5 * k), 0.06, 0.9)));
-}
+vec2 inset;               // where the drawing stops, for this stroke
+bool outside(vec2 p) { return any(lessThan(p, inset)) || any(greaterThan(p, uView - inset)); }
 
-/**
- * Which way a hand hatches in a place: each area of colour is filled at one
- * angle of its own (the sky one way, the grass upright, a wall across), as a
- * hand fills one shape before it starts the next. s turns it for a second
- * coat across the first.
- */
-float areaAngle(vec2 p, vec2 b, float s, float crossed) {
-  vec3 w = world(p, lod(10.0));
-  vec3 h = rgb2hsl(w);
-  float key = floor(h.x * 6.0 + 0.5) + (h.z > 0.6 ? 7.0 : 0.0) + (h.z < 0.28 ? 14.0 : 0.0) + (h.y < 0.14 ? 21.0 : 0.0);
-  float a = 0.45 + 1.2 * hash11(key * 1.37 + 3.0);                     // 25 to 95 degrees
-  a += crossed * (0.9 + 0.5 * hash11(key + s));
-  return a + (vnoise(b * 0.004 + s) - 0.5) * 0.22;                     // and a hand drifts
-}
-float partAngle(vec2 c) {
-  float l = lod(4.0);
-  float e = 3.5;
-  float gx = plant(c + vec2(e, 0.0), l).a - plant(c - vec2(e, 0.0), l).a;
-  float gy = plant(c + vec2(0.0, e), l).a - plant(c - vec2(0.0, e), l).a;
-  return atan(gy, gx) + 1.5708;
+/** How far from p a stroke in this colour can run along d, up to far; true if something stopped it. */
+bool run(vec2 p, vec2 d, vec3 c, float far, out float got) {
+  float s = far / 14.0;
+  float x = 0.0;
+  for (int i = 0; i < 14; i++) {
+    float nx = x + s;
+    vec2 q = p + d * nx;
+    if (outside(q) || other(at(q), c)) {
+      for (int k = 0; k < 4; k++) {
+        float mid = (x + nx) * 0.5;
+        vec2 m = p + d * mid;
+        if (outside(m) || other(at(m), c)) nx = mid; else x = mid;
+      }
+      got = x;
+      return true;
+    }
+    x = nx;
+  }
+  got = far;
+  return false;
 }
 
-/**
- * One coat of strokes over what is already on the page: col is multiplied by
- * the wax of the stroke that is here. In an area the strokes lie in rows gap
- * apart, each row a run of strokes of its own lengths, end to end. A stroke
- * is len long and wid wide, made in the colour under its middle (as a pencil
- * of it, pressed deeper by shade), and is there only where the tone under
- * it is darker than lo (a deeper coat goes only where it is dark; a light
- * place gets fewer strokes too). press is how hard the hand bears on the
- * pencil, crossed how far this coat turns across the first, s the coat's own
- * seed. wl is the world's colour right here, for stopping where a shape stops.
- */
-vec3 coat(vec3 col, vec2 b, vec2 p, vec3 wl, float tp, float gap, float len, float wid,
-          float lo, float press, float shade, float crossed, float s, float page) {
-  float ang = areaAngle(p, b, s, crossed);
-  vec2 d = vec2(cos(ang), sin(ang));
-  vec2 n = vec2(-d.y, d.x);
-  float along0 = dot(b, d);
-  float across = dot(b, n);
-  vec2 pid = vec2(0.0);
-  // the rows are not ruled: they drift a little and come closer and further
-  float ar = across + (vnoise(b * 0.017 + s * 5.0) - 0.5) * gap * 1.1;
-  float row = floor(ar / gap);
-  float f = (fract(ar / gap) - 0.5) * gap;                      // px from the row's middle
-  vec2 hr = hash22(vec2(row, s * 3.3) + pid * 1.37);
-  float segLen = len * (0.55 + 0.9 * hr.x);
-  float off = hr.y * segLen * 7.0;
-  float along = along0 + off;
-  float k = floor(along / segLen);
-  float u = fract(along / segLen);
-  vec2 hs = hash22(vec2(row * 1.31 + k * 0.77, s * 5.0) + pid * 3.1);
-  vec2 hs2 = hash22(vec2(row * 0.93 - k * 1.13, s * 9.0) + pid * 5.3);
-  // where the stroke's middle is, to read the colour there
-  vec2 cb = d * ((k + 0.5) * segLen - off) + n * ((row + 0.5) * gap);
-  vec3 wc = world(cb + uAnchor, lod(4.5));
-  float t = smoothstep(0.08, 0.95, luma(wc));
-  float dark = 1.0 - t + (hs.x - 0.5) * 0.3;
-  if (dark < lo) return col;
-  if (hs2.x < 0.04 + 0.34 * t * t + shade * 0.5) return col;    // a stroke not made
-  if (hs.y > 0.5) u = 1.0 - u;                                  // back and forth
-  float wob = (vnoise(vec2(along0 * 0.05, row * 3.7 + s * 9.0)) - 0.5) * gap * 0.4;
-  float W = wid * (0.7 + 0.6 * hs2.y) * (1.0 - 0.8 * smoothstep(0.7, 1.0, u)) * smoothstep(0.0, 0.05, u + 0.03);
-  float lateral = abs(f + wob);
-  float core = smoothstep(W * 0.5, W * 0.12, lateral);
-  if (core <= 0.0) return col;
-  // how hard it bears, along it and across it: firm at the start, easing, lifting;
-  // the edges of a stroke are where the tooth breaks it up
-  float pressure = press * (0.5 + 0.9 * hs.x) * mix(1.0, 0.5, smoothstep(0.4, 1.0, u)) * (0.7 + 0.5 * dark);
-  pressure *= page * (0.5 + 0.8 * vnoise(b * 0.0075 + s * 2.0)) * (0.85 + 0.3 * vnoise(b * 0.04 + s));
-  pressure *= 1.0 - 0.55 * smoothstep(0.2, 0.5, lateral / max(W, 0.5));
-  // a pencil's own streaks run along the stroke
-  float streak = vnoise(vec2(along0 * 0.11, across * 0.9 + hs.y * 90.0));
-  float reach = min(pressure * (0.55 + 0.8 * streak), 0.8);
-  float wax = smoothstep(1.0 - reach, 1.0 - reach + 0.1, tp);
-  // it stops where its shape stops (a few go over, a few stop short)
-  float same = 1.0 - smoothstep(0.10, 0.30, distance(wl, wc));
-  float over = 0.10 + 0.90 * same + 0.3 * step(0.85, hs2.y) * (1.0 - same);
-  float cov = core * wax * over;
-  vec3 sc = pencilOf(wc);
-  sc = hsl2rgb(rgb2hsl(sc) + vec3((hs2.y - 0.5) * 0.03, 0.0, (hs.x - 0.5) * 0.14));   // each stroke a little its own pencil
-  if (shade > 0.0) sc = deeper(sc, shade);
-  return col * mix(vec3(1.0), sc, clamp(cov * 0.95, 0.0, 1.0));
-}
+void none() { vA = vec4(0.0); vB = vec4(0.0); vC = vec4(0.0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
 
 void main() {
-  vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
-  vec2 b = p - uAnchor;
-  vec2 view = uRes / uPx;
-  float tp = tooth(b);
+  none();
+  ivec2 cell = uCell0 + ivec2(gl_VertexID % uAcross, gl_VertexID / uAcross);
+  vec4 r = rand(cell, 1), q = rand(cell, 2), w = rand(cell, 3);
+  vec2 b = (vec2(cell) + 0.5 + (r.xy - 0.5) * vec2(0.95, 1.0)) * uCell;
+  vec2 p = b * uZ + uOff;
 
-  // the page is not finished: the drawing thins out before its edges, raggedly
-  vec2 m = min(p, view - p) / min(view.x, view.y);
-  float page = smoothstep(0.0, 0.1, min(m.x, m.y) + (vnoise(b * 0.018) - 0.5) * 0.09 + (vnoise(b * 0.09) - 0.5) * 0.03);
+  // the drawing thins out before the paper does: every stroke its own idea of where
+  float m = clamp(min(uView.x, uView.y) * 0.034, 8.0, 30.0);
+  inset = vec2(m) * (0.45 + 0.75 * q.x + 1.2 * vnoise(p.yx * 0.012, 5));
+  if (outside(p)) return;
 
-  // the paper: warm, a little mottled, its tooth just visible
-  vec3 col = PAPER * (0.985 + 0.03 * vnoise(b * 0.006) + 0.014 * vnoise(b * 0.03));
-  col *= 0.95 + 0.085 * tp;
+  vec3 c = at(p);
+  if (min(c.r, c.b) > 0.62 && c.r + c.b - 2.0 * c.g > 0.95) return;   // kept for the plant, or a flower (or its edge)
+  float near = nearAt(p);
+  if (near < uNear.x || near >= uNear.y) return;
+  // (on an edge, where the sheet has mixed two colours, nothing is begun)
+  if (uCoat == 1) {
+    // (a thin thing is all edges: it is enough that it is two pixels of one colour)
+    vec2 e = vec2(1.0 / uPx, 0.0);
+    if (other(at(p + e.xy), c) && other(at(p - e.xy), c)) return;
+    if (other(at(p + e.yx), c) && other(at(p - e.yx), c)) return;
+  } else if (other(at(p + vec2(1.0, 0.0)), c) || other(at(p - vec2(1.0, 0.0)), c)
+    || other(at(p + vec2(0.0, 1.0)), c) || other(at(p - vec2(0.0, 1.0)), c)) return;
 
-  vec3 wl = world(p, lod(2.2));
+  vec3 h = hsl(c);
+  float l = luma(c);
+  bool sky = near < 0.0004;
+  bool pale = l > 0.86 && h.y < 0.75;             // paper, nearly: cloud, snow, foam, stone
+  bool shaded = !pale && l > 0.58 && h.y < 0.42;  // and the side of it away from the light
+  pale = pale || shaded;
+  bool green = h.x > 62.0 && h.x < 165.0 && h.y > 0.2;
+  vec3 light, dark;
+  neighbours(c, light, dark);
 
-  // ---- the world: three coats, each across the last, deeper where it is dark ----
-  col = coat(col, b, p, wl, tp, 3.9, 56.0, 5.4, -1.0, 1.15, 0.0, 0.0, 1.0, page);
-  col = coat(col, b, p, wl, tp, 5.0, 40.0, 4.4, 0.42, 0.95, 0.34, 1.0, 2.0, page);
-  col = coat(col, b, p, wl, tp, 6.0, 28.0, 3.8, 0.70, 0.8, 0.62, 0.45, 3.0, page);
+  // ---- which way the hand goes here ----
+  // Strokes lean the way a right hand pulls them, steep, in patches: an area
+  // is filled a piece at a time, and the wrist turns a little for each.
+  float a;                                         // degrees up from level
+  float big = vnoise(b / 190.0, 11), mid = vnoise(b / 62.0, 12);
+  if (sky) a = 74.0 + (patchOf(b, 150.0, 60) - 0.5) * 76.0 + (mid - 0.5) * 12.0;
+  else if (green) a = 86.0 + (patchOf(b, 74.0, 90) - 0.5) * 52.0 + (big - 0.5) * 24.0;
+  else a = 72.0 + (patchOf(b, 120.0, 120) - 0.5) * 50.0 + (mid - 0.5) * 12.0;
+  a += (r.z - 0.5) * 11.0;
+  if (uCoat == 2) a += sky ? 8.0 : -13.0;
+  vec2 d = vec2(cos(radians(a)), -sin(radians(a)));
+  vec2 n = vec2(-d.y, d.x);
 
-  // a loose line along the edges of the world's shapes, in a deeper pencil of their own colour, broken
-  float e = 2.0;
-  vec2 wob = (vec2(vnoise(b * 0.045), vnoise(b * 0.045 + 5.0)) - 0.5) * 3.2;
-  vec3 wx = world(p + wob + vec2(e, 0.0), lod(2.0)) - world(p + wob - vec2(e, 0.0), lod(2.0));
-  vec3 wy = world(p + wob + vec2(0.0, e), lod(2.0)) - world(p + wob - vec2(0.0, e), lod(2.0));
-  float edge = smoothstep(0.10, 0.34, length(wx) + length(wy));
-  float broken = smoothstep(0.30, 0.55, vnoise(b * 0.035 + 11.0));
-  float lineHit = smoothstep(0.42, 0.62, tp + 0.16 * edge) * edge * broken * page;
-  col *= mix(vec3(1.0), deeper(pencilOf(wl), 0.7), lineHit * 0.8);
+  float far, wide, press;
+  vec3 ink = c;
+  bool small = uCoat == 1, thin = false;
+  if (uCoat == 0) {
+    // the fill: long, broad strokes, side by side
+    far = sky ? 24.0 + 30.0 * q.y : green ? 13.0 + 15.0 * q.y : 18.0 + 24.0 * q.y;
+    wide = (sky ? 4.6 : 4.0) + 1.6 * r.w;
+    press = 0.66 + 0.42 * vnoise(b / 84.0, 23) + 0.16 * (q.z - 0.5);
+    float patchy = vnoise(b / 78.0, 21) + (q.w - 0.5) * 0.22;
+    if (green && patchy > 0.54) ink = light;
+    else if (!sky && !pale && patchy > 0.66) ink = mix(c, light, 0.45);
+    // (a sky is one pencil, bearing harder in some places than others)
+    if (sky) press = 0.56 + 0.50 * vnoise(b / 130.0, 22) + 0.16 * (q.z - 0.5);
+  } else if (small) {
+    // what is too small for a broad stroke: short ones, pressed
+    far = 13.0; wide = 3.4 + 1.0 * r.w; press = 1.0 + 0.1 * q.z;
+  } else if (uCoat == 2) {
+    // the second pencil: the darker neighbour, in clumps
+    if (pale) return;
+    float clump = vnoise(b / (green ? 34.0 : 58.0), 31) * 0.65 + vnoise(b / 105.0, 32) * 0.35;
+    float want = green ? 0.47 : sky ? 0.66 : 0.56;
+    if (clump + (q.w - 0.5) * 0.16 < want) return;
+    far = green ? 9.0 + 11.0 * q.y : 13.0 + 18.0 * q.y;
+    wide = 3.6 + 1.5 * r.w;
+    press = sky ? 0.42 + 0.2 * q.z : 0.80 + 0.2 * q.z;
+    // (only leaves go all the way: a hillside or a trunk has to stay one thing)
+    ink = mix(c, dark, sky ? 0.55 : green ? 1.0 : 0.62);
+  } else {
+    // and here and there a few in the darkest, pressed hard
+    if (pale || sky) return;
+    float clump = vnoise(b / 26.0, 41) * 0.6 + vnoise(b / 88.0, 42) * 0.4;
+    if (clump < (green ? 0.62 : 0.72)) return;
+    far = 6.0 + 9.0 * q.y; wide = 3.2 + 1.2 * r.w; press = 0.95;
+    vec3 l2, d2;
+    neighbours(dark, l2, d2);
+    ink = mix(dark, d2, 0.8);
+  }
 
-  // ---- the plant: hardest, drawn in strokes along its parts ----
-  vec4 pl = plant(p, lod(1.0));
-  float inside = smoothstep(0.25, 0.65, pl.a);
-  // (a plant is laid on bare paper: a pencil does not draw through the grass)
-  vec3 bare = PAPER * (0.985 + 0.03 * vnoise(b * 0.006));
-  bare *= 0.95 + 0.085 * tp;
-  col = mix(col, bare, inside * 0.94);
-
-  // a yellow pencil a little off register, beside the plant
-  vec2 wob2 = (vec2(vnoise(b * 0.05 + 2.0), vnoise(b * 0.05 + 8.0)) - 0.5) * 2.2;
-  float aOff = plant(p - vec2(3.2, -2.4) + wob2, lod(1.2)).a;
-  float halo = smoothstep(0.25, 0.6, aOff) * (1.0 - smoothstep(0.1, 0.5, pl.a));
-  float haloHit = halo * smoothstep(0.38, 0.62, tp + 0.1) * page;
-  col *= mix(vec3(1.0), vec3(0.985, 0.90, 0.36), haloHit * 0.9);
-
-  vec3 plantCol = col;
-  if (pl.a > 0.02 || plant(p, lod(5.0)).a > 0.02)
-  for (int pass = 0; pass < 2; pass++) {
-    float cellP = pass == 0 ? 4.6 : 5.6;
-    vec2 gp = floor(b / cellP);
-    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-      vec2 id = gp + vec2(float(i), float(j)) + float(pass) * 23.0;
-      vec2 r = hash22(id + 70.0);
-      vec2 r2 = hash22(id + 91.0);
-      vec2 cb = (id - float(pass) * 23.0 + r) * cellP;
-      vec2 c = cb + uAnchor;
-      vec4 pc = plant(c, lod(1.5));
-      if (pc.a < 0.3) continue;
-      float ang = partAngle(c) + (r2.y - 0.5) * (pass == 0 ? 0.35 : 0.8);
-      vec2 d = vec2(cos(ang), sin(ang));
-      vec2 q = b - cb;
-      float along = dot(q, d);
-      float across = dot(q, vec2(-d.y, d.x));
-      float L = (pass == 0 ? 8.5 : 7.5) * (0.75 + 0.5 * r.y);
-      float u = along / L + 0.5;
-      if (u < 0.0 || u > 1.0) continue;
-      if (r2.x > 0.5) u = 1.0 - u;
-      across += (vnoise(vec2(along * 0.07, r.x * 60.0)) - 0.5) * 1.1;
-      float W = (pass == 0 ? 4.2 : 3.2) * (0.8 + 0.5 * r2.y) * (1.0 - 0.7 * smoothstep(0.6, 1.0, u));
-      float lat = abs(across);
-      float core = smoothstep(W * 0.5, W * 0.12, lat);
-      float press = (pass == 0 ? 0.98 : 0.8) * (0.7 + 0.5 * r.x) * mix(1.0, 0.55, smoothstep(0.4, 1.0, u));
-      press *= 1.0 - 0.4 * smoothstep(0.2, 0.5, lat / max(W, 0.5));
-      float streak = vnoise(vec2(along * 0.12, across * 1.1 + r.y * 90.0));
-      float reach = min(press * (0.65 + 0.7 * streak), 0.86);
-      float g2 = smoothstep(1.0 - reach, 1.0 - reach + 0.12, tp);
-      float cov = core * g2 * smoothstep(0.3, 0.7, pc.a);
-      vec3 base = partColour(pc.rgb / pc.a);
-      // a flower is not one pencil: now and then a stroke of a neighbour in the box
-      if (pc.r > 0.5 && pc.r < 0.75) {
-        if (r2.y > 0.82) base = vec3(0.93, 0.42, 0.62);
-        else if (r2.y < 0.14) base = vec3(0.96, 0.60, 0.16);
-      }
-      vec3 sc = pass == 0 ? pencilOf(base) * (0.92 + 0.16 * r.x) : deeper(base, 0.22);
-      plantCol *= mix(vec3(1.0), clamp(sc, 0.0, 1.0), clamp(cov * 0.95, 0.0, 1.0));
+  // ---- how far it can go, and the room it has either side ----
+  float up, down;
+  bool s1 = run(p, d, c, far, up);
+  bool s2 = run(p, -d, c, far, down);
+  float whole = up + down;
+  if (small && sky) {
+    // (the ragged strip at the drawing's edge is not a small thing)
+    vec2 e = min(p, uView - p) - inset;
+    if (min(e.x, e.y) < 16.0) return;
+  } else if (small && !pale && s1 && s2 && whole < 24.0) {
+    // A thin thing (a trunk, a stalk, a blade) is drawn along itself, whichever way that is.
+    float best = whole, narrow = whole;
+    for (int i = 1; i < 6; i++) {
+      float t = radians(a + float(i) * 30.0);
+      vec2 e = vec2(cos(t), -sin(t));
+      float g1, g2;
+      bool q1 = run(p, e, c, 22.0, g1), q2 = run(p, -e, c, 22.0, g2);
+      narrow = min(narrow, g1 + g2);
+      if (g1 + g2 > best * 1.25) { best = g1 + g2; d = e; up = g1; down = g2; s1 = q1; s2 = q2; }
     }
+    if (best > 2.4 * narrow && best > 9.0) { n = vec2(-d.y, d.x); whole = best; thin = true; wide = clamp(narrow * 0.95, 2.7, 5.0); }
+    else { d = vec2(cos(radians(a)), -sin(radians(a))); s1 = run(p, d, c, far, up); s2 = run(p, -d, c, far, down); }
   }
-  col = mix(col, plantCol, inside);
-
-  // drawn round, loosely, in a deeper pencil of its own colour, only on the tooth it meets
-  vec4 near = plant(p, lod(3.0));
-  vec2 wob3 = (vec2(vnoise(b * 0.07 + 4.0), vnoise(b * 0.07 + 9.0)) - 0.5) * 1.9;
-  float o = plant(p + wob3, lod(1.3)).a;
-  float ring = smoothstep(0.08, 0.3, o) * smoothstep(0.88, 0.5, o);
-  if (near.a > 0.01) {
-    vec3 rc = deeper(partColour(near.rgb / near.a), 0.35);
-    float hit = smoothstep(0.34, 0.6, tp) * smoothstep(0.22, 0.5, vnoise(b * 0.05 + 17.0)) * page;
-    col *= mix(vec3(1.0), rc, ring * hit * 0.95);
+  bool tiny = thin || (s1 && s2 && whole < 24.0);
+  if (small != tiny && !(small && whole < 15.0)) return;
+  if (whole < 2.0) return;
+  vec2 mid2 = p + d * (up - down) * 0.5;
+  float side = wide * 0.5 + 0.6, e1 = side, e2 = side;
+  for (int i = 4; i >= 1; i--) {
+    float x = side * float(i) / 4.0;
+    if (other(at(mid2 + n * x), c)) e1 = side * float(i - 1) / 4.0;
+    if (other(at(mid2 - n * x), c)) e2 = side * float(i - 1) / 4.0;
   }
+  if (thin) { e1 = e2 = wide * 0.5; }
+  if (e1 + e2 < 1.0) return;
+  float fit = min(wide, max(1.6, e1 + e2));
+  vec2 shift = n * (e1 - e2) * 0.5;
 
-  outColour = vec4(clamp(col, 0.0, 1.0), 1.0);
+  // pale things are the paper itself, with a few light strokes on their shade side
+  if (pale) {
+    float under = up / max(1.0, whole);
+    if (uCoat == 0 && (shaded ? q.w > 0.62 : q.w > 0.34 || under < 0.45)) return;
+    if (small && q.w > (shaded ? 0.7 : 0.45)) return;
+    ink = mix(dark, c, 0.25);
+    press = 0.42 + 0.2 * q.z;
+  }
+  // the fill leaves a stroke out now and then
+  if (uCoat == 0 && w.x < (sky ? 0.10 : 0.05)) return;
+
+  // it lifts a little short of the edge, or runs a little over
+  float gap1 = s1 ? mix(2.6, -1.8, w.y) + (w.y > 0.93 ? -3.0 : 0.0) : 0.0;
+  float gap2 = s2 ? mix(2.6, -1.8, w.z) + (w.z > 0.93 ? -3.0 : 0.0) : 0.0;
+  float cap = fit * 0.32;
+  float x1 = max(up - gap1 - cap, 0.2), x0 = -max(down - gap2 - cap, 0.2);
+  vec2 A = p + shift + d * x0, B = p + shift + d * x1;
+  float bend = (0.018 + 0.035 * w.w) * (x1 - x0) * (sky ? 1.0 : (r.z > 0.5 ? 1.0 : -0.4));
+  vec2 C = (A + B) * 0.5 + n * bend * 2.0;
+  // back and forth: every other stroke is made the other way
+  if (r.w > 0.5) { vec2 t = A; A = B; B = t; }
+  // each stroke is a touch its own: the pencil turns, blunts
+  ink *= 1.0 + (q.z - 0.5) * 0.07;
+  vA = vec4(A, C);
+  vB = vec4(B, fit, r.w * 91.0 + q.x * 7.0);
+  vC = vec4(clamp(ink, 0.0, 1.0), press);
 }`;
 
-const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const NOTHING = `#version 300 es
+precision mediump float;
+out vec4 o;
+void main() { o = vec4(0.0); }`;
+
+// ------------------------------------------------------------ drawing them --
+
+const STROKE_VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec4 aA;   // start, control
+layout(location = 1) in vec4 aB;   // end, width, seed
+layout(location = 2) in vec4 aC;   // colour, pressure
+layout(location = 3) in vec4 aD;   // when it is drawn, from and to; how much of the pressure is left at its end; what it is
+uniform vec2 uView;
+uniform vec2 uOff;
+uniform vec2 uScale;
+uniform float uWide;
+uniform float uClock;
+uniform int uSeg;
+uniform vec3 uTint;
+uniform bool uAsk;                 // is it asked of the picture whether anything stands before it?
+uniform sampler2D uWorld;
+uniform sampler2D uLayer;
+out vec2 vAt;                      // along it and across it, in CSS pixels
+flat out vec4 vS;                  // length, half width, pressure, what is left of it
+flat out vec4 vInk;                // colour, seed
+flat out float vKind;
+out float vHalf;
+out vec2 vPage;
+void main() {
+  float f = clamp((uClock - aD.x) / max(1e-4, aD.y - aD.x), 0.0, 1.0);
+  vKind = aD.w; vInk = vec4(aC.rgb * uTint, aB.w);
+  vS = vec4(0.0); vAt = vec2(0.0); vHalf = 0.0; vPage = vec2(0.0);
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  float wide = aB.z * uWide;
+  if (f <= 0.0 || wide <= 0.0) return;
+  vec2 A = aA.xy * uScale + uOff, C = aA.zw * uScale + uOff, B = aB.xy * uScale + uOff;
+  if (uAsk) {
+    ivec2 size = textureSize(uWorld, 0);
+    float near = -(aD.x + 1.0);
+    ivec2 q = clamp(ivec2((A - vec2(0.0, near > 0.0 ? 2.0 : 0.0)) / uView * vec2(size)), ivec2(0), size - 1);
+    if (near > 0.0) {
+      vec2 m = floor(texelFetch(uLayer, q, 0).rg * 255.0 + 0.5);
+      if ((m.r * 256.0 + m.g) / 65535.0 * 4.0 > near * 1.3 + 0.02) return;
+      vec3 c = texelFetch(uWorld, q, 0).rgb;
+      if (c.r > 0.99 && c.g < 0.01 && c.b > 0.99) return;
+    } else {
+      vec3 c = texelFetch(uWorld, q, 0).rgb;
+      if (!(c.r > 0.99 && c.g < 0.01 && c.b > 0.99)) return;
+    }
+    // (and the drawing's edge, as for the rest)
+    float m = clamp(min(uView.x, uView.y) * 0.034, 8.0, 30.0) * (0.7 + 0.5 * fract(aB.w));
+    if (min(A.x, B.x) < m || max(A.x, B.x) > uView.x - m || min(A.y, B.y) < m || max(A.y, B.y) > uView.y - m) return;
+  }
+  float L = (2.0 * distance(A, B) + distance(A, C) + distance(C, B)) / 3.0;
+  float i = float(gl_VertexID / 2), sd = float(gl_VertexID % 2) * 2.0 - 1.0;
+  float u = i / float(uSeg) * f;
+  vec2 at = mix(mix(A, C, u), mix(C, B, u), u);
+  vec2 t = mix(C - A, B - C, u);
+  t = length(t) > 1e-3 ? normalize(t) : vec2(1.0, 0.0);
+  float hw = wide * 0.5;
+  if (vKind > 0.5) {
+    // bare paper kept for a part: its outline, as wide at each point as it is
+    hw = vKind < 1.5 ? wide * 0.5 * pow(max(0.0, sin(3.14159 * pow(u, aC.r))), aC.g) : wide * 0.5;
+    if (hw < 0.05 && u > 0.0 && u < 1.0) hw = 0.05;
+  } else {
+    // (a mark cannot be drawn thinner than a pencil's point on the page)
+    hw = max(hw, 0.62);
+    if (i == 0.0) at -= t * (hw + 1.0);
+    if (i == float(uSeg)) at += t * (hw + 1.0);
+  }
+  float pad = hw + 1.0;
+  float along = u * L;
+  if (vKind < 0.5) { if (i == 0.0) along = -(hw + 1.0); if (i == float(uSeg)) along = L * f + hw + 1.0; }
+  at += vec2(-t.y, t.x) * sd * pad;
+  vAt = vec2(along, sd * pad);
+  vHalf = hw;
+  vS = vec4(L * f, hw, aC.a, aD.z);
+  vPage = at;
+  gl_Position = vec4(at.x / uView.x * 2.0 - 1.0, 1.0 - at.y / uView.y * 2.0, 0.0, 1.0);
+}`;
+
+const STROKE_FS = `#version 300 es
+precision highp float;
+in vec2 vAt;
+flat in vec4 vS;
+flat in vec4 vInk;
+flat in float vKind;
+in float vHalf;
+in vec2 vPage;
+out vec4 o;
+${PAPER_GLSL}
+float hash(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
+float wander(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash(i), hash(i + 1.0), f); }
+void main() {
+  vec3 s = sheet(vPage);
+  if (vKind > 0.5) {
+    float a = clamp(vHalf + 0.5 - abs(vAt.y), 0.0, 1.0);
+    o = vec4(paperColour(s), 1.0) * a;
+    return;
+  }
+  float L = vS.x, r = vS.y, seed = vInk.a;
+  // round ended, its sides wandering a little as the hand does
+  float dx = max(max(-vAt.x, vAt.x - L), 0.0);
+  float d = length(vec2(dx, vAt.y)) - r + (wander(vAt.x * 0.11 + seed * 13.0) - 0.5) * min(1.3, r * 0.42);
+  if (d > 0.6) discard;
+  float u = clamp(vAt.x / max(L, 1.0), 0.0, 1.0);
+  // the pressure: set down, borne on, easing off to the lift
+  float press = vS.z * mix(1.0, vS.w, smoothstep(0.25, 1.0, u));
+  press *= 0.90 + 0.20 * wander(vAt.x * 0.045 + seed * 5.0);
+  // less at its sides, where the point is round: that is where the paper breaks it up
+  float side = smoothstep(0.6, -min(1.7, r * 0.65), d);
+  press *= mix(0.45, 1.0, side);
+  // against the tooth, and the point's own unevenness, which runs the way it was drawn
+  float line = wander(vAt.y * 1.5 + vAt.x * 0.015 + seed * 31.0);
+  float tooth = s.r * 0.80 + 0.10 + (line - 0.5) * 0.30 + (s.b - 0.5) * 0.14;
+  float grain = smoothstep(1.0 - press - 0.30, 1.0 - press + 0.30, tooth);
+  // Wax goes into the pits too, once the pencil bears on it, only thinly: a
+  // pit in a pressed stroke is a paler fleck of its colour, not a hole.
+  float film = 0.50 * smoothstep(0.35, 1.0, press) * side;
+  float a = mix(film, mix(0.74, 0.96, clamp(press, 0.0, 1.0)), grain) * clamp(0.6 - d, 0.0, 1.0);
+  // (and on the high grain a touch deeper)
+  vec3 ink = vInk.rgb * (1.035 - 0.085 * grain);
+  o = vec4(ink, 1.0) * clamp(a, 0.0, 1.0);
+}`;
+
+const PAGE = `#version 300 es
+precision highp float;
+uniform vec2 uRes;
+uniform float uPx;
+out vec4 o;
+${PAPER_GLSL}
+void main() {
+  vec2 page = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uPx;
+  o = vec4(paperColour(sheet(page)), 1.0);
+}`;
+
+/** A program that writes its vertices' outputs to a buffer. */
+function feedback(gl, vs, fs, names) {
+  const make = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('pencil shader: ' + gl.getShaderInfoLog(s));
+    return s;
+  };
+  const p = gl.createProgram();
+  gl.attachShader(p, make(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, make(gl.FRAGMENT_SHADER, fs));
+  if (names) gl.transformFeedbackVaryings(p, names, gl.INTERLEAVED_ATTRIBS);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('pencil program: ' + gl.getProgramInfoLog(p));
+  const at = new Map();
+  p.at = (n) => { if (!at.has(n)) at.set(n, gl.getUniformLocation(p, n)); return at.get(n); };
+  return p;
+}
 
 /**
- * The two pencils. The world is the blue one, dark to light, with its hues
- * kept only a little (uKey: a blue, a narrow spread, low saturation), so the
- * sky and the grass are still two blues; the plant is the red one.
+ * The coats, in the order they are laid: the cells of each one's grid, in CSS
+ * pixels (a stroke a cell), taller than wide because the strokes are.
  */
-const PENCILS = {
-  ramp: ['#2a3f6e', '#3f68a8', '#6b98cf', '#a3c8e8', '#d6ebf7'].map(rgb),
-  key: [0.58, 0.05, 0.32],
-  stem: rgb('#4f7d2c'),
-  leaf: rgb('#94b83c'),
-  petal: rgb('#e0303f'),
-  eye: rgb('#5a5553'),
-};
+const COATS = [
+  { cell: [3.9, 24] },     // the fill
+  { cell: [3.4, 6.5] },    // what is too small for it
+  { cell: [4.4, 17] },     // the second pencil
+  { cell: [5.2, 15] },     // and the darkest
+];
+/** The layers strokes are pinned to, by how near they are (1 is the plant's own distance). */
+const LAYERS = [[-1, 0.0004], [0.0004, 0.12], [0.12, 0.35], [0.35, 0.7], [0.7, 1.15], [1.15, 2], [2, 4.2]];
+const STROKE_BYTES = 48;
+/** A colour nothing is drawn in: where it is in the picture, something is to be drawn stroke by stroke. */
+const ROOM = 'rgb(255,0,255)';
 
 export class RendererPencil extends SketchPass {
   constructor(canvas) {
-    super(canvas, FS, 'pencil', 'pencil');
+    super(canvas, PAGE, 'coloured pencil', 'pencil');
+    const gl = this.gl;
+    // a drawing takes its time
+    this.growMs = 3600;
+    this.lay = feedback(gl, LAY, NOTHING, ['vA', 'vB', 'vC']);
+    this.pen = feedback(gl, STROKE_VS, STROKE_FS, null);
+    for (const t of [this.texWorld, this.texPlant]) {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    }
+    this.texPaper = gl.createTexture();
+    this.tf = gl.createTransformFeedback();
+    this.laid = gl.createBuffer();
+    this.laidRoom = 0;
+    this.empty = gl.createVertexArray();
+    this.worldVao = gl.createVertexArray();
+    gl.bindVertexArray(this.worldVao);
+    for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); }
+    gl.bindVertexArray(null);
+    this.field = new Field();
+    this.fieldBuf = gl.createBuffer();
+    this.plant = new PlantStrokes();
+    this.plantBuf = gl.createBuffer();
+    this.liveBuf = gl.createBuffer();
+    this.plantVao = gl.createVertexArray();
+    gl.bindVertexArray(this.plantVao);
+    for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); }
+    gl.bindVertexArray(null);
+    this.dressSketch();
   }
 
-  updatePalette() { this.palette = PENCILS; }
+  /** The flat picture in this box's pencils, and without the plant: that is drawn here. */
+  dressSketch() {
+    const sk = this.sketch;
+    sk.recolour = pencilFor;
+    sk.ensurePlant = () => {};
+    sk.drawPlant = () => {};
+    const ensureWorld = sk.ensureWorld.bind(sk);
+    sk.ensureWorld = () => {
+      ensureWorld();
+      const w = sk.world;
+      if (w.dressed) return;
+      w.dressed = true;
+      w.colours.clear();
+      w.colour = function (ink, over = 0) {
+        const key = ink.rgb.join() + '|' + over;
+        let c = this.colours.get(key);
+        if (!c) {
+          // (a shaded face is a plane of its own, a step down, not a wash of grey)
+          c = css(nightPencil(overprint(pencilFor(ink.rgb), over * 0.9), this.night));
+          this.colours.set(key, c);
+        }
+        return c;
+      };
+      // flowers in the grass are drawn one by one (field.js): here only their places are kept
+      for (const it of w.items) {
+        if (!it.flowers) continue;
+        const own = it.draw;
+        it.draw = function (ctx, v) {
+          const colour = w.colour;
+          if (ctx === sk.ctx) w.colour = () => ROOM;
+          try { own.call(this, ctx, v); } finally { w.colour = colour; }
+        };
+      }
+    };
+  }
+
+  invalidate() { super.invalidate(); this.plant?.clear(); }
+
+  /** The sheet of paper, made for this screen's pixels. */
+  ensurePaper() {
+    const px = this.dpr > 1.25 ? 2 : 1;
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.texPaper);
+    if (this.paperPx === px) return;
+    const { size, data } = makePaper(px);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT],
+      [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    this.paperPx = px;
+  }
+
+  render(plant, cam, time, sections, reveal = null) {
+    this.resize();
+    const still = unchanged(this, plant, cam, reveal);
+    adapt(this, time, !still);
+    if (still) return;
+    const sk = this.sketch, gl = this.gl;
+    sk.render(plant, cam, time, sections, reveal);
+    this.keepRoom(plant, reveal);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    const up = (unit, t, src) => {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    };
+    up(0, this.texWorld, this.hidden);
+    up(2, this.texLayer, sk.layerSheet);
+    this.ensurePaper();
+
+    const zoom = Math.max(0.05, cam.zoom);
+    // Strokes are laid out for one zoom and carried a little way either side of
+    // it; past that they are laid afresh, at a pencil's own size again.
+    if (!this.zoomLaid || zoom / this.zoomLaid > 1.25 || zoom / this.zoomLaid < 0.8) this.zoomLaid = zoom;
+    const z = zoom / this.zoomLaid;
+    const total = this.layStrokes(z);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.pw, this.ph);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    // the bare sheet
+    gl.useProgram(this.prog);
+    const U = (n) => gl.getUniformLocation(this.prog, n);
+    gl.uniform2f(U('uRes'), this.pw, this.ph);
+    gl.uniform1f(U('uPx'), this.dpr);
+    gl.uniform1i(U('uPaper'), 3);
+    const [ax, ay] = sk.anchor;
+    // (the sheet goes with the drawing on it)
+    const wrap = (q) => ((q % SHEET) + SHEET) % SHEET;
+    gl.uniform2f(U('uPaperAt'), wrap(ax), wrap(ay));
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    const a = gl.getAttribLocation(this.prog, 'aPos');
+    gl.enableVertexAttribArray(a);
+    gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disableVertexAttribArray(a);
+
+    // the world's strokes, then the plant's over them
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(this.pen);
+    const P = this.pen.at;
+    gl.uniform1i(P('uPaper'), 3);
+    gl.uniform2f(P('uPaperAt'), wrap(ax), wrap(ay));
+    gl.uniform2f(P('uView'), this.w, this.h);
+    gl.uniform2f(P('uOff'), 0, 0);
+    gl.uniform2f(P('uScale'), 1, 1);
+    gl.uniform1f(P('uWide'), z);
+    gl.uniform1f(P('uClock'), 1);
+    gl.uniform3f(P('uTint'), 1, 1, 1);
+    gl.uniform1i(P('uSeg'), 2);
+    gl.bindVertexArray(this.worldVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.laid);
+    for (let i = 0; i < 3; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, STROKE_BYTES, i * 16);
+    gl.vertexAttrib4f(3, 0, 0.5, 0.72, 0);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 6, total);
+
+    // the grass and the flowers in it
+    const small = this.field.strokes(sk);
+    gl.uniform1i(P('uWorld'), 0);
+    gl.uniform1i(P('uLayer'), 2);
+    gl.uniform1i(P('uAsk'), 1);
+    gl.uniform2f(P('uScale'), 1, -1);
+    gl.uniform1f(P('uWide'), 1);
+    gl.uniform1i(P('uSeg'), 6);
+    gl.bindVertexArray(this.plantVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.fieldBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, small, gl.STREAM_DRAW);
+    for (let i = 0; i < 4; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, i * 16);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 14, small.length / FLOATS);
+    gl.uniform1i(P('uAsk'), 0);
+
+    this.drawThePlant(plant, reveal);
+    gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+    this.info = { strokes: total, field: small.length / FLOATS, plant: this.plant.count };
+  }
+
+  /**
+   * The plant's place in the picture, left out of the world before a stroke of
+   * it is laid: as with every other shape, what is behind stops short of it.
+   */
+  keepRoom(plant, reveal) {
+    const sk = this.sketch, ctx = sk.ctx, k = sk.dpr;
+    const { settled, live, clock } = this.plant.room(plant, reveal);
+    const s = sk.s0 * k;
+    ctx.setTransform(s, 0, 0, -s, sk.anchor[0] * k, sk.anchor[1] * k);
+    ctx.fillStyle = ctx.strokeStyle = ROOM;
+    ctx.lineJoin = 'round';
+    // (a little more than its shape: strokes stop where they like, some a touch over)
+    ctx.lineWidth = 6 / Math.max(0.3, sk.s0);
+    const keep = (path) => { ctx.fill(path); ctx.stroke(path); };
+    if (settled) keep(settled);
+    for (const part of live) if (part.at <= clock) keep(part.path);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  /** Every stroke of the world, worked out on the graphics card into `this.laid`; how many cells that was. */
+  layStrokes(z) {
+    const gl = this.gl, sk = this.sketch;
+    const items = [...sk.world.items, ...(sk.movingNow || [])];
+    const [ax, ay] = sk.anchor;
+    const [cx, cy] = sk.centre;
+    // what of the page each layer has anything on
+    const boxes = LAYERS.map(() => null);
+    boxes[0] = [0, 0, this.w, this.h];
+    for (const it of items) {
+      // (null is out of view; one that keeps no box may be anywhere)
+      if (it.sky || it.box === null) continue;
+      const k = sk.nearOf(it.z);
+      const i = LAYERS.findIndex(([a, b]) => k >= a && k < b);
+      if (i < 1) continue;
+      if (!it.box) { boxes[i] = [0, 0, this.w, this.h]; continue; }
+      const q = boxes[i] || (boxes[i] = [Infinity, Infinity, -Infinity, -Infinity]);
+      q[0] = Math.min(q[0], it.box[0]); q[1] = Math.min(q[1], it.box[1]);
+      q[2] = Math.max(q[2], it.box[2]); q[3] = Math.max(q[3], it.box[3]);
+    }
+    const jobs = [];
+    let total = 0;
+    COATS.forEach((coat, c) => {
+      LAYERS.forEach(([n0, n1], i) => {
+        const q = boxes[i];
+        if (!q) return;
+        const x0 = Math.max(0, q[0] - 4), y0 = Math.max(0, q[1] - 4);
+        const x1 = Math.min(this.w, q[2] + 4), y1 = Math.min(this.h, q[3] + 4);
+        if (x1 <= x0 || y1 <= y0) return;
+        const k = i === 0 ? 0 : (Math.max(0, n0) + n1) / 2;
+        const off = [cx + k * (ax - cx), cy + k * (ay - cy)];
+        const cell = (v, a) => (v - off[a]) / z / coat.cell[a];
+        const i0 = Math.floor(cell(x0, 0)) - 1, i1 = Math.ceil(cell(x1, 0)) + 1;
+        const j0 = Math.floor(cell(y0, 1)) - 1, j1 = Math.ceil(cell(y1, 1)) + 1;
+        const n = (i1 - i0) * (j1 - j0);
+        jobs.push({ c, off, near: [n0, n1], cell0: [i0, j0], across: i1 - i0, cell: coat.cell, n, at: total });
+        total += n;
+      });
+    });
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.laid);
+    if (total > this.laidRoom) {
+      this.laidRoom = Math.ceil(total * 1.3);
+      gl.bufferData(gl.ARRAY_BUFFER, this.laidRoom * STROKE_BYTES, gl.DYNAMIC_COPY);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    const p = this.lay, U = p.at;
+    gl.useProgram(p);
+    gl.uniform1i(U('uWorld'), 0);
+    gl.uniform1i(U('uLayer'), 2);
+    gl.uniform2i(U('uSize'), this.hidden.width, this.hidden.height);
+    gl.uniform2f(U('uView'), this.w, this.h);
+    gl.uniform1f(U('uPx'), this.hidden.width / this.w);
+    gl.uniform1f(U('uZ'), z);
+    gl.bindVertexArray(this.empty);
+    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, this.tf);
+    gl.enable(gl.RASTERIZER_DISCARD);
+    for (const j of jobs) {
+      gl.uniform2f(U('uOff'), j.off[0], j.off[1]);
+      gl.uniform2f(U('uNear'), j.near[0], j.near[1]);
+      gl.uniform2i(U('uCell0'), j.cell0[0], j.cell0[1]);
+      gl.uniform1i(U('uAcross'), j.across);
+      gl.uniform2f(U('uCell'), j.cell[0], j.cell[1]);
+      gl.uniform1i(U('uCoat'), j.c);
+      gl.bindBufferRange(gl.TRANSFORM_FEEDBACK_BUFFER, 0, this.laid, j.at * STROKE_BYTES, j.n * STROKE_BYTES);
+      gl.beginTransformFeedback(gl.POINTS);
+      gl.drawArrays(gl.POINTS, 0, j.n);
+      gl.endTransformFeedback();
+    }
+    gl.disable(gl.RASTERIZER_DISCARD);
+    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+    gl.bindVertexArray(null);
+    return total;
+  }
+
+  drawThePlant(plant, reveal) {
+    const gl = this.gl, sk = this.sketch, P = this.pen.at;
+    const s = sk.s0;
+    const [ax, ay] = sk.anchor;
+    const { settled, fresh, live, liveClock } = this.plant.of(plant, reveal);
+    gl.uniform2f(P('uOff'), ax, ay);
+    gl.uniform2f(P('uScale'), s, -s);
+    gl.uniform1f(P('uWide'), s);
+    gl.uniform1i(P('uSeg'), 9);
+    // at night the plant goes over less than the world does
+    const n = sk.nightness || 0;
+    gl.uniform3f(P('uTint'), 1 - 0.13 * n, 1 - 0.15 * n, 1 - 0.02 * n);
+    gl.bindVertexArray(this.plantVao);
+    const draw = (buf, data, dirty, clock) => {
+      if (!data || !data.length) return;
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      if (dirty) gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      for (let i = 0; i < 4; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, FLOATS * 4, i * 16);
+      gl.uniform1f(P('uClock'), clock);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 20, data.length / FLOATS);
+    };
+    draw(this.plantBuf, settled, fresh || this.settledIn !== settled, 1e6);
+    this.settledIn = settled;
+    draw(this.liveBuf, live, this.liveIn !== live, liveClock);
+    this.liveIn = live;
+  }
 }
+

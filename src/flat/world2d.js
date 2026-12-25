@@ -1193,7 +1193,7 @@ function tuftItems(w, count, tall) {
     tufts.push({ x, y, z, h, leans });
   }
   return bucketed(tufts, 14).map((group) => ({
-    z: group[group.length - 1].z, kind: 'tufts', covers: partsCover,
+    z: group[group.length - 1].z, kind: 'tufts', tufts: group, covers: partsCover,
     draw(ctx, v) {
       v.screen(ctx);
       ctx.beginPath();
@@ -1257,7 +1257,7 @@ function meadowItems(w, count) {
     flowers.push({ x, z, g, s, top, petal: w.pick(pc), eye: w.pick(ec) });
   }
   return bucketed(flowers, 12).map((group) => ({
-    z: group[group.length - 1].z, kind: 'meadow', covers: partsCover,
+    z: group[group.length - 1].z, kind: 'meadow', flowers: group, covers: partsCover,
     draw(ctx, v) {
       v.screen(ctx);
       // where each flower is on the screen this frame

@@ -16,7 +16,7 @@ Kept by hand; last checked against `main` on 2026-12-25.
   (signal / noise 1.63x, wants > 1.3), `bench.html`, `shaders.html`, `?stats`.
 
 ## Open
-- **Coloured Pencil** was redrawn on 25 Dec as strokes of a hand (pressure, tapering ends, runs at one angle that follow the shapes, wax only on the paper's tooth, a loose outline and an off-register yellow line round the plant). Waiting for the verdict; the references were three real pencil drawings.
+- **Coloured Pencil** was built again on 25 Dec from real strokes (the earlier versions guessed them per pixel, and read as scribble). Waiting for the verdict. Not yet seen on a real graphics card: check how it runs, above all while the camera moves.
 - **The design is not closed.** The working file is "Visual Development" in
   Figma (https://www.figma.com/design/lXuTIkNilpR0Wnvh8ewYyJ/Visual-Developement,
   page "UI"): the looks board is there, and below it nine screens of the game

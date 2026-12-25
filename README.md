@@ -51,7 +51,7 @@ Nothing else ever changes it.
 | **Aura** | the whole scene in gradients, a plant seen through frosted glass; the answers dye it up its height (`src/gradient/gradient.js`) |
 | **Pixel Gothic** | big square pixels in three inks, midnight, olive and pink, tones as checkerboards, framed in an ornamental border (`src/pixel/pixel.js`) |
 | **Cast Iron** | the plant as a sigil of black liquid chrome on a flat ground, drawn in line only (`src/iron/iron.js`) |
-| **Coloured Pencil** | a sketchbook drawn by a hand (`src/pencil/pencil.js`): every stroke has a firm start, a lifting end, its own pressure and tone; runs of strokes at one angle that follows the shapes, three coats that multiply, wax only on the tooth of the paper so the paper shows through, shapes that stop where their strokes stop, two pencils (a blue for the world, a red for the plant with a loose outline and a yellow line a little off register), unfinished at the page's edges |
+| **Coloured Pencil** | a drawing made of strokes (`src/pencil/`): every one is a piece of geometry with its own start, end, width and pressure, up to half a million cells of them laid out on the graphics card each frame. A stroke is measured before it is drawn and stops where its shape stops, so there are no outlines and slivers of paper are left between things; areas are filled a patch at a time, each at its own angle; wax only on the tooth of the sheet (`paper.js`); a box of pencils layered with their neighbours, and deep ones for the night (`box.js`). The plant is drawn by hand, petal by petal, 28 kinds of head and leaf (`drawn.js`), with a stray line in another colour beside it, and small leaves at some of its joints; the grass and field flowers are drawn blade by blade (`field.js`). Ragged at the page's edges |
 | **Oil Paint** | short strokes of a loaded brush on canvas, turned to follow the shapes they paint, the plant in smaller strokes from the tube (`src/oil/oil.js`) |
 
 Each look has a colour story of its own, so no two read as one picture in
@@ -61,8 +61,8 @@ place or the plant is printed in for the look's own: Crochet's yarns (real
 shades, sampled from a shade card, and never dulled or shifted after), Clay's
 plasticine, and Collage's papers: three stacks, picked with `?paper=`
 (`news`, the default: newsprint, ultramarine and signal red; `noir`: black,
-bone and ochre; `kraft`: brown kraft, cream, black and green). Coloured Pencil is two pencils, a blue for the world and a
-red for the plant, where it used to share Oil's palette.
+bone and ochre; `kraft`: brown kraft, cream, black and green). Coloured Pencil swaps every
+ink for a pencil out of its own box (`src/pencil/box.js`).
 
 ASCII and Crochet are `src/flat/crafted.js`. A look there is a material, not a
 filter: plant and world are the same stuff and still told apart (by the size of
@@ -168,7 +168,7 @@ node tools/simulate.js 60 24
 | `/guide.html` | the field guide: every botanical kind, material and scene. `?only=kinds`, `?cell=155`, `?snap=1` saves a contact sheet |
 | `/mat.html` | the materials sheet: one plant, every substance, side by side |
 | `/selftest.html` | browser checks (23), all against the 3D path the game actually uses |
-| `node tools/test.js` | rule-level assertions (49 of them, five of them on v4) |
+| `node tools/test.js` | rule-level assertions (50 of them, five of them on v4) |
 | `node tools/names.js` | plays games and prints the cultivar names they end with, and where each word came from |
 | `node tools/simulate.js` | plays thousands of games and reports the balance |
 | `node tools/tune.js` | raw strain distributions with damage switched off, for setting thresholds |
