@@ -261,6 +261,21 @@ vec3 vg(vec3 w, float t) {
   return hsl2rgb(vec3(hp.x, s, clamp(t - 0.07 * gr, 0.06, 0.93)));
 }
 
+/**
+ * How light the paint for a colour of the place is: the darks and lights
+ * pulled apart, a painting and not a wash; but a colour that is a colour
+ * (a golden sand) keeps near its own lightness, and so does a dark, so
+ * each place keeps its look: pulled apart, the sand went to white and the
+ * cave to black.
+ */
+float valueOf(vec3 w) {
+  float apart = clamp((luma(w) - 0.5) * 1.3 + 0.48, 0.0, 0.92);
+  vec3 hw = rgb2hsl(w);
+  // (and a dark is not pushed to black: a cave, a wood's shade, kept as dark as it is)
+  float own = max(smoothstep(0.15, 0.6, hw.y), 1.0 - smoothstep(0.15, 0.35, luma(w)));
+  return clamp(mix(apart, hw.z, 0.75 * own), 0.06, 0.92);
+}
+
 /** Which way a brush runs here: along the shapes where there are shapes, else with the place's movement (the flow pass). */
 // (the flow pass of the canvas being painted)
 vec4 flowHere(vec2 c) { return canvasNo == 1 ? texture(uFlow, uvAt(c)) : texture(uFlow0, uvAt(c)); }
@@ -383,13 +398,13 @@ Stroke strokeAt(vec2 b, float layer, vec3 own, float cellPx, float len, float wi
         if (!detail && r3 > (near < 0.0005 ? 0.3 : 0.5)) continue;
       }
       // the darks and lights pulled apart: a painting, not a wash
-      float t = clamp((luma(w) - 0.5) * 1.3 + 0.48, 0.0, 0.92);
+      float t = valueOf(w);
       col = vg(w, t);
       // (a small thing in the grass is a dab of its colour, kept near the grass's value)
       // (and a short, round dab, as his flowers in a field are: not a sliver of it)
       if (!sky) {
         vec3 a = world(c, lod(kind == 1 ? 5.0 : 16.0));
-        vec3 ac = vg(a, clamp((luma(a) - 0.5) * 1.3 + 0.48, 0.0, 0.92));
+        vec3 ac = vg(a, valueOf(a));
         // (judged on the paint: a faint speck in the picture is a loud one once painted)
         sz = mix(1.0, 0.4, smoothstep(0.06, 0.22, length(col - ac)));
         col = mix(col, ac, 0.3);
@@ -485,7 +500,7 @@ void main() {
   float weave = canvasWeave(bw);
   float kw = k;     // the layer the paint here lies on
   vec3 wu = world(p, lod(5.0));
-  vec3 under = turn(vg(wu, clamp((luma(wu) - 0.5) * 1.3 + 0.48, 0.0, 0.92)), 0.0, -0.06, 1.0);
+  vec3 under = turn(vg(wu, valueOf(wu)), 0.0, -0.06, 1.0);
   vec3 col = under * (0.95 + 0.05 * weave);
   float h = 0.06 * weave;
 
