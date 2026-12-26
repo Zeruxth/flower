@@ -3,8 +3,8 @@
 // Most of the world is drawn from a flat picture of it (LAY in pencil.js), an
 // area at a time. These are not areas. A blade of grass is one stroke, pulled
 // up from the ground; a flower in it is a few pressed dabs that make a poppy, a
-// daisy, a tulip or a cornflower from where you stand, and close to it a few more. So they are drawn here, from the same lists
-// the flat picture draws them from, straight in the page's own pixels (y up).
+// daisy, a tulip or a cornflower from where you stand, and close to it a few
+// more. So they are drawn here, from the same lists the flat picture draws them from, straight in the page's own pixels (y up).
 //
 // What stands in front of them is asked of the picture when they are drawn
 // (STROKE_VS): a flower's place in it is a colour nothing else has, and is
@@ -52,9 +52,9 @@ export class Field {
     return v;
   }
 
-  /** Every blade and flower in view, as strokes on the page. */
-  strokes(sk) {
-    const v = sk.viewNow, w = sk.world, night = w.night || 0;
+  /** Every blade and flower in view `v`, as strokes on the page. */
+  strokes(sk, v) {
+    const w = sk.world, night = w.night || 0;
     const h = new Hand(null);
     const toHex = (c) => '#' + srgb(c).map((q) => Math.round(q * 255).toString(16).padStart(2, '0')).join('');
     let at = 0;

@@ -117,6 +117,11 @@ function shapesItem(w, shapes, z, opts = {}) {
   const parts = list.map((sh) => boundsOf([sh]));
   return {
     z, ...b, kind: opts.kind || 'thing', batches: batch(list, { shade: true }),
+    /** Where each of its parts is on the page. */
+    partBoxes(v) {
+      const s = v.s(this.z);
+      return s ? parts.map((p) => boxOf(p, v, s)) : [];
+    },
     covers(box, v) {
       const s = v.s(this.z);
       if (!s) return false;
@@ -193,8 +198,32 @@ function groundSample(w, x, z) {
   return { y, ink: w.groundInk };
 }
 
+/**
+ * Where across the page the edge of some land at depth z is worked out, as
+ * pairs: x on the page, and x in the world. `N` even steps from one side to the
+ * other, starting `past` outside it. But for a look that measures the picture
+ * and must find the same shape in it wherever the camera is (coloured pencil:
+ * `v.rigid`), steps of the land itself, `step` wide on the page, so that its
+ * edge keeps its corners as the view moves along it.
+ */
+function columns(v, s, N, past, step) {
+  const out = [];
+  if (v.rigid) {
+    const x0 = v.X(0, s);
+    for (let i = Math.floor((-past - x0) / step); ; i++) {
+      const sx = x0 + i * step;
+      out.push([sx, (sx - x0) / s]);
+      if (sx >= v.W + past) return out;
+    }
+  }
+  for (let i = 0; i <= N; i++) {
+    const sx = (i / N) * (v.W + past * 2) - past;
+    out.push([sx, v.ex + (sx - v.W / 2) / s]);
+  }
+  return out;
+}
+
 function groundRow(w, z, behind) {
-  const N = 56;
   // the row's edge on the screen, worked out once per view (as for a range)
   let memo = null;
   const edge = (v, s) => {
@@ -204,9 +233,7 @@ function groundRow(w, z, behind) {
     const tops = [];
     const inks = [];
     const lines = [];
-    for (let i = 0; i <= N; i++) {
-      const sx = (i / N) * (v.W + 40) - 20;
-      const x = v.ex + (sx - v.W / 2) / s;
+    for (const [sx, x] of columns(v, s, 56, 20, 20)) {
       const g = groundSample(w, x, z);
       const sy = v.Y(g.y, s);
       tops.push([sx, sy]);
@@ -229,6 +256,7 @@ function groundRow(w, z, behind) {
       const s = v.s(z);
       if (!s) return;
       const { tops, inks, lines } = edge(v, s);
+      const N = tops.length - 1;
       // nothing of this row is on the screen
       this.box = null;
       if (tops.every(([, y]) => y > v.H + 2)) return;
@@ -335,12 +363,11 @@ function ridgeItem(w, rd, li) {
     if (!s) return null;
     const key = `${s}|${v.ex}|${v.ey}|${v.tilt}|${v.W}|${v.H}`;
     if (memo && memo.key === key) return memo;
-    const N = 120;
     const xs = [];
     const ys = [];
-    for (let i = 0; i <= N; i++) {
-      const sx = (i / N) * (v.W + 80) - 40;
-      const x = v.ex + (sx - v.W / 2) / s;
+    const across = columns(v, s, 120, 40, 10);
+    const N = across.length - 1;
+    for (const [sx, x] of across) {
       xs.push(sx);
       if (Math.abs(x) > half) { ys.push(null); continue; }
       let h = crest(x);
@@ -367,7 +394,7 @@ function ridgeItem(w, rd, li) {
     const lift = (u) => Math.sin(u * Math.PI / 2) ** 1.4;
     const dlift = (u) => 1.4 * Math.sin(u * Math.PI / 2) ** 0.4 * Math.cos(u * Math.PI / 2) * Math.PI / 2;
     const facet = (i) => {
-      const x = v.ex + (xs[i] - v.W / 2) / s;
+      const x = across[i][1];
       const x0 = -half + Math.floor((x + half) / step) * step;
       return { x, hx: (exact(x0 + step) - exact(x0)) / step };
     };
@@ -952,6 +979,7 @@ function caveItems(w) {
       draw(ctx, v) {
         const sn = v.s(near.z);
         const sf = v.s(far.z);
+        this.quads = [];
         if (!sn || !sf) return;
         v.screen(ctx);
         // the roof is open over the plant: no rock there
@@ -967,6 +995,9 @@ function caveItems(w) {
           const key = w.colour(near.pts[j].ink, near.pts[j].dark ? SHADE_OVER : 0);
           if (!groups.has(key)) groups.set(key, []);
           groups.get(key).push(j);
+          // (where each piece is on the page: a ring's own box is all of it)
+          this.quads.push([Math.min(fx[j], fx[j + 1], nx[j], nx[j + 1]), Math.min(fy[j], fy[j + 1], ny[j], ny[j + 1]),
+            Math.max(fx[j], fx[j + 1], nx[j], nx[j + 1]), Math.max(fy[j], fy[j + 1], ny[j], ny[j + 1])]);
         }
         for (const [colour, list] of groups) {
           ctx.beginPath();

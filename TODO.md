@@ -11,12 +11,15 @@ Kept by hand; last checked against `main` on 2026-12-25.
   ago comes back now and then; the journey text tells what changed.
 - Looks: 3D, Illustrated, ASCII, Crochet, Riso, Clay, Collage, Aura, Pixel
   Gothic, Cast Iron, Coloured Pencil, Oil Paint. All closed as far as the
-  design goes except Coloured Pencil.
+  design goes.
 - Tools: `node tools/test.js` (50 passing), `tools/simulate.js`
   (signal / noise 1.63x, wants > 1.3), `bench.html`, `shaders.html`, `?stats`.
 
 ## Open
-- **Coloured Pencil** was built again on 25 Dec from real strokes (the earlier versions guessed them per pixel, and read as scribble). The flowers were then redrawn with far fewer marks (they looked generated), with more bare paper and the sheet's grain visible. Waiting for the verdict. Not yet seen on a real graphics card: check how it runs, above all while the camera moves.
+- **Coloured Pencil on a real graphics card.** The look itself is approved
+  (26 Dec), and its strokes now stay on what they draw while the camera moves.
+  Not yet run on a real card: a million or so stroke cells are laid out each
+  frame, so check how it runs, above all while the camera moves.
 - **The design is not closed.** The working file is "Visual Development" in
   Figma (https://www.figma.com/design/lXuTIkNilpR0Wnvh8ewYyJ/Visual-Developement,
   page "UI"): the looks board is there, and below it nine screens of the game

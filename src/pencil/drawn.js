@@ -7,8 +7,8 @@
 // not a shape: nothing goes round it, nothing is shaded, no light falls on it.
 // What there is of colour is one pencil put down and another picked up, so a
 // red flower has a crimson petal, two vermilion ones and a pink. No two petals
-// are as long, one may be missing, one may be a bare line, and between them
-// is paper. A flower turns its face where it likes, and is seen from there.
+// are as long, one may be missing, and between them is paper. A flower turns
+// its face where it likes, and is seen from there.
 //
 // A stroke is sixteen numbers (see STROKE_VS in pencil.js): a curve through
 // three points, in the plant's own lengths; its width and a seed; its colour
@@ -171,19 +171,6 @@ export function petal(h, p, ink, o = {}) {
   }
 }
 
-/** A petal that is only a line: once round it, not quite closed, and a mark or two inside. */
-function outline(h, p, c, o = {}) {
-  const r = h.rng;
-  if (o.paper !== false) keep(h, p);
-  const lens = new Part(p.a, p.c, p.b, p.wide * 0.95, 1.35, 0.6);
-  for (const s of [1, -1]) {
-    const m = 0.45 + r() * 0.1;
-    lane(h, lens, 0.02, m, s * 1.0, s * 1.02, FINE, c, 0.95, 0.9);
-    lane(h, lens, m - 0.03, s > 0 ? 1.0 : 0.93, s * 1.02, s * 0.9, FINE, c, 0.92, 0.6);
-  }
-  for (let i = 0; i < 2; i++) { const v = (r() - 0.5) * 1.0; lane(h, p, 0.05, 0.3 + r() * 0.35, v * 0.6, v, FINE, c, 0.85, 0.4); }
-}
-
 /** A dab: a short pressed mark. */
 export const dab = (h, c, a, len, wide, ink, press = 1) => {
   const d = [Math.cos(a) * len * 0.5, Math.sin(a) * len * 0.5];
@@ -236,18 +223,18 @@ const lerp2 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
 
 /**
  * A leaf from a, along d, `len` long; it falls over to one side as it goes.
- * One of three ways, as it comes: pressed down whole in a few strokes; one half
- * solid and the other a few ribs; or nothing but a line round it.
+ * One of two ways, as it comes: pressed down whole in a few strokes, or one half
+ * solid and the other a few ribs. Never a line round it: that is another hand's.
  */
 function leaf(h, a, d, len, wide, ink, o = {}) {
   const r = h.rng;
   const n = [-d[1], d[0]];
   const droop = o.droop ?? (r() - 0.5) * 0.7;
   const p = new Part(a, add(add(a, d, len * 0.55), n, -len * droop * 0.22), add(add(a, d, len), n, len * droop * 0.5), wide, o.p ?? 0.82, o.q ?? 0.95);
-  const way = o.way ?? (len < 26 ? 0 : r() < 0.42 ? 0 : r() < 0.72 ? 1 : 2);
+  const way = o.way ?? (len < 26 ? 0 : r() < 0.58 ? 0 : 1);
   const main = o.main || (r() < 0.5 ? ink.base : r() < 0.6 ? ink.deep : ink.light);
   const pen = Math.min(PEN, Math.max(2.2, wide * 1.1));
-  if (way < 2) keep(h, p, 0.72);
+  keep(h, p, 0.72);
   if (way === 0) {
     const m = Math.max(2, Math.round((wide * 2) / (pen * 0.95)));
     for (const i of shuffled(r, m)) {
@@ -255,7 +242,7 @@ function leaf(h, a, d, len, wide, ink, o = {}) {
       lane(h, p, 0.02 + r() * 0.1, 0.99 - r() * r() * 0.4, v, v, pen * (0.85 + r() * 0.3), r() < 0.2 ? any(r, [ink.light, ink.deep]) : main, 0.86 + r() * 0.24, 0.62);
     }
     if (r() < 0.6 && len > 18) lane(h, p, 0.04, 0.4 + r() * 0.35, -0.3 + r() * 0.6, 0, pen * 0.5, main === ink.deep ? ink.line : ink.deep, 0.92, 0.5);
-  } else if (way === 1) {
+  } else {
     const s = r() < 0.5 ? 1 : -1, dark = main === ink.light ? ink.base : ink.deep;
     const m = Math.max(1, Math.round(wide / (pen * 0.9)));
     for (let i = 0; i < m; i++) lane(h, p, 0.02 + r() * 0.06, 0.98 - r() * 0.12, s * (0.28 + (0.55 * i) / m), s * (0.22 + (0.55 * i) / m), pen * (0.9 + r() * 0.25), dark, 0.95 + r() * 0.12, 0.7);
@@ -264,14 +251,6 @@ function leaf(h, a, d, len, wide, ink, o = {}) {
       const u = 0.08 + (0.78 * (i + r() * 0.5)) / k;
       h.through(p.at(u, -s * 0.05), p.at(u + 0.07, -s * 0.5), p.at(Math.min(0.99, u + 0.12), -s * (0.8 + r() * 0.2)), thin, r() < 0.8 ? ink.base : ink.light, 0.92, 0.55);
     }
-  } else {
-    const c = r() < 0.6 ? ink.deep : ink.line;
-    h.curve(p.a, p.c, p.b, p.wide * 1.7, [p.p, p.q, 0], 1, 1, 1);
-    lane(h, p, 0.0, 0.52, 1, 1, FINE, c, 0.95, 0.9); lane(h, p, 0.49, 1.0, 1.02, 1, FINE, c, 0.92, 0.7);
-    lane(h, p, 0.02, 0.5, -1, -1, FINE, c, 0.95, 0.9); lane(h, p, 0.53, 0.96, -1, -0.9, FINE, c, 0.92, 0.6);
-    lane(h, p, 0.0, 0.8, 0.02, 0, FINE, c, 0.9, 0.5);
-    const s = r() < 0.5 ? 1 : -1, k = Math.max(3, Math.round(len / 10));
-    for (let i = 0; i < k; i++) { const u = 0.12 + (0.6 * i) / k; lane(h, p, u, u + 0.13, s * 0.12, s * 0.75, 2.4, ink.base, 0.85, 0.5); }
   }
 }
 
@@ -297,17 +276,16 @@ function turned(r, least = 0.5) {
  */
 function rays(h, F, c, count, len, wide, ink, o = {}) {
   const r = h.rng;
-  const { tilt = 0.8, lean = 0, from = 0.14, turn = r() * TAU, foot = 0.35, curl = 0.16, end = 0.2, over = 0.45, uneven = 1, bare = 0.12, point = false } = o;
+  const { tilt = 0.8, lean = 0, from = 0.14, turn = r() * TAU, foot = 0.35, curl = 0.16, end = 0.2, over = 0.45, uneven = 1, point = false } = o;
   const cl = Math.cos(lean), sl = Math.sin(lean);
   const list = [];
   for (let i = 0; i < count; i++) list.push(turn + ((i + (r() - 0.5) * 0.62 * uneven) / count) * TAU);
   if (o.gap ?? (count > 7 && r() < 0.5)) list.splice(Math.floor(r() * list.length), 1);
   list.sort((a, b) => Math.sin(b) - Math.sin(a) + (r() - 0.5) * 0.9);
-  const line = r() < 0.5 ? Math.floor(r() * list.length) : -1;
   // one pencil for most of it, and another picked up for one side
   const own = o.main || (r() < 0.68 ? ink.base : ink.deep), second = r() < 0.45 ? ink.kin || ink.light : own === ink.deep ? ink.base : r() < 0.7 ? ink.deep : ink.light;
   const side = r() * TAU, much = 0.25 + r() * 0.65;
-  list.forEach((a, i) => {
+  list.forEach((a) => {
     const near = Math.sin(a) < 0 ? 1 - (1 - tilt) * 0.45 * -Math.sin(a) : 1;
     const L = len * near * (1 - 0.30 * uneven * r() * r() + 0.10 * r());
     const pt = (ang, k) => { const x = Math.cos(ang) * k, y = Math.sin(ang) * k * tilt; return F.at(c[0] + x * cl - y * sl, c[1] + x * sl + y * cl); };
@@ -317,8 +295,7 @@ function rays(h, F, c, count, len, wide, ink, o = {}) {
     const w = wide * F.S * flat * (0.78 + r() * 0.44);
     const A = pt(a, from), C = pt(a + bend, (from + L) * 0.55), B = pt(a + bend * 0.3, L);
     const p = point ? new Part(A, C, B, w, 0.8, 0.85) : new Fan(A, C, B, w, foot);
-    if (i === line && r() < bare * 5) outline(h, p, r() < 0.5 ? ink.deep : ink.kin || ink.line);
-    else petal(h, p, ink, { end, over, pen: o.pen, main: r() < 0.1 ? pick(r, ink) : Math.cos(a - side) > much ? second : own });
+    petal(h, p, ink, { end, over, pen: o.pen, main: r() < 0.1 ? pick(r, ink) : Math.cos(a - side) > much ? second : own });
   });
 }
 
@@ -411,12 +388,12 @@ const HEADS = {
     stalk(h, F.at(0, 0), F.at(0, 0.66), F.S * 0.085, green, F.S * 0.08 * (r() - 0.5));
     const c = [0, 0.74], t = (r() - 0.5) * 0.5;
     const T = [[2.55, 1.0], [0.55, 0.92], [1.5, 0.96], [3.5, 0.84], [5.9, 0.88], [4.6, 0.56]];
-    T.forEach(([a0, k0], i) => {
+    T.forEach(([a0, k0]) => {
       const a = a0 + t + (r() - 0.5) * 0.3, k = k0 * (0.86 + r() * 0.24);
       const pt = (ang, q) => F.at(c[0] + Math.cos(ang) * q, c[1] + Math.sin(ang) * q * 0.9);
       const back = Math.cos(a) >= 0 ? -0.42 : 0.42;
       const p = new Part(pt(a, 0.03), pt(a - back * 0.6, k * 0.62), pt(a + back * 0.5, k), 0.13 * F.S, 0.9, 0.8);
-      if (i === 3 && r() < 0.5) outline(h, p, ink.deep); else petal(h, p, ink, { end: 0, over: 0.6, rough: 0.5 });
+      petal(h, p, ink, { end: 0, over: 0.6, rough: 0.5 });
     });
     const eye = F.at(...c);
     for (let i = 0; i < 5; i++) {
@@ -657,11 +634,6 @@ function stem(h, pts, ink, green, rng, steps) {
       if (s1 - s0 > 4) lay(s0, s1, v + (rng() - 0.5) * 0.26, pen * (0.9 + rng() * 0.3), c, 0.92 + rng() * 0.2, 0.74);
       s += L * (rng() < 0.3 ? 1.1 : 0.86);
     }
-  }
-  // and in places a thin line that was there first, not quite where it ended up
-  if (rng() < 0.55) {
-    const side = rng() < 0.5 ? 1 : -1, c = rng() < 0.6 ? ink.line : ink.stray;
-    for (let s = rng() * total * 0.5, n = 0; s < total && n < 3; n++) { const e = Math.min(total, s + 30 + rng() * 26); if (e - s > 10) lay(s, e, side * (1.15 + rng() * 0.35), FINE, c, 0.92, 0.7); s = e - 3; }
   }
   // a small leaf at some of its joints
   let which = rng() < 0.5 ? 1 : -1;
