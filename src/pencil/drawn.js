@@ -224,7 +224,8 @@ const lerp2 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
 /**
  * A leaf from a, along d, `len` long; it falls over to one side as it goes.
  * One of two ways, as it comes: pressed down whole in a few strokes, or one half
- * solid and the other a few ribs. Never a line round it: that is another hand's.
+ * dark along its length and the other filled across it with a lighter pencil.
+ * Never a line, nor a line with teeth: a leaf is a filled thing like a petal.
  */
 function leaf(h, a, d, len, wide, ink, o = {}) {
   const r = h.rng;
@@ -246,10 +247,11 @@ function leaf(h, a, d, len, wide, ink, o = {}) {
     const s = r() < 0.5 ? 1 : -1, dark = main === ink.light ? ink.base : ink.deep;
     const m = Math.max(1, Math.round(wide / (pen * 0.9)));
     for (let i = 0; i < m; i++) lane(h, p, 0.02 + r() * 0.06, 0.98 - r() * 0.12, s * (0.28 + (0.55 * i) / m), s * (0.22 + (0.55 * i) / m), pen * (0.9 + r() * 0.25), dark, 0.95 + r() * 0.12, 0.7);
-    const k = Math.max(3, Math.round(len / 8.5)), thin = clamp(wide * 0.3, 1.9, 3.8);
-    for (let i = 0; i < k; i++) {
-      const u = 0.08 + (0.78 * (i + r() * 0.5)) / k;
-      h.through(p.at(u, -s * 0.05), p.at(u + 0.07, -s * 0.5), p.at(Math.min(0.99, u + 0.12), -s * (0.8 + r() * 0.2)), thin, r() < 0.8 ? ink.base : ink.light, 0.92, 0.55);
+    const thin = clamp(wide * 0.42, 2.6, 5), k = Math.max(3, Math.round((len * 0.84) / (thin * 1.05)));
+    const pale = main === ink.light ? ink.light : ink.base;
+    for (const i of shuffled(r, k)) {
+      const u = 0.05 + (0.84 * (i + r() * 0.4)) / k;
+      h.through(p.at(u, -s * 0.04), p.at(u + 0.05, -s * 0.5), p.at(Math.min(0.99, u + 0.10), -s * (0.84 + r() * 0.16)), thin * (0.85 + r() * 0.3), r() < 0.85 ? pale : ink.light, 0.94 + r() * 0.1, 0.72);
     }
   }
 }
