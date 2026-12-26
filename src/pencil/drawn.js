@@ -761,7 +761,7 @@ export class PlantStrokes {
         if (k > 0) out.push({ x: n.x + Math.sin(n.angle ?? 0) * S * 0.8, y: n.y + Math.cos(n.angle ?? 0) * S * 0.8, r: S * 1.75, k });
       }
       for (const seg of sec.segments) {
-        for (let i = 0; i < seg.points.length; i += 2) { const q = seg.points[i], k = begun(q.k); if (k > 0) out.push({ x: q.x, y: q.y, r: 30, k: k * 0.62 }); }
+        for (let i = 0; i < seg.points.length; i += 2) { const q = seg.points[i], k = begun(q.k); if (k > 0) out.push({ x: q.x, y: q.y, r: 30, k: k * 0.62 }, { x: q.x, y: q.y, r: 66, k, stem: true }); }
       }
     }
     return out;

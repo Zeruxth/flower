@@ -222,7 +222,9 @@ void main() {
   vec2 w1 = w0 + (vec2(vnoise(w0 / 41.0, 74), vnoise(w0 / 41.0 + 60.0, 74)) - 0.5) * (sky ? 52.0 : 38.0);
   float slow = vnoise(w1 / (sky ? vec2(140.0, 104.0) : vec2(78.0, 56.0)), 71) * 0.70 + vnoise(w1 / (sky ? 48.0 : 26.0), 72) * 0.30;
   float open = slow - (sky ? 0.675 : green ? 0.75 : 0.82);
-  float air = textureLod(uAir, p / uView, 0.0).r;
+  // (over the ground a stalk needs it as much as a flower: it is green on green)
+  vec2 round = textureLod(uAir, p / uView, 0.0).rg;
+  float air = sky ? round.r : max(round.r, round.g);
   air = air + (vnoise(w0 / 58.0, 73) - 0.5) * 1.15 * smoothstep(0.0, 0.2, air) - (sky ? 0.60 : 0.74);
   // (whole pieces are left, not a stroke here and there: only their edges are ragged)
   float room = 0.07 - max(open, air * 0.5) - 0.10 * rand(cell, 4).x;
@@ -983,7 +985,7 @@ export class RendererPencil extends SketchPass {
   /**
    * Where the drawing opens round the plant: a small soft sheet, 1 at the
    * plant and nothing a hand's breadth from it, wide round a flower and hardly
-   * there along a stem.
+   * there along a stem; and in green, how near the stem is, for the ground.
    */
   openRound(plant, reveal) {
     const gl = this.gl, sk = this.sketch;
@@ -1001,7 +1003,7 @@ export class RendererPencil extends SketchPass {
       const x = (ax + q.x * s) * k, y = (ay - q.y * s) * k, R = q.r * s * k;
       if (R < 0.5 || x < -R || y < -R || x > W + R || y > H + R) continue;
       const g = ctx.createRadialGradient(x, y, 0, x, y, R);
-      const v = (a) => { const n = Math.round(255 * a * q.k); return `rgb(${n},${n},${n})`; };
+      const v = (a) => { const n = Math.round(255 * a * q.k); return q.stem ? `rgb(0,${n},0)` : `rgb(${n},0,0)`; };
       g.addColorStop(0, v(1)); g.addColorStop(0.52, v(0.92)); g.addColorStop(0.75, v(0.45)); g.addColorStop(1, 'rgb(0,0,0)');
       ctx.fillStyle = g;
       ctx.fillRect(x - R, y - R, R * 2, R * 2);
