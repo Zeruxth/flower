@@ -767,7 +767,36 @@ const TYPES = ['binary', 'quad', 'slider', 'action'];
  * obvious thing to steer by (more shedding as it wilts), but condition depends
  * on the growth noise, and the question sequence must not.
  */
+/**
+ * Returning questions: from the second cycle on, now and then, a question the
+ * player answered at least RETURN_GAP answers ago is asked again, so the
+ * journey text can show a change. It counts as an answer like any other. It
+ * depends on the history alone, and before the second cycle it takes nothing
+ * from the random stream, so a first cycle is the same as it always was.
+ */
+export const RETURN_FROM = ROOTS_TURNS + CYCLE.length * SEASON_TURNS;
+export const RETURN_GAP = 12;
+export const RETURN_CHANCE = 0.12;
+
+function returningPrompt(rng, history) {
+  if (history.length < RETURN_FROM) return null;
+  if (history[history.length - 1].returning) return null;
+  const again = new Set(history.filter((h) => h.returning).map((h) => h.promptId));
+  const last2 = history.slice(-2).map((h) => h.type);
+  const blocked = last2[0] === last2[1] ? last2[0] : null;   // the same type is never asked three times running
+  const eligible = [];
+  for (let i = 0; i <= history.length - RETURN_GAP; i++) {
+    const h = history[i];
+    if (h.returning || again.has(h.promptId) || h.type === 'action' || h.type === blocked) continue;
+    if (PROMPTS_BY_ID[h.promptId]) eligible.push(h.promptId);
+  }
+  if (!eligible.length || !rng.chance(RETURN_CHANCE)) return null;
+  return PROMPTS_BY_ID[rng.pick(eligible)];
+}
+
 export function pickPrompt(rng, history) {
+  const again = returningPrompt(rng, history);
+  if (again) return again;
   const used = new Set(history.map((h) => h.promptId));
   let pool = PROMPTS.filter((p) => !used.has(p.id));
   if (pool.length === 0) pool = PROMPTS.slice(); // very long game: allow repeats rather than stall

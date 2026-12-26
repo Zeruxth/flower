@@ -9,6 +9,8 @@ import { makeRng } from '../src/rng.js';
 import { ValueState, VALUE_KEYS, resolveEffects } from '../src/values.js';
 import { PROMPTS, SEASONS, ROOTS_TURNS, seasonAt } from '../src/prompts.js';
 import { cultivarName, WORDS, GENERA } from '../src/names.js';
+import { journeyText } from '../src/journey.js';
+import { PROMPTS_BY_ID } from '../src/prompts.js';
 import { TUNING } from '../src/vitality.js';
 import { MATERIALS } from '../src/materials.js';
 import { wordsOf, LOOKS, LOOK_BY_ID } from '../src/looks.js';
@@ -146,6 +148,21 @@ check('a stem is made of straight runs, not one corner per step', () => {
 });
 
 // --------------------------------------------------------------- vitality --
+
+check('how long an answer took changes how firm it is, and nothing that grows', () => {
+  const timed = (secs) => (p, i) => ({ ...alwaysFirst(p), ...(p.options ? { seconds: secs(i) } : {}) });
+  const quick = playGame('firm', 'firm', timed(() => 2)), slow = playGame('firm', 'firm', timed((i) => (i % 2 ? 60 : 2)));
+  const bare = (e) => JSON.stringify(e.plant, (k, v) => (k === 'firm' ? undefined : v));
+  if (bare(quick) !== bare(slow) || bare(quick) !== bare(playGame('firm', 'firm', alwaysFirst))) return 'the plant differs';
+  if (quick.history.map((h) => h.promptId).join() !== slow.history.map((h) => h.promptId).join()) return 'the questions differ';
+  for (const [i, h] of slow.history.entries()) {
+    const f = slow.plant.sections.find((s) => s.step === h.step).firm;
+    if (!(f >= 0 && f <= 1)) return `answer ${i + 1} is ${f} firm`;
+    if (h.pace !== undefined && i % 2 && f > 0.3) return `a minute's thought came out ${f.toFixed(2)} firm`;
+    if (h.pace !== undefined && !(i % 2) && f < 0.5) return `a quick answer came out ${f.toFixed(2)} firm`;
+  }
+  return null;
+});
 
 check('no single answer can drop vitality by more than the cap', () => {
   let worst = 0;
@@ -425,11 +442,70 @@ check('names are nearly always different, and some journeys are steady', () => {
   return null;
 });
 
-check('the same prompt is not asked twice in one game', () => {
-  for (let s = 0; s < 12; s++) {
-    const ids = playGame('r' + s, 'rg' + s, alwaysFirst, 30).history.map((h) => h.promptId);
-    if (new Set(ids).size !== ids.length) return `a prompt repeated within ${ids.length} turns`;
+check('the journey text quotes only what was answered, and is the same every time', () => {
+  for (let s = 0; s < 60; s++) {
+    const e = playGame('jt' + s, 'jtg' + s,
+      (p, i) => (p.options ? { index: (i * 5 + s * 3) % p.options.length } : { t: ((i * 37 + s * 11) % 100) / 100 }),
+      3 + (s % 35));
+    if (e.step >= 4 && s % 3 === 0 && !e.finished) e.finish('voluntary');
+    const a = journeyText(e), b = journeyText(e);
+    if (JSON.stringify(a.paragraphs) !== JSON.stringify(b.paragraphs)) return 'the text changed between two calls';
+    const all = a.paragraphs.join(' ');
+    for (const m of all.matchAll(/\u201c([^\u201d]+)\u201d/g)) {
+      const q = m[1];
+      const known = e.history.some((h) => {
+        const p = PROMPTS_BY_ID[h.promptId];
+        return (p && p.text === q) || String(h.label).replace(/[.?!]+$/, '') === q;
+      });
+      const word = a.name.epithet && a.name.epithet.split(' ').concat(a.name.closing || '').some((w) => q.includes(w) || w.includes(q));
+      if (!known && !word && !/^at |^in /.test(q)) return `quotes “${q}”, which was never asked or answered`;
+    }
+    if (!a.paragraphs.length) return 'no text';
+    if (/undefined|NaN|null/.test(all)) return `bad text: ${all}`;
   }
+  return null;
+});
+
+check('the journey text tells a returning question, with both answers', () => {
+  for (let s = 0; s < 80; s++) {
+    const e = playGame('rj' + s, 'rjg' + s,
+      (p, i) => (p.options ? { index: (i * 7 + s) % p.options.length } : { t: ((i * 37 + s) % 100) / 100 }), 60);
+    if (!e.history.some((h) => h.returning)) continue;
+    const text = journeyText(e).paragraphs.join(' ');
+    if (!/At answer \d+ you said|Asked again at answer/.test(text)) return 'a question returned and the text says nothing about it';
+    return null;
+  }
+  return 'no game had a returning question';
+});
+
+check('a journey with nothing in it says so and does not make anything up', () => {
+  const e = new Engine('empty'); e.start();
+  const j = journeyText(e);
+  if (j.paragraphs.length !== 1 || !/never asked/.test(j.paragraphs[0])) return j.paragraphs.join(' ');
+  return null;
+});
+
+check('a prompt is only asked twice as a returning question, 12 or more answers on', () => {
+  let returned = 0;
+  for (let s = 0; s < 40; s++) {
+    const hist = playGame('r' + s, 'rg' + s, alwaysFirst, 60).history;
+    const seen = new Map();
+    hist.forEach((h, i) => {
+      if (seen.has(h.promptId)) {
+        if (!h.returning) return;
+        returned++;
+      }
+      if (h.returning) {
+        const at = seen.get(h.promptId);
+        if (at === undefined) throw new Error(`${h.promptId} returns but was never asked`);
+        if (i - at < 12) throw new Error(`${h.promptId} came back after only ${i - at} answers`);
+        if (i < 23) throw new Error('a question returned in the first cycle');
+        if (hist[i - 1].returning) throw new Error('two returning questions in a row');
+      } else if (seen.has(h.promptId)) throw new Error(`${h.promptId} repeated without being a return`);
+      if (!seen.has(h.promptId)) seen.set(h.promptId, i);
+    });
+  }
+  if (returned < 5) return `only ${returned} questions came back in 40 games of 60 answers`;
   return null;
 });
 

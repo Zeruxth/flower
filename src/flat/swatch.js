@@ -20,8 +20,7 @@
 //            whites and greys, gold and red) and kraft (a brown paper bag,
 //            white, black, one green). None of them the yarns' warm earth.
 //
-// (Coloured pencil keeps its own palette in pencil.js: two pencils, blue and
-// red.) The swap is done on a colour, not on a pixel: once for an ink, a
+// (Coloured pencil keeps its own box of pencils in pencil/box.js.) The swap is done on a colour, not on a pixel: once for an ink, a
 // stem, a head, when it is made.
 
 import { oklab } from '../gl/toon.js';

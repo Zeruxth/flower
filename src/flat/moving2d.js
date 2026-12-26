@@ -5,7 +5,7 @@
 // on the same course as in the 3D world. Only the drawing differs. Each creature
 // is a few shapes made afresh every frame at its own distance; a flock or a
 // school is one item, so the painter's order can put it behind a hill or in
-// front of one.
+// front of one. `girth` is how thick one of it is, in the world's units.
 
 import { makeRng, clamp01 } from '../rng.js';
 import { groundAt } from '../gl/scene.js';
@@ -200,7 +200,7 @@ function fishPath(path, v, s, x, y, heading, size, beat) {
 
 function fishDrawer(world, ink, list, z) {
   return {
-    z,
+    z, girth: list[0].size * 1.1,
     draw(ctx, v) {
       this.box = null;
       const s = v.s(z);
@@ -333,7 +333,7 @@ function tumbleweed(world) {
       const c = Math.cos(roll);
       const sn = Math.sin(roll);
       out.push({
-        z: w.z,
+        z: w.z, girth: w.size,
         draw(ctx, v) {
           this.box = null;
           const s = v.s(w.z);
@@ -403,7 +403,10 @@ function butterflies(world) {
       const heading = Math.atan2(-Math.sin(t * 1.1 + f.seed * 5) * 1.1, Math.cos(t * 1.3 + f.seed * 9) * 1.3);
       // (a wing beating seven times a second, in stitches, is there one frame
       // and gone the next: there it is held open, as an embroidered one is)
-      const flap = view && view.calm ? 0.95 : 0.4 + Math.sin(t * Math.PI * 2 * 7 + f.seed * 20) * 0.8;
+      // (and drawn with a pencil it beats slower, and never shuts to a line)
+      const flap = view && view.calm ? 0.95 : view && view.slow
+        ? 0.72 + Math.sin(t * Math.PI * 2 * 2.6 + f.seed * 20) * 0.3
+        : 0.4 + Math.sin(t * Math.PI * 2 * 7 + f.seed * 20) * 0.8;
       const sh = new Shapes(() => f.ink);
       for (const side of [-1, 1]) {
         for (const poly of WINGS) {
@@ -420,7 +423,7 @@ function butterflies(world) {
       sh.list[body].ink = { rgb: [0.12, 0.10, 0.08], hex: 'body' };
       const list = sh.sorted();
       out.push({
-        z,
+        z, girth: 9,
         draw(ctx, v) {
           this.box = null;
           const s = v.s(z);
@@ -507,7 +510,7 @@ function deer(world) {
       for (const l of legs) if (l.z >= 0) tube(l.pts, 1);
       const list = sh.sorted();
       out.push({
-        z: d.z,
+        z: d.z, girth: d.size * 1.3,
         draw(ctx, v) {
           this.box = null;
           const s = v.s(d.z);

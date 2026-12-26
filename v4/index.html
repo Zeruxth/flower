@@ -45,8 +45,13 @@
 
   <section id="reflection" class="curtain" hidden>
     <div class="curtain-inner wide">
+      <div id="journey" class="journey" hidden></div>
+      <label class="journey-keep" id="journey-keep-row" hidden>
+        <input id="journey-keep" type="checkbox" checked>
+        <span>keep this on the specimen card</span>
+      </label>
       <label class="field">
-        <span>Give it a name.</span>
+        <span>Give it a name. This one is offered; change it, or write your own.</span>
         <input id="plant-name" type="text" maxlength="60" autocomplete="off" placeholder="&#8230;">
       </label>
       <label class="field">
@@ -60,6 +65,7 @@
   <section id="specimen" class="curtain" hidden>
     <div class="curtain-inner wide specimen-card">
       <h1 id="spec-name"></h1>
+      <div id="spec-journey" class="journey" hidden></div>
       <dl id="spec-facts"></dl>
       <p id="spec-reflection"></p>
       <div class="specimen-actions">

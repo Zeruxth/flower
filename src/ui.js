@@ -28,6 +28,10 @@ export class UI {
       name: $('plant-name'),
       reflect: $('plant-reflection'),
       seal: $('seal'),
+      journey: $('journey'),
+      journeyKeepRow: $('journey-keep-row'),
+      journeyKeep: $('journey-keep'),
+      specJourney: $('spec-journey'),
       specimen: $('specimen'),
       specName: $('spec-name'),
       specFacts: $('spec-facts'),
@@ -64,7 +68,8 @@ export class UI {
       }, 4000);
     });
     this.el.seal.addEventListener('click', () => {
-      this.h.onSeal(this.el.name.value.trim(), this.el.reflect.value.trim());
+      this.h.onSeal(this.el.name.value.trim(), this.el.reflect.value.trim(),
+        this.el.journeyKeep.checked ? this.offered : null);
     });
     this.el.specLook.addEventListener('click', () => this.h.onLookAtIt());
     this.el.specNew.addEventListener('click', () => this.h.onNewPlant());
@@ -255,13 +260,35 @@ export class UI {
     this.el.ending.hidden = false;
   }
 
-  showReflection() {
+  /**
+   * The reflection screen. `offer` is { paragraphs, name } from journey.js:
+   * the account of the journey, and the cultivar name it came out of. The game
+   * offers both and the player decides: the name field comes filled in, to keep,
+   * change or clear; the text can be left off the specimen card.
+   */
+  showReflection(offer = null) {
+    this.offered = offer ? offer.paragraphs : null;
+    this.fillJourney(this.el.journey, this.offered);
+    this.el.journeyKeepRow.hidden = !this.offered;
+    this.el.journeyKeep.checked = true;
+    if (offer && !this.el.name.value) this.el.name.value = offer.name.text;
     this.el.ending.hidden = true;
     this.el.reflection.hidden = false;
     setTimeout(() => this.el.name.focus(), 60);
   }
 
+  fillJourney(box, paragraphs) {
+    box.replaceChildren();
+    for (const t of paragraphs || []) {
+      const p = document.createElement('p');
+      p.textContent = t;
+      box.append(p);
+    }
+    box.hidden = !paragraphs || !paragraphs.length;
+  }
+
   showSpecimen(engine, stats) {
+    this.fillJourney(this.el.specJourney, engine.archive?.journey);
     this.el.reflection.hidden = true;
     this.el.specimen.hidden = false;
     this.el.specBack.hidden = true;

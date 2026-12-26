@@ -410,3 +410,18 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* the account of a journey, offered at the end and kept on the specimen card */
+.journey { display: flex; flex-direction: column; gap: 12px; }
+.journey p {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+.journey-keep {
+  display: flex; align-items: center; gap: 9px;
+  font-size: 13px; color: var(--ink-dim); cursor: pointer;
+}
+.journey-keep[hidden], .journey[hidden] { display: none; }

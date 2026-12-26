@@ -1,6 +1,7 @@
 // Bootstrap, camera, input, and the turn loop.
 
 import { Engine, SAVE_KEY, ARCHIVE_KEY } from './engine.js';
+import { journeyText } from './journey.js';
 import { support } from './gl/glutil.js';
 import { UI } from './ui.js';
 import { clamp, lerp } from './rng.js';
@@ -142,7 +143,7 @@ const ui = new UI({
   onFinish: () => { engine.finish('voluntary'); enterEnding(); },
   onReturnToNow: () => { cam.free = false; ui.setReturnVisible(false); aimCamera(1.4); },
   onRestart: () => startFresh(),
-  onEndingContinue: () => { mode = 'reflection'; ui.showReflection(); },
+  onEndingContinue: () => { mode = 'reflection'; ui.showReflection(journeyText(engine)); },
   onSeal: handleSeal,
   onLookAtIt: () => {
     mode = 'looking';
@@ -161,6 +162,15 @@ const ui = new UI({
 
 // ------------------------------------------------------------------- turns --
 
+// How long the question now up has been looked at (firm.js). Counted frame by
+// frame, and there are none while the page is hidden.
+const looked = { of: null, ms: 0, at: 0 };
+function watchPrompt(now) {
+  if (looked.of !== engine.prompt) { looked.of = engine.prompt; looked.ms = 0; }
+  if (mode === 'asking') looked.ms += clamp(now - looked.at, 0, 250);
+  looked.at = now;
+}
+
 function handleAnswer(response) {
   if (mode !== 'asking') return;
   ui.hidePrompt();
@@ -168,7 +178,7 @@ function handleAnswer(response) {
   ui.hideInspector();
   selected = null;
 
-  const result = engine.answer(response);
+  const result = engine.answer({ seconds: looked.ms / 1000, ...response });
   if (!result) return;
 
   lastNote = result.note;
@@ -199,8 +209,8 @@ function enterEnding() {
   ui.showEnding(engine);
 }
 
-function handleSeal(name, reflection) {
-  engine.archive = { name: name || 'Unnamed', reflection };
+function handleSeal(name, reflection, journey) {
+  engine.archive = { name: name || 'Unnamed', reflection, journey: journey || null };
   const stats = engine.stats();
   saveToArchive(engine, stats);
   clearSave();
@@ -544,6 +554,7 @@ function frame(now) {
   // black rather than broken. Three separate faults hid behind that. Now the
   // first one says so, with a stack, and stops.
   try {
+    watchPrompt(now);
     const resting = idle(now);
     // resting frames come further apart on purpose; that is not the machine
     // being slow, and the renderer must not turn its resolution down for it
@@ -753,6 +764,7 @@ function saveToArchive(e, stats) {
       at: Date.now(),
       name: e.archive?.name,
       reflection: e.archive?.reflection,
+      journey: e.archive?.journey,
       seed: e.seed,
       stats: {
         age: stats.age, height: Math.round(stats.height), length: Math.round(stats.length),

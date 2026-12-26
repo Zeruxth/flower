@@ -1,7 +1,9 @@
 # Meaning, stages and cultivar names
 
-A planning document. Steps 1, 2 and 4 of the order of work at the bottom are
-done; the rest is not implemented yet.
+A planning document. Every step of the order of work at the bottom is done (returning
+questions in `src/prompts.js`, the journey text in `src/journey.js`, the
+reflection screen). The condition override in the seasons list was decided
+against, and the archive is built later, together with its UI design.
 
 ## What the game is about
 
@@ -27,6 +29,11 @@ it was grown. At the end the player learns which cultivar they grew.
   game proposes a cultivar name and a journey text. The player can keep them,
   edit them, or replace them with their own. This replaces the README principle
   "the game never interprets for you" with "the game offers, the player decides".
+- **How firm an answer was is drawn, never said.** `src/firm.js` reads it from
+  where the answer was put on its line, or for a choice from how long it took
+  against that player's own usual. It decides only how much of the drawing is
+  rubbed out for that part of the plant. What grows, the questions, the name and
+  the journey text do not know about it.
 - **Names are procedural.** No AI API. The same answers always produce the same
   name, it works offline, and it needs no server.
 
@@ -71,7 +78,7 @@ stays grounded.
    - **Opening**: other people, being seen, love. (Intimacy.)
    - **Giving**: what you make, want, and leave behind. (Generativity.)
    - **Shedding**: loss, memory, letting go. (Integrity.)
-3. **Condition override (not done, needs a decision).** The idea: once the
+3. **Condition override (decided against, 25 Dec).** The idea: once the
    plant is `wilting` or worse, Shedding questions become much more likely. The
    catch is that the question sequence has to depend on the answers alone. The
    plant's condition depends on the growth noise, and the tests and
@@ -197,10 +204,11 @@ fields) → specimen card.
 
 ## Order of work
 
-1. Add `season` tags to all prompts and make `pickPrompt` season-aware. This is
+1. (Done.) Add `season` tags to all prompts and make `pickPrompt` season-aware. This is
    playable and testable in `tools/simulate.js`.
-2. Write new prompts for Giving, joy and conflict.
-3. Returning questions.
-4. Name generator (genus table and word banks), testable in Node.
-5. Journey text.
-6. Changes to the reflection screen.
+2. (Done.) Write new prompts for Giving, joy and conflict.
+3. Returning questions. **Done** (`returningPrompt` in `src/prompts.js`: from answer 23, 12% a turn, a question at least 12 answers old, never an action, never twice in a row).
+4. Name generator (genus table and word banks), testable in Node. **Done.**
+5. Journey text. **Done** (`src/journey.js`, including the returns paragraph).
+6. Changes to the reflection screen. **Done:** the account is shown, the name comes
+   filled in, the account can be left off the specimen card.

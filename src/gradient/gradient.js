@@ -152,7 +152,7 @@ function auraColour(c) {
 const PART_KEY = { leaf: 'rgb(0,255,0)', stem: 'rgb(0,255,0)', petal: 'rgb(255,0,0)', eye: 'rgb(255,255,0)' };
 /**
  * The plant drawn for the looks that colour it from the player's palette
- * (pencil, oil): which part in red (a quarter for each: stem, leaf, petal,
+ * (oil): which part in red (a quarter for each: stem, leaf, petal,
  * eye), how light the ink was in green, and a number of its own in blue, so
  * two sections' petals are not one flat colour.
  */
@@ -447,7 +447,7 @@ export class Sketch extends Renderer2D {
     if (this.mode === 'pixel') return PART_KEY[partOf(ink.rgb)];
     // (iron: the lines green, everything with an area to it red, to be drawn as its outline)
     if (this.mode === 'iron') return partOf(ink.rgb) === 'stem' ? 'rgb(0,255,0)' : 'rgb(255,0,0)';
-    if (this.mode === 'pencil' || this.mode === 'oil') return partCode(ink.rgb);
+    if (this.mode === 'oil') return partCode(ink.rgb);
     if (this.mode !== 1) return super.plantColour(ink, over);
     return css(auraColour(ink.rgb));
   }
@@ -478,7 +478,15 @@ export class Sketch extends Renderer2D {
     // where the world's origin is on the screen: the board's texture is pinned there
     this.anchor = [v.X(0, s0), v.Y(0, s0)];
     this.scale0 = s0;
+    // (and for a look whose strokes stay on the things they draw, near and far:
+    // the one point on the page no layer's motion moves, how near a depth is,
+    // and what is moving)
+    this.centre = [v.W / 2, v.H / 2 - v.tilt];
+    this.s0 = s0;
+    this.nearOf = (z) => Math.min(3.9996, Math.max(0, s0 ? v.s(z) / s0 : 0));
     const moving = this.moving.at(time * 0.001, plant, v);
+    this.movingNow = moving;
+    this.viewNow = v;
     const ctx = this.ctx;
     this.drawSky(ctx, v);
     const items = this.world.items;

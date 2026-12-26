@@ -6,6 +6,7 @@
 
 import { makeRng, hashString, clamp01 } from './rng.js';
 import { ValueState, resolveEffects } from './values.js';
+import { firmness, thinking } from './firm.js';
 import { PROMPTS_BY_ID, pickPrompt } from './prompts.js';
 import { createPlant, seedPlant, growSection, growthParams, measureStructure } from './growth.js';
 import { createVitality, stepVitality, conditionNote } from './vitality.js';
@@ -66,7 +67,8 @@ export class Engine {
 
   /**
    * Apply a response and grow one section.
-   * @param {object} response { index } for binary/quad, { t } for slider/action
+   * @param {object} response { index } for binary/quad, { t } for slider/action;
+   *   with `seconds`, how long the question was looked at, when that is known
    */
   answer(response) {
     if (this.finished || !this.prompt) return null;
@@ -140,6 +142,9 @@ export class Engine {
       baseHue: this.plant.baseHue,
     });
 
+    const firm = firmness(prompt, response, this.history.map((h) => h.pace).filter((p) => p !== undefined));
+    if (firm !== null) section.firm = firm;
+
     const struct = measureStructure(this.plant);
     const before = this.vit.condition;
     stepVitality(this.vit, struct, derived);
@@ -147,8 +152,10 @@ export class Engine {
     section.condition = this.vit.condition;
 
     this.lastNote = conditionNote(before, this.vit.condition);
+    const returning = this.history.some((h) => h.promptId === prompt.id);
     this.history.push({
       step: section.step,
+      returning,
       promptId: prompt.id,
       type: prompt.type,
       tone: prompt.tone,
@@ -156,6 +163,7 @@ export class Engine {
       label,
       t,
       vitality: this.vit.vitality,
+      ...(prompt.options && response.seconds >= 0 ? { pace: thinking(prompt, response.seconds) } : {}),
     });
 
     if (this.vit.dead) {
