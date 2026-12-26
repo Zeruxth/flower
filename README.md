@@ -1528,6 +1528,7 @@ src/values.js                 the six hidden values and their second-order readi
 src/prompts.js                80 prompts, their seasons, and the rules for choosing them
 src/names.js                  cultivar names: genera, the words behind every answer, the turning point
 src/journey.js                the account of the journey offered at the end, quoted from the answers
+src/firm.js                   how firmly an answer was given; only the drawing knows
 src/looks.js                  the twelve looks and which renderer draws each
 src/bloom.js                  how a flower opens from a bud
 src/clay/ collage/ yarn/ riso/ pixel/ iron/ pencil/ oil/ gradient/
