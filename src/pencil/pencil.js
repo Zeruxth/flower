@@ -795,7 +795,7 @@ export class RendererPencil extends SketchPass {
     // where the plant's root is on the page: all the rest of the sheet goes by it
     // (at whole pixels unless the zoom is changing: the same grain falls on the same pixels)
     const p0 = sk.project(cam, 0, 0), d = this.dpr;
-    const at = zoom === this.lastZoom ? [Math.round(p0.x * d) / d, Math.round(p0.y * d) / d] : [p0.x, p0.y];
+    const at = zoom === (this.lastZoom ?? zoom) ? [Math.round(p0.x * d) / d, Math.round(p0.y * d) / d] : [p0.x, p0.y];
     this.lastZoom = zoom;
     this.ensurePaper();
     this.layBoard(plant, cam, time, sections, at, zoom);
