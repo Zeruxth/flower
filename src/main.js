@@ -162,6 +162,15 @@ const ui = new UI({
 
 // ------------------------------------------------------------------- turns --
 
+// How long the question now up has been looked at (firm.js). Counted frame by
+// frame, and there are none while the page is hidden.
+const looked = { of: null, ms: 0, at: 0 };
+function watchPrompt(now) {
+  if (looked.of !== engine.prompt) { looked.of = engine.prompt; looked.ms = 0; }
+  if (mode === 'asking') looked.ms += clamp(now - looked.at, 0, 250);
+  looked.at = now;
+}
+
 function handleAnswer(response) {
   if (mode !== 'asking') return;
   ui.hidePrompt();
@@ -169,7 +178,7 @@ function handleAnswer(response) {
   ui.hideInspector();
   selected = null;
 
-  const result = engine.answer(response);
+  const result = engine.answer({ seconds: looked.ms / 1000, ...response });
   if (!result) return;
 
   lastNote = result.note;
@@ -545,6 +554,7 @@ function frame(now) {
   // black rather than broken. Three separate faults hid behind that. Now the
   // first one says so, with a stack, and stops.
   try {
+    watchPrompt(now);
     const resting = idle(now);
     // resting frames come further apart on purpose; that is not the machine
     // being slow, and the renderer must not turn its resolution down for it

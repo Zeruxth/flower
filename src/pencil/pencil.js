@@ -45,7 +45,8 @@
 //     and are laid afresh: drawn in over the old ones, one at a time (turning).
 //
 // Where the plant grows over what is there, that is rubbed out first: an eraser
-// goes to and fro (rubs in drawn.js, `rub` here) and does not get everything.
+// goes to and fro (rubs in drawn.js, `rub` here) and does not get everything. The
+// less sure the answer (firm.js), the less it gets, and what was there shows through.
 
 import { SketchPass } from '../gl/sketchpass.js';
 import { unchanged, adapt } from '../gl/still.js';
@@ -487,7 +488,7 @@ float wander(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0
 void main() {
   vec4 s = texture(uPaper, vGrain);
   if (vKind > 0.5) {
-    float a = clamp(vHalf + 0.5 - abs(vAt.y), 0.0, 1.0);
+    float a = clamp(vHalf + 0.5 - abs(vAt.y), 0.0, 1.0) * (1.0 - 2.0 * fract(vKind));
     o = vec4(bare(vPage), 1.0) * a;
     return;
   }
@@ -1028,23 +1029,26 @@ export class RendererPencil extends SketchPass {
     ctx.fillRect(0, 0, W, H);
     ctx.setTransform(s, 0, 0, -s, x0, y0);
     ctx.lineCap = ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#fff';
+    // (never less rubbed for a lighter hand going over it after)
+    ctx.globalCompositeOperation = 'lighten';
     const L = -x0 / s, R = (W - x0) / s, T = y0 / s, B = (y0 - H) / s;
     for (const { clock, rubs } of this.plant.rubs(plant, reveal, this.sketch.lens({ x: 0, y: -1e9, zoom: 1 }).ey)) {
       for (const r of rubs) {
         const w = r.wide, f = (clock - r.from) / r.takes;
         if (f <= 0 || r.x1 < L - w || r.x0 > R + w || r.y1 < B - w || r.y0 > T + w) continue;
         const p = r.pts, n = Math.min(1, f) * (p.length - 1), m = Math.floor(n);
-        ctx.globalAlpha = r.press;
-        ctx.lineWidth = w;
+        const g = Math.round(r.level * 255);
+        ctx.strokeStyle = `rgb(${g},${g},${g})`;
         ctx.beginPath();
         ctx.moveTo(p[0][0], p[0][1]);
         for (let i = 1; i <= m; i++) ctx.lineTo(p[i][0], p[i][1]);
         if (m < p.length - 1) ctx.lineTo(p[m][0] + (p[m + 1][0] - p[m][0]) * (n - m), p[m][1] + (p[m + 1][1] - p[m][1]) * (n - m));
-        ctx.stroke();
+        // (softer at its sides, where it only brushes the paper)
+        for (const [by, a] of [[1.3, 0.35], [0.85, 1]]) { ctx.lineWidth = w * by; ctx.globalAlpha = r.press * a; ctx.stroke(); }
       }
     }
     ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, this.texRub);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);

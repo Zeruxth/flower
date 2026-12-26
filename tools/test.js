@@ -149,6 +149,21 @@ check('a stem is made of straight runs, not one corner per step', () => {
 
 // --------------------------------------------------------------- vitality --
 
+check('how long an answer took changes how firm it is, and nothing that grows', () => {
+  const timed = (secs) => (p, i) => ({ ...alwaysFirst(p), ...(p.options ? { seconds: secs(i) } : {}) });
+  const quick = playGame('firm', 'firm', timed(() => 2)), slow = playGame('firm', 'firm', timed((i) => (i % 2 ? 60 : 2)));
+  const bare = (e) => JSON.stringify(e.plant, (k, v) => (k === 'firm' ? undefined : v));
+  if (bare(quick) !== bare(slow) || bare(quick) !== bare(playGame('firm', 'firm', alwaysFirst))) return 'the plant differs';
+  if (quick.history.map((h) => h.promptId).join() !== slow.history.map((h) => h.promptId).join()) return 'the questions differ';
+  for (const [i, h] of slow.history.entries()) {
+    const f = slow.plant.sections.find((s) => s.step === h.step).firm;
+    if (!(f >= 0 && f <= 1)) return `answer ${i + 1} is ${f} firm`;
+    if (h.pace !== undefined && i % 2 && f > 0.3) return `a minute's thought came out ${f.toFixed(2)} firm`;
+    if (h.pace !== undefined && !(i % 2) && f < 0.5) return `a quick answer came out ${f.toFixed(2)} firm`;
+  }
+  return null;
+});
+
 check('no single answer can drop vitality by more than the cap', () => {
   let worst = 0;
   for (let s = 0; s < 30; s++) {

@@ -693,44 +693,55 @@ export function drawSection(plant, section, tips) {
     const inks = nearest(FLOWERS, B.h);
     if (LEAVES[node.kind]) LEAVES[node.kind](own, F, green);
     else (HEADS[node.kind] || HEADS.disc)(own, F, inks, green, node);
+    // Where little was rubbed out for it, what was there shows through: the paper
+    // kept under its parts is only partly there (the fraction of its kind).
+    const through = 0.42 * clamp01((0.48 - firmOf(section)) / 0.40);
+    for (let i = from; i < own.count; i++) if (own.out[i * FLOATS + 15]) own.out[i * FLOATS + 15] += through;
     const at = Math.min(1, (node.k ?? 0) / Math.max(1, section.steps));
     h.time(from, at, at + OPEN_SPAN);
   }
   return new Float32Array(h.out);
 }
 
+/** How firmly the section's answer was given (firm.js); in between, where nobody knows. */
+const firmOf = (sec) => sec.firm ?? 0.55;
+
 /**
  * To and fro with an eraser over a patch about c, R across: one zigzag, never
  * lifted, that begins at one side and works its way over to the other. No two
  * of its strokes are of a length, so the patch is as ragged as a rubbed one is.
  */
-function scrub(out, r, c, R, lean, wide, press, from, takes) {
+function scrub(out, r, c, R, lean, wide, press, level, from, takes) {
   const d = [Math.cos(lean), Math.sin(lean)], n = [-d[1], d[0]];
-  const rows = Math.max(3, Math.ceil((R * 1.9) / (wide * 0.74)));
+  const rows = Math.max(3, Math.ceil((R * 1.9) / (wide * 0.60)));
   const at = (v, u) => [c[0] + d[0] * u + n[0] * v, c[1] + d[1] * u + n[1] * v];
   let last = null;
   for (let i = 0; i <= rows; i++) {
     const v = -1 + (2 * i) / rows + (r() - 0.5) * 0.16, half = (0.42 + 0.58 * Math.sqrt(Math.max(0, 1 - v * v))) * R;
-    const way = i % 2 ? 1 : -1, end = at(v * R * 0.95, way * half * (0.72 + r() * 0.62));
+    const way = i % 2 ? 1 : -1, end = at(v * R * 0.95, way * half * (0.84 + r() * 0.34));
     if (last) {
       const bow = R * (0.03 + r() * 0.09) * way, pts = [];
       for (let k = 0; k <= 5; k++) {
         const u = k / 5, b = Math.sin(Math.PI * u) * bow;
         pts.push([last[0] + (end[0] - last[0]) * u + n[0] * b, last[1] + (end[1] - last[1]) * u + n[1] * b]);
       }
-      rubbing(out, pts, wide * (0.80 + r() * 0.34), press * (0.74 + r() * 0.42), from + (takes * (i - 1)) / rows, takes / rows);
+      rubbing(out, pts, wide * (0.80 + r() * 0.34), press * (0.80 + r() * 0.30), level, from + (takes * (i - 1)) / rows, takes / rows);
     }
     last = end;
   }
 }
-function rubbing(out, pts, wide, press, from, takes) {
+function rubbing(out, pts, wide, press, level, from, takes) {
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-  out.push({ pts, wide, press: Math.min(1, press), from, takes, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+  out.push({ pts, wide, press: Math.min(1, press), level, from, takes, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
 }
 
-/** The eraser's strokes for one section: along where the stem will go, then a patch where each flower will be. */
+/**
+ * The eraser's strokes for one section: along where the stem will go, then a
+ * patch where each flower will be. A firm answer rubs wide and clean; one that
+ * could have gone either way hardly touches what was there.
+ */
 function rubSection(sec, level) {
-  const r = makeRng(9091 + sec.step * 7919), out = [];
+  const r = makeRng(9091 + sec.step * 7919), out = [], firm = firmOf(sec);
   const when = (k) => (k ?? 0) / Math.max(1, sec.steps);
   for (const seg of sec.segments) {
     const P = seg.points;
@@ -738,23 +749,24 @@ function rubSection(sec, level) {
     for (let i = 1; i < P.length; i++) {
       const a = P[i - 1], b = P[i], wide = ((a.w + b.w) / 2) * STEM_DRAWN * THICK;
       const from = Math.max(0, when(b.k) - 0.10);
-      for (const side of [-1, 1]) rubbing(out, [[a.x + side * (1 + r()), a.y], [b.x + side * (1 + r()), b.y]], wide + 4 + r() * 5, 0.72, from, 0.05);
+      for (const side of [-1, 1]) rubbing(out, [[a.x + side * (1 + r()), a.y], [b.x + side * (1 + r()), b.y]], wide + 4 + r() * 5, 0.85, 0.76 + 0.2 * firm, from, 0.05);
       since += Math.hypot(b.x - a.x, b.y - a.y);
       // (over the land, across it as well)
       if (since > 15 && b.y < level + 70) {
         since = 0;
         const L = 24 + r() * 17, t = 0.95 + (r() - 0.5) * 0.35, dx = Math.cos(t) * L, dy = Math.sin(t) * L;
-        rubbing(out, [[b.x - dx, b.y - dy], [b.x + 3, b.y - 2], [b.x + dx, b.y + dy]], 15 + r() * 6, 0.66, from, 0.07);
+        rubbing(out, [[b.x - dx, b.y - dy], [b.x + 3, b.y - 2], [b.x + dx, b.y + dy]], 15 + r() * 6, 0.80, 0.60 + 0.34 * firm, from, 0.07);
       }
     }
   }
   for (const n of sec.nodes) {
     const S = Math.max(15, n.size * HEAD), leafy = !!LEAVES[n.kind], q = makeRng(n.seed * 17 + 5);
     const c = [n.x + Math.sin(n.angle ?? 0) * S * 0.8, n.y + Math.cos(n.angle ?? 0) * S * 0.8];
-    const R = S * (leafy ? 0.90 : 1.20), wide = clamp(R * 0.30, 8, 20), lean = 0.95 + (q() - 0.5) * 0.7, from = Math.max(0, when(n.k) - 0.26);
-    scrub(out, q, c, R * 1.08, lean, wide, 0.62, from, 0.26);
-    // (and over the middle of it again, at another slant, where it did not come off)
-    scrub(out, q, [c[0] + (q() - 0.5) * R * 0.3, c[1] + (q() - 0.5) * R * 0.3], R * 0.80, lean + 0.45 + q() * 0.5, wide * 1.05, 0.55, from + 0.22, 0.16);
+    const R = S * (leafy ? 0.80 : 1.0) * (0.80 + 0.50 * firm) * (0.88 + q() * 0.24), wide = clamp(R * 0.36, 8, 24);
+    const lean = 0.95 + (q() - 0.5) * 1.5, clean = 0.46 + 0.52 * firm, from = Math.max(0, when(n.k) - 0.26);
+    scrub(out, q, c, R * 1.05, lean, wide, 0.82, clean * 0.90, from, 0.26);
+    // (and, meaning it, over the middle of it again at another slant)
+    if (firm > 0.4) scrub(out, q, [c[0] + (q() - 0.5) * R * 0.3, c[1] + (q() - 0.5) * R * 0.3], R * 0.78, lean + 0.45 + q() * 0.5, wide * 1.05, 0.72, clean, from + 0.22, 0.16);
   }
   return out;
 }

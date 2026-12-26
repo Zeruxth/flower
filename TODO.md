@@ -9,10 +9,12 @@ Kept by hand; last checked against `main` on 2026-12-25.
   on the reflection screen and the specimen card.
 - Returning questions: from answer 23, a question answered 12 or more answers
   ago comes back now and then; the journey text tells what changed.
+- How firmly each answer was given (`src/firm.js`): where it was put on its
+  line, or for a choice how long it took. Only the coloured pencil shows it.
 - Looks: 3D, Illustrated, ASCII, Crochet, Riso, Clay, Collage, Aura, Pixel
   Gothic, Cast Iron, Coloured Pencil, Oil Paint. All closed as far as the
   design goes.
-- Tools: `node tools/test.js` (50 passing), `tools/simulate.js`
+- Tools: `node tools/test.js` (51 passing), `tools/simulate.js`
   (signal / noise 1.63x, wants > 1.3), `bench.html`, `shaders.html`, `?stats`.
 
 ## Open

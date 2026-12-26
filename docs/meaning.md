@@ -29,6 +29,11 @@ it was grown. At the end the player learns which cultivar they grew.
   game proposes a cultivar name and a journey text. The player can keep them,
   edit them, or replace them with their own. This replaces the README principle
   "the game never interprets for you" with "the game offers, the player decides".
+- **How firm an answer was is drawn, never said.** `src/firm.js` reads it from
+  where the answer was put on its line, or for a choice from how long it took
+  against that player's own usual. It decides only how much of the drawing is
+  rubbed out for that part of the plant. What grows, the questions, the name and
+  the journey text do not know about it.
 - **Names are procedural.** No AI API. The same answers always produce the same
   name, it works offline, and it needs no server.
 
