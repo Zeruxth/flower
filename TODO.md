@@ -13,21 +13,21 @@ Kept by hand; last checked against `main` on 2026-12-25.
   line, or for a choice how long it took. Only the coloured pencil shows it.
 - Looks: 3D, Illustrated, ASCII, Crochet, Riso, Clay, Collage, Aura, Pixel
   Gothic, Cast Iron, Coloured Pencil, Oil Paint. All closed as far as the
-  design goes.
+  design goes (Coloured Pencil closed 26 Dec; not yet run on a real graphics
+  card: watch for a hitch as the camera climbs, when the next piece is laid).
 - Tools: `node tools/test.js` (51 passing), `tools/simulate.js`
   (signal / noise 1.63x, wants > 1.3), `bench.html`, `shaders.html`, `?stats`.
 
 ## Open
-- **Coloured Pencil on a real graphics card.** The look itself is approved
-  (26 Dec). The drawing is one sheet the camera moves over, laid out once for
-  a piece somewhat bigger than the page and only drawn after that. Not yet run
-  on a real card: check that there is no hitch when the next piece is laid.
 - **The design is not closed.** The working file is "Visual Development" in
   Figma (https://www.figma.com/design/lXuTIkNilpR0Wnvh8ewYyJ/Visual-Developement,
   page "UI"): the looks board is there, and below it nine screens of the game
   as it is now, as live text and layers (question with two and four choices,
   slider, action, condition note, history, ending, reflection, specimen card).
   Nothing in the code follows that file yet; redesign there, then bring it back.
+  Four directions for it are below those screens (section "UI directions, 26
+  Dec"): the table, nothing but words, the label, the story so far. None is
+  chosen yet.
 - **Specimen gallery (the archive).** Finished plants are already written to
   `localStorage` (`flower.archive.v1`, last 60: name, reflection, journey
   text, facts) but nothing shows them. To be built after the UI is designed,
