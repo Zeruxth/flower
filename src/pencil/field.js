@@ -112,7 +112,7 @@ export class Field {
           const one = () => { const k = r(); return pale ? (k < 0.55 ? inks.base : inks.deep) : k < 0.55 ? inks.base : k < 0.80 ? inks.deep : inks.light; };
           const tilt = 0.55 + r() * 0.4, turn = r() * 6.3, up = (r() - 0.5) * 0.7;
           const pt = (a, k) => [x + Math.cos(a) * k * R, y + Math.sin(a) * k * R * tilt];
-          const pen = clamp(R * 0.30, 1.7, 5.6);
+          const pen = clamp(R * 0.30, 1.7, 8.5);
           if (R < 4.5) {
             for (let k = 0; k < 3; k++) dab(h, pt(turn + k * 2.1, 0.42), 1.1 + (r() - 0.5) * 1.6, R * 0.7, clamp(R * 0.55, 1.5, 2.6), k ? inks.base : one(), 1);
             if (kind === 'daisy' || r() < 0.3) dab(h, [x, y], 0.4, 1, 1.7, eye.c, 1);
@@ -126,7 +126,7 @@ export class Field {
             if (R > 8) h.curve([x - R * 0.1, y - R * 0.55], [x - R * 0.2, y - R * 0.1], [x - R * 0.1, y + R * 0.3], pen * 0.6, inks.deep, 0.95, 0.5);
           } else if (kind === 'poppy') {
             // broad dabs that lean on each other, and a dark eye
-            const n = R > 10 ? 9 : 5, main = r() < 0.6 ? inks.base : inks.deep;
+            const n = R > 16 ? 13 : R > 10 ? 9 : 5, main = r() < 0.6 ? inks.base : inks.deep;
             for (let k = 0; k < n; k++) {
               const a = turn + k * 2.4, q = 0.16 + 0.42 * Math.sqrt((k + 0.5) / n);
               dab(h, pt(a, q), 1.1 + (r() - 0.5) * 1.1, R * (0.55 + r() * 0.4), pen * 1.35, r() < 0.72 ? main : one(), 1);

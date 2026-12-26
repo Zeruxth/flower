@@ -17,9 +17,9 @@ Kept by hand; last checked against `main` on 2026-12-25.
 
 ## Open
 - **Coloured Pencil on a real graphics card.** The look itself is approved
-  (26 Dec), and its strokes now stay on what they draw while the camera moves.
-  Not yet run on a real card: a million or so stroke cells are laid out each
-  frame, so check how it runs, above all while the camera moves.
+  (26 Dec). The drawing is one sheet the camera moves over, laid out once for
+  a piece somewhat bigger than the page and only drawn after that. Not yet run
+  on a real card: check that there is no hitch when the next piece is laid.
 - **The design is not closed.** The working file is "Visual Development" in
   Figma (https://www.figma.com/design/lXuTIkNilpR0Wnvh8ewYyJ/Visual-Developement,
   page "UI"): the looks board is there, and below it nine screens of the game

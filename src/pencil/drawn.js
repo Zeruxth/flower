@@ -699,22 +699,62 @@ export function drawSection(plant, section, tips) {
   return new Float32Array(h.out);
 }
 
-/** The pieces of bare paper among some strokes, as paths, each with when it is laid. */
-function papers(data) {
-  const out = [];
-  for (let i = 0; i < data.length; i += FLOATS) {
-    const kind = data[i + 15];
-    if (!kind) continue;
-    const p = new Part([data[i], data[i + 1]], [data[i + 2], data[i + 3]], [data[i + 4], data[i + 5]], (data[i + 6] / 2) * (kind === 1 ? 1.2 : 1.25), data[i + 8], data[i + 9]);
-    const path = new Path2D(), N = 12;
-    const half = kind === 1 ? (u) => p.half(u) : () => p.wide;
-    for (let k = 0; k <= N * 2 + 1; k++) {
-      const u = k <= N ? k / N : (N * 2 + 1 - k) / N;
-      const q = add(p.mid(u), p.out(u), (k <= N ? 1 : -1) * half(u));
-      if (k) path.lineTo(q[0], q[1]); else path.moveTo(q[0], q[1]);
+/**
+ * To and fro with an eraser over a patch about c, R across: one zigzag, never
+ * lifted, that begins at one side and works its way over to the other. No two
+ * of its strokes are of a length, so the patch is as ragged as a rubbed one is.
+ */
+function scrub(out, r, c, R, lean, wide, press, from, takes) {
+  const d = [Math.cos(lean), Math.sin(lean)], n = [-d[1], d[0]];
+  const rows = Math.max(3, Math.ceil((R * 1.9) / (wide * 0.74)));
+  const at = (v, u) => [c[0] + d[0] * u + n[0] * v, c[1] + d[1] * u + n[1] * v];
+  let last = null;
+  for (let i = 0; i <= rows; i++) {
+    const v = -1 + (2 * i) / rows + (r() - 0.5) * 0.16, half = (0.42 + 0.58 * Math.sqrt(Math.max(0, 1 - v * v))) * R;
+    const way = i % 2 ? 1 : -1, end = at(v * R * 0.95, way * half * (0.72 + r() * 0.62));
+    if (last) {
+      const bow = R * (0.03 + r() * 0.09) * way, pts = [];
+      for (let k = 0; k <= 5; k++) {
+        const u = k / 5, b = Math.sin(Math.PI * u) * bow;
+        pts.push([last[0] + (end[0] - last[0]) * u + n[0] * b, last[1] + (end[1] - last[1]) * u + n[1] * b]);
+      }
+      rubbing(out, pts, wide * (0.80 + r() * 0.34), press * (0.74 + r() * 0.42), from + (takes * (i - 1)) / rows, takes / rows);
     }
-    path.closePath();
-    out.push([path, data[i + 12]]);
+    last = end;
+  }
+}
+function rubbing(out, pts, wide, press, from, takes) {
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  out.push({ pts, wide, press: Math.min(1, press), from, takes, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+}
+
+/** The eraser's strokes for one section: along where the stem will go, then a patch where each flower will be. */
+function rubSection(sec, level) {
+  const r = makeRng(9091 + sec.step * 7919), out = [];
+  const when = (k) => (k ?? 0) / Math.max(1, sec.steps);
+  for (const seg of sec.segments) {
+    const P = seg.points;
+    let since = 0;
+    for (let i = 1; i < P.length; i++) {
+      const a = P[i - 1], b = P[i], wide = ((a.w + b.w) / 2) * STEM_DRAWN * THICK;
+      const from = Math.max(0, when(b.k) - 0.10);
+      for (const side of [-1, 1]) rubbing(out, [[a.x + side * (1 + r()), a.y], [b.x + side * (1 + r()), b.y]], wide + 4 + r() * 5, 0.72, from, 0.05);
+      since += Math.hypot(b.x - a.x, b.y - a.y);
+      // (over the land, across it as well)
+      if (since > 15 && b.y < level + 70) {
+        since = 0;
+        const L = 24 + r() * 17, t = 0.95 + (r() - 0.5) * 0.35, dx = Math.cos(t) * L, dy = Math.sin(t) * L;
+        rubbing(out, [[b.x - dx, b.y - dy], [b.x + 3, b.y - 2], [b.x + dx, b.y + dy]], 15 + r() * 6, 0.66, from, 0.07);
+      }
+    }
+  }
+  for (const n of sec.nodes) {
+    const S = Math.max(15, n.size * HEAD), leafy = !!LEAVES[n.kind], q = makeRng(n.seed * 17 + 5);
+    const c = [n.x + Math.sin(n.angle ?? 0) * S * 0.8, n.y + Math.cos(n.angle ?? 0) * S * 0.8];
+    const R = S * (leafy ? 0.90 : 1.20), wide = clamp(R * 0.30, 8, 20), lean = 0.95 + (q() - 0.5) * 0.7, from = Math.max(0, when(n.k) - 0.26);
+    scrub(out, q, c, R * 1.08, lean, wide, 0.62, from, 0.26);
+    // (and over the middle of it again, at another slant, where it did not come off)
+    scrub(out, q, [c[0] + (q() - 0.5) * R * 0.3, c[1] + (q() - 0.5) * R * 0.3], R * 0.80, lean + 0.45 + q() * 0.5, wide * 1.05, 0.55, from + 0.22, 0.16);
   }
   return out;
 }
@@ -722,7 +762,7 @@ function papers(data) {
 /** The whole plant's strokes, kept between frames: what has settled in one run, the section being drawn in another. */
 export class PlantStrokes {
   constructor() { this.clear(); }
-  clear() { this.kept = new Map(); this.key = null; this.settled = null; this.count = 0; }
+  clear() { this.kept = new Map(); this.rubbed = new Map(); this.key = null; this.settled = null; this.count = 0; }
   section(plant, sec, tips) {
     const key = `${sec.nodes.length}:${sec.segments.length}:${sec.segments.map((s) => (tips.has(s.tipId) ? s.points.length : 0)).join()}`;
     const had = this.kept.get(sec.step);
@@ -732,39 +772,18 @@ export class PlantStrokes {
     return data;
   }
   /**
-   * The paper the plant takes up, as paths in its own lengths: what has settled
-   * in one, the section being drawn in parts, each from when it is begun.
+   * What is rubbed out to make room for it, a section at a time: how far that
+   * section's growing has come, and the eraser's strokes, each from when. The
+   * land is below `level`: there the stem needs more room, being green on green.
    */
-  room(plant, reveal) {
-    const { live, settled, liveClock } = this.of(plant, reveal);
-    if (this.roomFor !== settled) {
-      this.roomFor = settled;
-      this.roomSettled = new Path2D();
-      for (const [path] of papers(settled)) this.roomSettled.addPath(path);
-    }
-    if (this.roomLiveFor !== live) {
-      this.roomLiveFor = live;
-      this.roomLive = live ? papers(live).map(([path, at]) => ({ path, at })) : [];
-    }
-    return { settled: this.roomSettled, live: this.roomLive, clock: liveClock };
-  }
-
-  /** Round what the drawing opens, and how much: each flower, and lightly along the stems. */
-  heads(plant, reveal) {
-    const out = [];
-    for (const sec of plant?.sections || []) {
+  rubs(plant, reveal, level) {
+    return (plant?.sections || []).map((sec) => {
+      let had = this.rubbed.get(sec.step);
+      const key = `${sec.nodes.length}:${sec.segments.map((g) => g.points.length).join()}`;
+      if (!had || had.sec !== sec || had.key !== key) this.rubbed.set(sec.step, had = { sec, key, rubs: rubSection(sec, level) });
       const live = reveal && sec.step === reveal.step;
-      const clock = live ? reveal.bloom ?? reveal.progress * (1 + OPEN_SPAN) : 9;
-      const begun = (k) => clamp01((clock - (k ?? 0) / Math.max(1, sec.steps)) / 0.3);
-      for (const n of sec.nodes) {
-        const S = Math.max(15, n.size * HEAD), k = begun(n.k);
-        if (k > 0) out.push({ x: n.x + Math.sin(n.angle ?? 0) * S * 0.8, y: n.y + Math.cos(n.angle ?? 0) * S * 0.8, r: S * 1.75, k });
-      }
-      for (const seg of sec.segments) {
-        for (let i = 0; i < seg.points.length; i += 2) { const q = seg.points[i], k = begun(q.k); if (k > 0) out.push({ x: q.x, y: q.y, r: 30, k: k * 0.62 }, { x: q.x, y: q.y, r: 66, k, stem: true }); }
-      }
-    }
-    return out;
+      return { clock: live ? reveal.bloom ?? reveal.progress * (1 + OPEN_SPAN) : 1e6, rubs: had.rubs };
+    });
   }
 
   of(plant, reveal) {
@@ -772,7 +791,7 @@ export class PlantStrokes {
     const key = `${secs.length}:${reveal ? reveal.step : '-'}`;
     let fresh = false;
     if (key !== this.key || plant !== this.plantIn) {
-      if (plant !== this.plantIn) this.kept.clear();
+      if (plant !== this.plantIn) { this.kept.clear(); this.rubbed.clear(); }
       this.plantIn = plant;
       this.key = key;
       fresh = true;
